@@ -1,0 +1,69 @@
+import assert from 'node:assert/strict'
+import { join } from 'node:path'
+
+const library = page => page.locator('.ov-models')
+const route = (page, name) => library(page).locator('.ov-route').filter({ hasText: name })
+const button = (page, name) => page.getByRole('button', { name, exact: true })
+
+async function selectDefault(page, name, effort) {
+  const row = route(page, name)
+  if (await row.getAttribute('aria-expanded') !== 'true') await row.click()
+  const details = library(page).locator('.ov-details')
+  await details.locator('dl').waitFor()
+  if (effort) await details.getByRole('combobox').selectOption(effort)
+  await button(details, 'Set as default').click()
+  await row.locator('.ov-default').waitFor()
+  await library(page).getByRole('status').waitFor()
+  if (effort) assert.equal(await details.getByRole('combobox').inputValue(), effort)
+}
+
+export async function checkLibrary(page, home) {
+  assert.equal(await library(page).count(), 1)
+  const search = library(page).getByRole('searchbox')
+  await search.fill('definitely-not-a-matching-model')
+  assert.equal(await library(page).locator('.ov-route').count(), 0)
+  await button(page, 'Clear filters').click()
+  await search.fill('GPT-6.3-ASTRA')
+  assert.equal(await library(page).locator('.ov-route').count(), 1)
+  await selectDefault(page, 'GPT-6.3 Astra', 'high')
+  const details = library(page).locator('.ov-details')
+  assert.match(await details.innerText(), /image/)
+  await page.screenshot({ path: join(home, 'default.png') })
+  await search.fill('')
+  await selectDefault(page, 'Mock Echo')
+  assert.equal(await details.getByRole('combobox').count(), 0)
+  await route(page, 'Mock Echo').click()
+}
+
+export async function checkNativeProvider(page, home) {
+  await button(page, 'Add model provider').click()
+  await page.getByText('Custom model API', { exact: true }).click()
+  await button(page, 'Add model').click()
+  for (const [label, value] of [
+    ['Provider ID', 'ov-fixture'], ['Display name', 'Native Fixture'],
+    ['Base URL', 'https://native-fixture.invalid/v1'], ['API key', 'local-test-only'],
+    ['Model ID 1', 'fixture/doc'], ['Display name 1', 'Native Doc'],
+    ['Context window 1', '65536'], ['Max output tokens 1', '8192'],
+  ]) {
+    await page.getByLabel(label, { exact: true }).filter({ visible: true }).fill(value)
+  }
+  await button(page, 'Create provider').click()
+  await page.getByRole('button', { name: /^Edit Native Fixture/ }).waitFor()
+  const provider = library(page).locator('article').filter({ hasText: 'Native Fixture' })
+  const filter = library(page).getByRole('combobox', { name: 'Filter providers' })
+  await filter.selectOption('ov-fixture')
+  await route(page, 'Native Doc').click()
+  await provider.locator('.ov-details dl').waitFor()
+  const text = await library(page).innerText()
+  assert.match(text, /65,536/)
+  assert.match(text, /8,192/)
+  assert(!text.includes('local-test-only'))
+  assert.equal(await library(page).getByRole('switch').count(), 0)
+  await page.screenshot({ path: join(home, 'native.png') })
+  await button(provider, 'Set as default').click()
+  // Creating a provider can remount the settings panel. Check its saved default even when collapsed.
+  // 创建供应商时宿主可能重新挂载设置面板，收起时也应能核对保存的默认模型。
+  await provider.locator('.ov-default').waitFor()
+  await filter.selectOption('ov-fixture')
+  await route(page, 'Native Doc').locator('.ov-default').waitFor()
+}

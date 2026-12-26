@@ -1,4 +1,5 @@
 import type { SettingsDescribeValue, SettingsNamespaceView, SettingsPathOpView } from '@deepseek-ai/dsh-settings/types'
+import type { DirectoryRemote } from './directory.ts'
 import { isEnabled, section, type Visibility } from '../core/catalog.ts'
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: { code: string; message: string } }
@@ -11,7 +12,10 @@ export interface Remote {
   $on(event: 'settings/document-updated', listener: (ns: string) => void): () => void
 }
 
+const defaultNs = 'agent-default-model'
+
 export interface Snapshot {
+  defaults?: Pick<SettingsNamespaceView, 'revision' | 'base' | 'user'>
   models: Visibility
   inherited: Visibility
   revision: number
@@ -43,7 +47,10 @@ function snapshot(view: SettingsNamespaceView | undefined, writable: boolean): S
 export async function readSettings(remote: Remote) {
   const result = await remote.settings.describe()
   if (!result.ok) throw new Error(result.error.message)
-  return snapshot(result.value.namespaces.find(entry => entry.ns === section), result.value.writable)
+  return {
+    ...snapshot(result.value.namespaces.find(entry => entry.ns === section), result.value.writable),
+    defaults: result.value.namespaces.find(entry => entry.ns === defaultNs),
+  }
 }
 
 export async function setModel(remote: Remote, current: Snapshot, id: string, value: boolean) {
@@ -56,5 +63,35 @@ export async function setModel(remote: Remote, current: Snapshot, id: string, va
     : { op: 'set', path, value }
   const result = await remote.settings.mutate(section, [change], current.revision)
   if (!result.ok) throw new Error(result.error.message)
-  return snapshot(result.value, current.writable)
+  return { ...snapshot(result.value, current.writable), defaults: current.defaults }
+}
+
+export async function setDefault(remote: Pick<DirectoryRemote, 'settings' | 'models'>, current: Snapshot, provider: string,
+  model: string, effort?: string) {
+  if (!current.writable || !current.defaults) throw new Error('Default model is not editable.')
+  // Validate the route again before writing. Account and adapter changes have separate revisions.
+  // 账号与适配器有独立的更新周期，写设置前重新核对路由和思考等级。
+  const catalog = await remote.models.catalog()
+  if (!catalog.ok) throw new Error(catalog.error.message)
+  const selected = catalog.value.groups.find(group => group.id === provider)?.models.find(item => item.id === model)
+  if (!selected || (effort !== undefined && !selected.reasoning?.efforts.some(level => level.id === effort))) {
+    throw new Error('The model or reasoning level is no longer available.')
+  }
+  const { user, base, revision } = current.defaults
+  const changes: SettingsPathOpView[] = [
+    { op: 'set', path: ['provider'], value: provider },
+    { op: 'set', path: ['model'], value: model },
+  ]
+  if (effort !== undefined) {
+    changes.push({ op: 'set', path: ['reasoningEffort'], value: effort })
+  } else {
+    if (base && typeof base === 'object' && 'reasoningEffort' in base && base.reasoningEffort != null) {
+      throw new Error('Select a reasoning level to override the inherited one.')
+    }
+    if (user && typeof user === 'object' && 'reasoningEffort' in user) {
+      changes.push({ op: 'unset', path: ['reasoningEffort'] })
+    }
+  }
+  const result = await remote.settings.mutate(defaultNs, changes, revision)
+  if (!result.ok) throw new Error(result.error.message)
 }

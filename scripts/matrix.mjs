@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { stripVTControlCharacters } from 'node:util'
 import { chromium } from 'playwright-core'
 import { login, enable, chat, disconnect, checkPicker } from './plan-check.mjs'
+import { checkNativeProvider } from './library-check.mjs'
 import { versions } from './versions.mjs'
 
 const selected = process.argv.slice(2)
@@ -89,7 +90,6 @@ function harness(version) {
 }
 
 function button(page, name) {
-  if (name === 'OpenVulcan') return page.getByText(name, { exact: true })
   if (name === 'Mock Echo' || name === 'Mock Count') return page.getByRole('menuitemradio', { name, exact: true })
   return page.getByRole('button', { name, exact: typeof name === 'string' })
 }
@@ -99,7 +99,8 @@ const countToggle = page => page.getByRole('switch', { name: 'Mock Count' })
 async function settings(page) {
   await button(page, 'Account menu').click()
   await page.getByText('Settings', { exact: true }).click()
-  await button(page, 'OpenVulcan').click()
+  assert.equal(await button(page, 'OpenVulcan').count(), 0)
+  await button(page, 'Models').click()
   await countToggle(page).waitFor()
 }
 
@@ -143,7 +144,7 @@ async function check(version, browser) {
   }
   console.log(version, 'installed')
   await web(browser, async page => {
-    await button(page, 'Continue').click()
+    await button(page, 'Continue').click({ timeout: 35000 })
     await picker(page, true)
     await page.screenshot({ path: path.join(home, 'picker.png') })
     await page.keyboard.press('Escape')
@@ -159,8 +160,9 @@ async function check(version, browser) {
   })
   console.log(version, 'picker, toggle and Echo passed')
   await web(browser, async page => {
-    await button(page, /^Select model, current Mock Echo/).waitFor()
+    await button(page, /^Select model, current Mock Echo/).waitFor({ timeout: 35000 })
     await settings(page)
+    await page.locator('.ov-route').filter({ hasText: 'Mock Echo' }).locator('.ov-default').waitFor()
     await enable(page, home)
     await changeCount(page, true)
     await picker(page, true)
@@ -174,16 +176,24 @@ async function check(version, browser) {
     await checkPicker(page, false)
     await send(page, 'Mock Count', 'A火🌋', '3')
     await page.screenshot({ path: path.join(home, 'count.png') })
+    await settings(page)
+    await checkNativeProvider(page, home)
   })
   console.log(version, 'restart and Count passed')
   cli('plugin', '--profile', 'web', 'remove', manifest.name)
   assert(!config().includes(manifest.name))
   assert(!readFileSync(path.join(home, 'profiles/web/cordis.patch.yml'), 'utf8').includes(manifest.name))
   await web(browser, async page => {
+    await button(page, /^Select model, current Native Doc/).waitFor({ timeout: 35000 })
     await button(page, 'Account menu').click()
     await page.getByText('Settings', { exact: true }).click()
     await button(page, 'General').waitFor()
     assert.equal(await button(page, 'OpenVulcan').count(), 0)
+    await button(page, 'Models').click()
+    await button(page, 'Add model provider').waitFor()
+    await button(page, /^Edit Native Fixture/).waitFor()
+    assert.equal(await page.locator('.ov-models').count(), 0)
+    assert.equal(await countToggle(page).count(), 0)
   })
   console.log(version, 'uninstalled')
 }

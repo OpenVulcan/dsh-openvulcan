@@ -1,12 +1,12 @@
 import type { ComponentType } from 'react'
 import { section } from '../../core/catalog.ts'
-import type { Remote } from '../../harness/settings.ts'
+import type { DirectoryRemote } from '../../harness/directory.ts'
 import { en, zh, type Translate } from '../../model-manager/locales.ts'
-import { Mark, ModelPage } from '../../model-manager/page.tsx'
+import { ModelPage } from '../../model-manager/page.tsx'
 import { providers } from './providers.ts'
 
 interface Client {
-  remote: Remote
+  remote: DirectoryRemote
   effect(setup: () => () => void, label: string): void
   locale: {
     register(namespace: string, locales: Record<string, typeof en>): () => void
@@ -15,21 +15,21 @@ interface Client {
   slots: {
     inject(name: string, setup: () => () => void): void
     register<T>(slot: {
-      name: string; id: string; order?: number; label?(): string; locale?: string; inject?(): T
+      name: string; id: string; order: number; inject(): T
     }, component: ComponentType<T>): () => void
   }
 }
 
-export const inject = ['slots', 'locale', 'remote', 'remote.settings']
+export const inject = ['slots', 'locale', 'remote', 'remote.settings', 'remote.models']
 
 export function apply(ctx: Client) {
   ctx.effect(() => ctx.locale.register(section, { en, zh }), 'OpenVulcan locales')
   const t = ctx.locale.bind(section)
-  ctx.slots.inject('settings.section', () => ctx.slots.register({
-    name: 'settings.section', id: section, order: 11, label: () => t('nav'), locale: section,
+  // The settings navigation enumerates all registrations, including shadowed ones.
+  // 设置导航会列出被覆盖的注册项，使用原生模型页的扩展位，避免重复入口。
+  const slot = 'settings.models.footer'
+  ctx.slots.inject(slot, () => ctx.slots.register({
+    name: slot, id: section, order: -10,
     inject: () => ({ remote: ctx.remote, providers, t }),
   }, ModelPage))
-  ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
-    name: 'settings.section.icon', id: section,
-  }, Mark))
 }

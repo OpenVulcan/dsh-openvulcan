@@ -1,0 +1,132 @@
+import { strict as assert } from 'node:assert'
+import { test } from 'node:test'
+import type { Context } from '@deepseek-ai/cordis'
+import { installDetails } from '../packages/harness/details.ts'
+import type { SettingsPathOpView } from '@deepseek-ai/dsh-settings/types'
+import { filterGroups, groupsFor, type Directory } from '../packages/harness/directory.ts'
+import { setDefault, type Snapshot } from '../packages/harness/settings.ts'
+
+const model = { name: 'Example', id: 'shared/model', description: 'Shared name' }
+const managed = { name: 'Local', id: 'local', models: [model, { ...model, id: 'hidden' }] }
+const external = { name: 'Other', id: 'native', models: [model] }
+const directory: Directory = {
+  groups: [{ ...managed, models: [{ ...model, reasoning: { efforts: [{ name: 'High', id: 'high' }] } }] }, external],
+  failures: [], default: { provider: 'native', model: model.id },
+}
+const snapshot: Snapshot = {
+  defaults: { revision: 8, user: { reasoningEffort: 'high' } },
+  models: { 'local/hidden': false, 'native/shared/model': false },
+  inherited: {}, writable: true, revision: 4,
+}
+
+test('model groups preserve hidden rows, provider identity and native ownership', () => {
+  const groups = groupsFor(directory, [managed], snapshot)
+  assert.equal(groups.length, 2)
+  const rows = groups.flatMap(group => group.models)
+  assert.equal(rows.length, 3)
+  const hidden = rows.find(row => row.id === 'hidden')
+  assert(hidden && hidden.managed && !hidden.visible && !hidden.available)
+  const active = rows.filter(row => row.visible)
+  assert.equal(active.length, 2)
+  const native = active.find(row => row.isDefault)
+  assert(native && !native.managed && native.key === 'native/shared/model')
+  assert.deepEqual(filterGroups(groups, '  NaTiVe/shared  ', ''), groups.filter(group => group.id === 'native'))
+  assert.deepEqual(filterGroups(groups, 'other', 'local'), [])
+  assert.deepEqual(filterGroups(groups, 'hidden', 'local').flatMap(group => group.models), [hidden])
+})
+
+function session() {
+  const writes: { ns: string; ops: SettingsPathOpView[]; revision: number }[] = []
+  const remote: Parameters<typeof setDefault>[0] = {
+    models: { catalog: async () => ({ ok: true, value: directory }) },
+    settings: {
+      describe: async () => { throw new Error('unexpected lookup') },
+      mutate: async (ns, ops, revision) => {
+        writes.push({ ns, ops, revision })
+        return { ok: true, value: {
+          ns, applies: 'live', autoGenerate: false, schema: {}, revision: revision + 1, secrets: [], value: {},
+        } }
+      },
+    },
+  }
+  return { remote, writes }
+}
+
+test('default change atomically replaces the route and clears a previous effort', async () => {
+  const { remote, writes } = session()
+  await setDefault(remote, snapshot, external.id, model.id)
+  assert.deepEqual(writes, [{ ns: 'agent-default-model', revision: 8, ops: [
+    { op: 'set', path: ['provider'], value: external.id },
+    { op: 'set', path: ['model'], value: model.id },
+    { op: 'unset', path: ['reasoningEffort'] },
+  ] }])
+  await setDefault(remote, snapshot, managed.id, model.id, 'high')
+  assert.deepEqual(writes.at(-1)?.ops.find(op => op.path.includes('reasoningEffort')),
+    { op: 'set', path: ['reasoningEffort'], value: 'high' })
+})
+
+test('stale models, unsupported reasoning, inherited effort and read-only profiles fail before writing', async () => {
+  const { remote, writes } = session()
+  await assert.rejects(setDefault(remote, snapshot, managed.id, 'hidden'))
+  await assert.rejects(setDefault(remote, snapshot, external.id, model.id, 'high'))
+  await assert.rejects(setDefault(remote, { ...snapshot, defaults: { revision: 7, base: { reasoningEffort: 'high' } } },
+    external.id, model.id))
+  await assert.rejects(setDefault(remote, { ...snapshot, writable: false }, external.id, model.id))
+  await assert.rejects(setDefault(remote, { ...snapshot, defaults: undefined }, external.id, model.id))
+  assert.equal(writes.length, 0)
+})
+
+test('a conflicting default change is never replayed against newer settings', async () => {
+  const { remote } = session()
+  let attempts = 0
+  remote.settings.mutate = async () => {
+    attempts++
+    return { ok: false, error: { code: 'settings/conflict', message: 'conflict' } }
+  }
+  await assert.rejects(setDefault(remote, snapshot, external.id, model.id))
+  assert.equal(attempts, 1)
+})
+
+test('model details require a listed route and expose only declared capabilities', async () => {
+  let lookups = 0
+  let resolve = 0
+  type Route = Parameters<Context['connection']['fetch']['register']>[0]
+  let route: Route | undefined
+  const host = {
+    inject(_names: string[], setup: (ctx: object) => void) {
+      setup({
+        effect: (register: () => void) => register(),
+        connection: { fetch: { register: (handler: Route) => { route = handler } } },
+      })
+    },
+    llm: {
+      listModels: async () => {
+        lookups++
+        return [{ id: model.id, inputModalities: ['text'] }]
+      },
+      resolveModelInfo: async (provider: string) => {
+        resolve++
+        if (provider === 'broken') throw new Error('private adapter error')
+        return { context: { contextWindow: 65536 }, defaultMaxTokens: 8192, options: { apiKey: 'private' } }
+      },
+    },
+  }
+  installDetails(host as unknown as Context)
+  assert(route)
+  const handler = route
+  const request = (body: unknown, authorized = true) => handler.fetch(new Request('http://localhost' + handler.path, {
+    method: 'POST', body: JSON.stringify(body), headers: authorized ? { 'X-OpenVulcan': '1' } : {},
+  }))
+  const selected = { provider: external.id, model: model.id }
+  assert.equal((await request(selected, false)).status, 403)
+  assert.equal((await request({ provider: external.id })).status, 400)
+  assert.equal(lookups, 0)
+  assert.equal((await request({ ...selected, model: 'missing' })).status, 404)
+  assert.equal(resolve, 0)
+  const result = await request(selected)
+  assert.equal(result.headers.get('cache-control'), 'no-store')
+  assert.deepEqual(await result.json(), { contextWindow: 65536, defaultMaxTokens: 8192, input: ['text'] })
+  const failure = await request({ ...selected, provider: 'broken' })
+  assert.equal(failure.status, 409)
+  assert.equal(await failure.text(), '')
+})

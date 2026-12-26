@@ -14,7 +14,7 @@ export interface Provider {
 
 export type Visibility = Readonly<Record<string, boolean>>
 
-export function modelKey(provider: Provider, model: Model) {
+export function modelKey(provider: Pick<Provider, 'id'>, model: Pick<Model, 'id'>) {
   return provider.id + '/' + model.id
 }
 

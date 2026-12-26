@@ -1,17 +1,27 @@
 # dsh-openvulcan
 
-DeepSeek Harness 独立插件。0.1.1 提供 ChatGPT 套餐登录、原生模型选择、模型管理及两个本地模拟模型。无需 OpenVulcan 账号。
+DeepSeek Harness 独立插件。0.1.2 将 ChatGPT 套餐登录、原生供应商的可用模型和两个本地模拟模型整合到 Harness 的「设置 → 模型」。无需 OpenVulcan 账号。
 
 ## 安装或升级
 
-支持 0.3.0-rc.1 至 0.3.0-rc.5、0.4.0-alpha.1 和 0.4.0-alpha.2 的 Web 配置。先退出当前 Web 实例，使用插件归档的实际路径。0.1.0 用户可在原配置上安装新版。
+支持 0.3.0-rc.1 至 0.3.0-rc.5、0.4.0-alpha.1 和 0.4.0-alpha.2 的 Web 配置。先退出当前 Web 实例，使用插件归档的实际路径。0.1.0 和 0.1.1 用户可在原配置上安装新版。
 
 ~~~powershell
-dsh plugin --profile web add "file:D:/openvulcan/dsh-openvulcan/dist/openvulcan-dsh-openvulcan-0.1.1.tgz"
+dsh plugin --profile web add "file:D:/openvulcan/dsh-openvulcan/dist/openvulcan-dsh-openvulcan-0.1.2.tgz"
 dsh web
 ~~~
 
-1. 打开「设置 → OpenVulcan」，点击「使用 ChatGPT 登录」。浏览器拦截弹窗时，点击「打开登录页面」。在运行 Harness 的同一台电脑上完成 OpenAI 授权。链接五分钟内有效。
+使用 Windows Desktop 时，请退出应用，用随附的 CLI 执行安装命令，将上面的 `--profile web` 改成 `--profile desktop`，然后重新打开 Desktop。两个配置相互独立。
+
+## 模型管理
+
+- 打开「设置 → 模型」。顶部模型库使用 Harness 的 `settings.models.footer` 扩展位，保留原页面和首次配置引导。通过供应商、名称或模型 ID 查找模型，展开可用模型查看适配器声明的上下文窗口、输出限制和输入类型。没有声明的字段不展示。
+- 选择思考等级并点击「设为默认」，将路由和思考等级一起写入 Harness 默认模型设置。未指定模型的新会话会沿用该设置，已选定模型的会话保留原选择。随后在原生选择器中切换并发送消息仍遵循 Harness 的默认模型更新规则。
+- ChatGPT 和本地模拟模型可逐项控制在选择器内的可见性。隐藏默认模型不会替你改选另一个模型。原生供应商的模型、密钥、协议和辅助模型继续在下方原生区域配置，点击「供应商设置」可跳转。插件不会复制原生供应商的密钥。
+
+## ChatGPT 套餐
+
+1. 打开「设置 → 模型」，点击「使用 ChatGPT 登录」。浏览器拦截弹窗时，点击「打开登录页面」。在运行 Harness 的同一台电脑上完成 OpenAI 授权。链接五分钟内有效。
 2. 返回设置页，确认账号和可用模型。模型清单按账号返回的可见顺序排列，只展示宿主 pi-ai 已支持的 Responses 对话模型。开关实时影响模型列表，修改会保留在当前配置中。
 3. 在对话输入框打开原生模型选择器，选择 ChatGPT 下的模型。已选过其他模型时，先展开「模型」子菜单。登录本身不改变当前会话的模型。实际调用消耗该账号的 ChatGPT 套餐额度。
 4. 权限变化后可点击「刷新模型」或「重新授权」。同一时间启用一个账号。断开后会清除令牌，保留本机注册关系。再次登录时选择已保存的账号，或选择「注册其他账号授权」添加新账号。同邮箱的不同注册可通过后缀区分。断开后若无法确认远端撤销，请在 ChatGPT 设置中检查授权。
@@ -36,7 +46,7 @@ dsh plugin --profile web remove @openvulcan/dsh-openvulcan
 - packages/core 和 packages/harness 负责模型标识、可见性和配置版本冲突。
 - packages/provider-chatgpt 实现授权、凭据轮换和目录发现，复用 Harness 的 PiAiAdapter。
 - packages/provider-mock 提供两个离线模型。
-- packages/model-manager 提供中英文设置页。packages/openvulcan 将宿主和 Web 模块装配为一个 Cordis bundle。
+- packages/model-manager 提供原生模型页的中英文模型库。packages/openvulcan 将宿主和 Web 模块装配为一个 Cordis bundle。
 
 开发环境使用 Harness 支持的 Node.js（本次 24.22.3）、pnpm 12.16.1 和 npm。在仓库根目录执行以下命令。
 

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { writeFileSync, readFileSync } from 'node:fs'
+import { checkLibrary } from './library-check.mjs'
 import { join } from 'node:path'
 
 const name = 'GPT-6.3 Astra'
@@ -41,6 +42,7 @@ export async function login(page, home) {
   assert.equal(await page.getByText('Hidden model').count(), 0)
   assert.equal(await page.getByText('Unknown route').count(), 0)
   await page.screenshot({ path: join(home, 'plan.png') })
+  await checkLibrary(page, home)
   await toggle(page).click()
   await page.getByRole('switch', { name, checked: false }).waitFor()
 }

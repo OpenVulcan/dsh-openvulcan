@@ -1,101 +1,173 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { section, enabled, modelKey, type Provider } from '../core/catalog.ts'
-import { readSettings, setModel, type Remote, type Snapshot } from '../harness/settings.ts'
+import { section, type Provider } from '../core/catalog.ts'
+import { filterGroups, groupsFor, type Directory, type DirectoryRemote } from '../harness/directory.ts'
+import { readSettings, setDefault, setModel, type Snapshot } from '../harness/settings.ts'
 import { modelDescriptions, type Translate } from './locales.ts'
 import { AccountControls, planProvider, usePlan } from './plan.tsx'
 import { planId } from '../provider-chatgpt/contracts.ts'
+import { Details } from './details.tsx'
 import styles from './styles.css'
 
-export function Mark() {
-  return <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
-    <path d="M1 5h5.6l5.6 9.3L17.8 5H23L12.2 22z" />
-    <path d="M9.1 4.8 12.2 1l3.1 3.8-3.1 5.1z" />
+interface Props { t: Translate; remote: DirectoryRemote; providers: readonly Provider[] }
+
+function Chevron({ open }: { open: boolean }) {
+  return <svg className="ov-chevron" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+    <path d={open ? 'M3 6l5 5 5-5' : 'M6 3l5 5-5 5'} fill="none" stroke="currentColor" strokeWidth="1.5" />
   </svg>
 }
-
-interface Props { t: Translate; remote: Remote; providers: readonly Provider[] }
 
 export function ModelPage({ remote, providers, t }: Props) {
   const plan = usePlan()
   const [view, setView] = useState<Snapshot>()
+  const [directory, setDirectory] = useState<Directory>()
   const [error, setError] = useState('')
+  const [writeError, setWriteError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [saved, setSaved] = useState('')
+  const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState('')
+  const [folded, setFolded] = useState<Record<string, boolean>>({})
+  const [selected, setSelected] = useState('')
   const generation = useRef(0)
+  const end = useRef<HTMLDivElement>(null)
   const reload = useCallback(async () => {
     const request = ++generation.current
     try {
-      const next = await readSettings(remote)
-      if (request === generation.current) setView(next)
+      const [next, catalog] = await Promise.all([readSettings(remote), remote.models.catalog()])
+      if (request !== generation.current) return
+      setView(next)
+      setDirectory(catalog.ok ? catalog.value : undefined)
+      setError(catalog.ok ? '' : catalog.error.message)
     } catch (reason) {
       if (request === generation.current) {
         setView(undefined)
+        setDirectory(undefined)
         setError(String(reason))
       }
     }
   }, [remote])
 
+  const refreshPlan = plan.run
   useEffect(() => {
-    const off = remote.$on('settings/document-updated', ns => {
-      if (ns === section) void reload()
-    })
+    let active = true
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const refresh = () => {
+      if (!active) return
+      clearTimeout(timer)
+      timer = setTimeout(() => void reload(), 60)
+    }
+    const off = [
+      remote.$on('settings/document-updated', refresh),
+      remote.$on('llm/adapters-updated', refresh),
+      remote.$on('llm/models-updated', () => {
+        void refreshPlan('status')
+        refresh()
+      }),
+      remote.$on('credentials/record-updated', refresh),
+      remote.$on('credentials/reference-updated', refresh),
+    ]
     void reload()
-    return () => { generation.current++; off() }
-  }, [remote, reload])
+    return () => {
+      active = false
+      generation.current++
+      clearTimeout(timer)
+      for (const dispose of off) dispose()
+    }
+  }, [remote, reload, refreshPlan])
 
-  async function toggle(id: string, value: boolean) {
+  async function write(operation: () => Promise<unknown>, message = '') {
     if (!view?.writable || busy) return
     setBusy(true)
-    setError('')
-    const request = ++generation.current
+    setSaved('')
+    setWriteError('')
     try {
-      const next = await setModel(remote, view, id, value)
-      if (request === generation.current) setView(next)
-    } catch (reason) {
-      // Refresh on a conflict without replaying a stale edit.
-      // 冲突时只刷新，不用旧页面的值覆盖其他窗口的修改。
-      setError(String(reason))
+      await operation()
       await reload()
-    } finally {
-      setBusy(false)
-    }
+      setSaved(message)
+    } catch (reason) {
+      // Refresh a stale revision without replaying a user's change against a different model.
+      // 冲突时只刷新，不能把旧选择自动重放到已变化的目录上。
+      await reload()
+      setWriteError(String(reason))
+    } finally { setBusy(false) }
   }
 
-  return <section className="ov-models" aria-busy={busy}>
+  const groups = directory && view ? groupsFor(directory, [planProvider(plan.status), ...providers], view) : []
+  const shown = filterGroups(groups, query, filter)
+  const hiddenDefault = groups.some(group => group.models.some(row => row.isDefault && !row.visible))
+  const reset = () => { setFilter(''); setQuery(''); setSelected('') }
+  const searching = !!query.trim() || !!filter
+  return <section className="ov-models" aria-busy={busy} data-openvulcan={section}>
     <style>{styles}</style>
-    <header><h2>{t('title')}</h2><p>{t('intro')}</p></header>
-    {error && <p role="alert">{error} <button type="button" onClick={() => {
-      setError('')
-      void reload()
-    }}>{t('retry')}</button></p>}
+    <header className="ov-heading">
+      <h2>{t('title')}</h2>
+      <button type="button" onClick={() => end.current?.scrollIntoView({ block: 'start' })}>{t('providers')} ↓</button>
+    </header>
+    <div className="ov-search">
+      <label>
+        <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+          <circle cx="8.5" cy="8.5" r="5.8" /><path d="m13 13 4.5 4.5" />
+        </svg>
+        <input type="search" value={query} placeholder={t('search')} aria-label={t('search')}
+          onChange={event => { setQuery(event.target.value); setSelected('') }} />
+      </label>
+      <select aria-label={t('filter')} value={filter}
+        onChange={event => { setFilter(event.target.value); setSelected('') }}>
+        <option value="">{t('all')}</option>
+        {groups.map(group => <option key={group.id} value={group.id}>{group.name}</option>)}
+      </select>
+    </div>
+    {(error || writeError) && <p role="alert">{error || writeError} <button type="button"
+      onClick={() => { setWriteError(''); void reload() }}>{t('retry')}</button></p>}
+    {directory?.failures.map(failure => <p role="alert" key={failure.id}>{failure.name} · {failure.message}</p>)}
     {!view && !error && <p>{t('loading')}</p>}
     {view && !view.writable && <p>{t('readonly')}</p>}
-    {view && [planProvider(plan.status), ...providers].map(provider => {
-      const isPlan = provider.id === planId
-      const active = provider.models.filter(model => enabled(provider, model, view.models)).length
-      return <article key={provider.id}>
-        <div className="ov-head">
-          <span className="ov-mark"><Mark /></span>
-          <strong>{provider.name}</strong>
-          <span className="ov-badge">{isPlan ? t('plan') : t('local')}</span>
-          {provider.models.length > 0 &&
-            <span className="ov-total">{active} / {provider.models.length} {t('enabled')}</span>}
-        </div>
-        {isPlan && <AccountControls t={t} plan={plan} />}
-        {provider.models.map(model => {
-          const key = modelKey(provider, model)
-          const checked = enabled(provider, model, view.models)
-          const description = modelDescriptions[key]
-          return <div key={key} className="ov-row">
-            <div>
-              <strong>{model.name}</strong>
-              <p>{description ? t(description) : model.description}</p>
+    {hiddenDefault && <p role="alert">{t('unavailableDefault')}</p>}
+    {saved && !error && !hiddenDefault && <p role="status">{saved}</p>}
+    {view && directory && !shown.length && <p>{t('noResults')} <button type="button" onClick={reset}>{t('reset')}</button></p>}
+    {view && directory && shown.map(group => {
+      const isPlan = group.id === planId
+      const managed = isPlan || providers.some(p => p.id === group.id)
+      const active = group.models.filter(model => model.visible && model.available).length
+      const open = searching || (Object.hasOwn(folded, group.id) ? !folded[group.id] : managed)
+      return <article key={group.id}>
+        <button type="button" className="ov-head" aria-expanded={open} disabled={searching}
+          onClick={() => setFolded(old => ({ ...old, [group.id]: open }))}>
+          <Chevron open={open} />
+          <strong>{group.name}</strong>
+          {!open && group.models.some(row => row.isDefault) && <span className="ov-default">{t('defaultLabel')}</span>}
+          <span className="ov-badge">{t(isPlan ? 'plan' : managed ? 'local' : 'native')}</span>
+          {!!group.models.length && <span className="ov-total">{active} / {group.models.length} {t('enabled')}</span>}
+        </button>
+        {open && isPlan && <AccountControls t={t} plan={plan} />}
+        {open && group.models.map(row => {
+          const description = modelDescriptions[row.key]
+          const expanded = row.key === selected && row.available && row.visible
+          const effort = row.isDefault ? directory.default.reasoningEffort : undefined
+          return <div key={row.key} className="ov-item">
+            <div className="ov-row">
+              <button type="button" className="ov-route" aria-expanded={expanded}
+                disabled={!row.visible || !row.available} onClick={() => { setSelected(expanded ? '' : row.key); setSaved('') }}>
+                <span><strong>{row.name}</strong>
+                  {row.isDefault && <span className="ov-default">{t('defaultLabel')}</span>}
+                  <small>{description ? t(description) : row.id}</small>
+                </span>
+                {row.visible && row.available ? <Chevron open={expanded} /> :
+                  <small>{t(row.visible ? 'inactive' : 'hidden')}</small>}
+              </button>
+              {row.managed && <button type="button" role="switch" aria-label={row.name} aria-checked={row.visible}
+                title={row.isDefault && row.visible ? t('hideDefault') : t('visibility')}
+                disabled={busy || !view.writable}
+                onClick={() => void write(() => setModel(remote, view, row.key, !row.visible))} />}
             </div>
-            <button type="button" role="switch" aria-label={model.name} aria-checked={checked}
-              disabled={busy || !view.writable} onClick={() => void toggle(key, !checked)} />
+            {expanded && <Details key={JSON.stringify([row.key, row.isDefault, effort])} t={t}
+              catalog={directory} row={row} provider={group.id}
+              effort={effort} editable={view.writable && !!view.defaults} busy={busy}
+              onSave={level => void write(() => setDefault(remote, view, group.id, row.id, level), t('saved'))} />}
           </div>
         })}
       </article>
     })}
-    <p className="ov-note">{t('note')}</p>
+    <div ref={end} className="ov-end" />
   </section>
 }

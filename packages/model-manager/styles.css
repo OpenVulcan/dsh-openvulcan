@@ -1,12 +1,26 @@
 .ov-models {
+  order: -1;
   max-width: 720px;
+  min-width: 0;
   color: var(--dsw-alias-label-primary);
   display: grid;
-  gap: 20px;
+  gap: 12px;
   font-size: 14px;
   line-height: 1.55;
 }
-.ov-models h2 { margin: 0 0 6px; font-size: 16px; font-weight: 550; }
+.ov-models button, .ov-models input {
+  margin: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: none;
+}
+.ov-models button:focus-visible, .ov-models select:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: 2px;
+}
+.ov-models h2 { margin: 0; font-size: 16px; font-weight: 550; }
 .ov-models p { margin: 0; color: var(--dsw-alias-label-tertiary); }
 .ov-models strong { font-weight: 550; }
 .ov-models article {
@@ -21,8 +35,44 @@
   gap: 10px;
   padding: 16px 0;
 }
-.ov-models .ov-head { flex-wrap: wrap; }
-.ov-models .ov-mark { display: flex; color: var(--dsw-alias-state-business-primary); }
+.ov-models .ov-heading, .ov-models .ov-route, .ov-models .ov-search label, .ov-models .ov-search {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.ov-models .ov-heading { justify-content: space-between; }
+.ov-models .ov-heading button, .ov-models p button { color: var(--dsw-alias-state-business-primary); font-size: 13px; cursor: pointer; }
+.ov-models .ov-search { flex-wrap: wrap; }
+.ov-models .ov-heading button:hover, .ov-models p button:hover { text-decoration: underline; }
+.ov-models .ov-head:hover:enabled strong { color: var(--dsw-alias-state-business-primary); }
+.ov-models .ov-search label, .ov-models .ov-search select {
+  border: 1px solid var(--dsw-alias-settings-card-stroke);
+  border-radius: var(--dsw-radius-md);
+  padding: 0 10px;
+  font-size: 13px;
+  height: 34px;
+  background: var(--dsw-alias-settings-card-fill);
+  min-width: 0;
+}
+.ov-models .ov-search label { flex: 1 1 180px; color: var(--dsw-alias-label-tertiary); }
+.ov-models .ov-search select { max-width: 48%; color: inherit; cursor: pointer; }
+.ov-models .ov-search input { flex: 1; width: 0; color: var(--dsw-alias-label-primary); background: transparent; outline: none; }
+.ov-models .ov-search label:focus-within { border-color: var(--dsw-alias-state-business-primary); }
+.ov-models .ov-head, .ov-models .ov-route { width: 100%; text-align: left; cursor: pointer; font: inherit; }
+.ov-models .ov-head { flex-wrap: wrap; padding: 12px 0; }
+.ov-models .ov-head:disabled, .ov-models .ov-route:disabled { cursor: default; }
+.ov-models .ov-chevron { flex: none; color: var(--dsw-alias-label-tertiary); }
+.ov-models strong { overflow-wrap: anywhere; }
+.ov-models .ov-route > span { min-width: 0; }
+.ov-models .ov-route { flex: 1; min-width: 0; justify-content: space-between; padding: 11px 0; }
+.ov-models .ov-route:hover:not(:disabled) strong { color: var(--dsw-alias-state-business-primary); }
+.ov-models .ov-route small, .ov-models .ov-details dt, .ov-models .ov-details p { display: block; font-size: 12px; color: var(--dsw-alias-label-tertiary); overflow-wrap: anywhere; }
+.ov-models .ov-default { margin-left: 8px; font-size: 12px; color: var(--dsw-alias-state-business-primary); }
+.ov-models .ov-details { padding: 0 0 14px; font-size: 13px; overflow-wrap: anywhere; }
+.ov-models .ov-details dl { display: flex; flex-wrap: wrap; gap: 16px 28px; margin: 8px 0; }
+.ov-models .ov-details dd { margin: 1px 0 0; font-variant-numeric: tabular-nums; }
+.ov-models .ov-details p { margin-top: 6px; }
+.ov-models .ov-end { height: 1px; background: var(--dsw-alias-settings-card-stroke); }
 .ov-models .ov-badge {
   font-size: 12px;
   border-radius: 6px;
@@ -33,10 +83,9 @@
 .ov-models .ov-total { margin-left: auto; color: var(--dsw-alias-label-tertiary); font-size: 12px; }
 .ov-models .ov-row {
   justify-content: space-between;
+  padding: 0;
   border-top: 1px solid var(--dsw-alias-settings-card-stroke);
 }
-.ov-models .ov-row p, .ov-models .ov-note { font-size: 13px; }
-.ov-models .ov-row p { margin-top: 2px; }
 .ov-models [role="switch"] {
   display: flex;
   flex: none;
@@ -62,7 +111,7 @@
 .ov-models [role="switch"]:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 .ov-models [role="alert"] { color: var(--dsw-alias-state-error-primary); }
 .ov-models [role="alert"] button { cursor: pointer; text-decoration: underline; }
-.ov-models .ov-account { padding: 0 0 16px; overflow-wrap: anywhere; }
+.ov-models .ov-account { font-size: 13px; padding: 0 0 16px; overflow-wrap: anywhere; }
 .ov-models .ov-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; font-size: 13px; }
 .ov-models .ov-actions select { max-width: 100%; }
 .ov-models .ov-actions button, .ov-models .ov-actions a, .ov-models .ov-actions select {
