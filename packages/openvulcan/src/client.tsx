@@ -25,11 +25,13 @@ export const inject = ['slots', 'locale', 'remote', 'remote.settings', 'remote.m
 export function apply(ctx: Client) {
   ctx.effect(() => ctx.locale.register(section, { en, zh }), 'OpenVulcan locales')
   const t = ctx.locale.bind(section)
+  const lifetime = new AbortController()
+  ctx.effect(() => () => lifetime.abort(), 'OpenVulcan model page lifetime')
   // The settings navigation enumerates all registrations, including shadowed ones.
   // 设置导航会列出被覆盖的注册项，使用原生模型页的扩展位，避免重复入口。
   const slot = 'settings.models.footer'
   ctx.slots.inject(slot, () => ctx.slots.register({
     name: slot, id: section, order: -10,
-    inject: () => ({ remote: ctx.remote, providers, t }),
+    inject: () => ({ remote: ctx.remote, providers, t, lifetime: lifetime.signal }),
   }, ModelPage))
 }

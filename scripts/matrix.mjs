@@ -8,6 +8,7 @@ import { stripVTControlCharacters } from 'node:util'
 import { chromium } from 'playwright-core'
 import { login, enable, chat, disconnect, checkPicker } from './plan-check.mjs'
 import { checkNativeProvider, checkRestoredWindow } from './library-check.mjs'
+import { fixtureKey } from '../tests/images-upstream.mjs'
 import { versions } from './versions.mjs'
 
 const selected = process.argv.slice(2)
@@ -30,12 +31,17 @@ function environment(home) {
     !/^DSH_|^DEEPSEEK_|^npm_|(?:KEY|SECRET|TOKEN|PASSWORD)$/i.test(key)))
   const pathKey = Object.keys(env).find(k => k.toLowerCase() === 'path') ?? 'PATH'
   env[pathKey] = path.dirname(node) + path.delimiter + env[pathKey]
-  return { ...env, DSH_HOME: home, DSH_AGENTS_HOME: path.join(home, 'agents'), DSH_TELEMETRY_MODE: 'DISABLED' }
+  return { ...env, OPENAI_API_KEY: fixtureKey, DSH_HOME: home, DSH_AGENTS_HOME: path.join(home, 'agents'), DSH_TELEMETRY_MODE: 'DISABLED' }
 }
 
 function harness(version) {
   const home = path.join(run, version)
   mkdirSync(home)
+  // DSH_HOME isolates settings, but Windows otherwise still uses the real Documents folder.
+  // 只设 DSH_HOME 不会隔离 Windows 文档目录，还要指定首次创建工作区的位置。
+  writeFileSync(path.join(home, 'cordis.patch.yml'), JSON.stringify([
+    { id: 'workspace-controller', config: { documentsDirectory: home } },
+  ]))
   const dir = path.join(base, version)
   mkdirSync(dir, { recursive: true })
   const pkg = path.join(dir, 'node_modules/@deepseek-ai/dsh')
@@ -137,7 +143,9 @@ async function check(version, browser) {
   const config = () => cli('web', '--dump-config')
   assert(!config().includes(manifest.name))
   cli('plugin', '--profile', 'web', 'add', 'file:' + archive.replaceAll('\\', '/'))
-  assert(config().includes(manifest.name))
+  const installed = config()
+  assert(installed.includes(manifest.name))
+  assert(installed.includes('documentsDirectory:') && installed.includes(path.basename(run)))
   for (const file of ['lib/client.js', 'lib/index.js']) {
     assert.deepEqual(readFileSync(path.join(home, 'profiles/web/node_modules', manifest.name, file)),
       readFileSync(path.join('dist/package', file)))

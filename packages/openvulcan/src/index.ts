@@ -6,6 +6,8 @@ import z from '@deepseek-ai/schemastery'
 import { enabled, type Visibility } from '../../core/catalog.ts'
 import { MockAdapter } from '../../provider-mock/adapter.ts'
 import { mock } from '../../provider-mock/catalog.ts'
+import { imageExtension } from '../../media/index.ts'
+import { installToolbox } from '../../toolbox/index.ts'
 import { installCatalog } from '../../model-catalog/host.ts'
 import { installDetails } from '../../harness/details.ts'
 import { automaticWindow, type WindowPreferences } from '../../provider-chatgpt/windows.ts'
@@ -26,7 +28,13 @@ export function apply(ctx: Context, config: {
     child.effect(() => child.settings.configure({ auto: false }, ctx.fiber))
   })
   installDetails(ctx)
-  const catalog = installCatalog(ctx)
+  let refresh: (() => void) | undefined
+  const catalog = installCatalog(ctx, () => refresh?.())
+  ctx.inject(['credentials', 'settings', 'fs', 'workingDirectory', 'sandboxPolicy'], child => {
+    const invalidate = installToolbox(child, [imageExtension(child, catalog)])
+    refresh = invalidate
+    child.effect(() => () => { if (refresh === invalidate) refresh = undefined }, 'OpenVulcan media')
+  })
   const flags = () => config.models.get()
   ctx.inject(['credentials'], child => installPlan(child, flags, () => config.contextWindows.get(), catalog))
   const adapters = new Map<string, LlmAdapter>([[mock.id, new MockAdapter(flags)]])

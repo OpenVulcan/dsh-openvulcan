@@ -67,7 +67,19 @@ export async function chat(page, home) {
   await page.getByRole('button', { name: /^Select model, current GPT-6\.3 Astra/ }).waitFor()
   await page.locator('[contenteditable=true]').first().fill('OpenVulcan integration')
   await click(page, 'Send message')
+  for (const action of ['generate', 'edit']) {
+    const allow = page.getByRole('button', { name: 'Allow once', exact: true })
+    await allow.waitFor()
+    await page.screenshot({ path: join(home, action + '.png') })
+    await allow.click()
+    await allow.waitFor({ state: 'hidden' })
+  }
   await page.getByText('Plan stream accepted', { exact: true }).first().waitFor()
+  const media = events(home)
+  assert.deepEqual(media.filter(e => ['generate', 'edit'].includes(e.endpoint)).map(e => e.endpoint), ['generate', 'edit'])
+  assert.deepEqual(media.filter(e => e.endpoint === 'image-step').map(e => e.step), [0, 1, 2, 3, 4])
+  const workspace = join(home, 'deepseek-harness', 'default-workspace')
+  assert.deepEqual(readFileSync(join(workspace, 'ov-generated.png')), readFileSync(join(workspace, 'ov-edited.png')))
   assert(events(home).some(e => e.endpoint === 'responses' && e.main))
   await page.screenshot({ path: join(home, 'chatgpt.png') })
 }

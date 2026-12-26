@@ -22,11 +22,13 @@ export function nativeResponses(catalog: Catalog) {
   })
 }
 
-export function installCatalog(ctx: Context) {
+export function installCatalog(ctx: Context, onChange: () => void) {
   const home = resolve(process.env.DSH_HOME || join(homedir(), '.dsh'))
   let active = true
   const catalog = new Catalog(home, seed.publicKey, seed.index as Index, { openai: seed.document }, () => {
-    if (active) ctx.emit('llm/models-updated', planId)
+    if (!active) return
+    ctx.emit('llm/models-updated', planId)
+    onChange()
   })
   ctx.effect(() => () => { active = false }, 'OpenVulcan catalog')
   // Startup never waits on npm. Reading the model directory also discovers external npx updates.

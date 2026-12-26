@@ -5,6 +5,8 @@ import { join } from 'node:path'
 import { createHash, generateKeyPairSync, sign } from 'node:crypto'
 import assert from 'node:assert/strict'
 
+import { imageAPI, imageTurn } from './images-upstream.mjs'
+
 const home = process.env.DSH_HOME
 const plan = 'https://api.openai.com/v1'
 const issuer = 'https://auth.openai.com'
@@ -67,7 +69,7 @@ function stream(body, headers) {
     assert.equal(body.prompt_cache_key, headers.get('session-id'))
   }
   log({ endpoint: 'responses', main, stream: body.stream, store: body.store, model: body.model })
-  const events = [
+  const events = (main && imageTurn(body, tools, response, log)) || [
     { type: 'response.created', response: { ...response, status: 'in_progress', output: [] } },
     { type: 'response.output_item.added', output_index: 0, item: { ...item, status: 'in_progress', content: [] } },
     { type: 'response.content_part.added', item_id: id, content_index: 0, output_index: 0,
@@ -103,6 +105,7 @@ globalThis.fetch = async (input, init) => {
       return new Response(null, { status: 200 })
     }
     const request = new Request(input, init)
+    if (url === plan + '/images/generations' || url === plan + '/images/edits') return await imageAPI(request, log)
     assert.equal(request.headers.get('authorization'), 'Bearer fixture-renewed')
     if (url === plan + '/models') {
       log({ endpoint: 'models' })

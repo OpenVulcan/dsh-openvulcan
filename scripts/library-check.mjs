@@ -22,8 +22,15 @@ async function selectDefault(page, name, effort) {
 const windowSize = page => library(page).getByRole('combobox', { name: 'Window size' })
 const capacity = page => library(page).locator('.ov-details dl div').filter({ hasText: 'Context window' }).locator('dd')
 
+// Harness may replace the panel after a successful settings mutation. Only reopen the
+// read-only view in that case. Never resubmit a write to make an assertion pass.
+// 宿主可在写入成功后重新挂载面板。只重新展开查看，绝不重复提交。
 async function expectCapacity(page, tokens) {
-  await capacity(page).filter({ hasText: tokens.toLocaleString('en-US') }).waitFor()
+  const expected = capacity(page).filter({ hasText: tokens.toLocaleString('en-US') })
+  const closed = library(page).locator('.ov-route[aria-expanded=false]:enabled').filter({ hasText: 'GPT-6.3 Astra' })
+  await expected.or(closed).first().waitFor()
+  if (await closed.isVisible()) await closed.click()
+  await expected.waitFor()
 }
 
 export async function checkRestoredWindow(page) {
@@ -104,7 +111,14 @@ export async function checkNativeProvider(page, home) {
   assert(!text.includes('local-test-only'))
   assert.equal(await library(page).getByRole('switch').count(), 0)
   await page.screenshot({ path: join(home, 'native.png') })
-  await button(provider, 'Set as default').click()
+  const save = button(provider, 'Set as default')
+  const closed = provider.locator('.ov-head[aria-expanded=false]:enabled')
+  await save.or(closed).first().waitFor()
+  if (await closed.isVisible()) {
+    await filter.selectOption('ov-fixture')
+    await route(page, 'Native Doc').click()
+  }
+  await save.click()
   // Creating a provider can remount the settings panel. Check its saved default even when collapsed.
   // 创建供应商时宿主可能重新挂载设置面板，收起时也应能核对保存的默认模型。
   await provider.locator('.ov-default').waitFor()

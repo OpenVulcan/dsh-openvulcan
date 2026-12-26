@@ -1,0 +1,185 @@
+import { strict as assert } from 'node:assert'
+import { test, type TestContext } from 'node:test'
+import { Context } from '@deepseek-ai/cordis'
+import type { SettingsNamespace } from '@deepseek-ai/dsh-settings/types'
+import { SkillRegistry } from '@deepseek-ai/dsh-skill'
+import { ToolsService, type ToolExecution, type ToolRunContext } from '@deepseek-ai/dsh-tools'
+import { NativeToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
+import { ApprovalService, type ApprovalOutcome } from '@deepseek-ai/dsh-user-approval'
+import { installToolbox, type Extension } from '../packages/toolbox/index.ts'
+
+const name = 'vulcan_tools_call'
+const params = { nested: [{ input: ['a', 'b'] }], quality: 2 }
+const run = { name: 'image_gen', type: 'run', params }
+const help = { ...run, type: 'help' }
+
+async function harness(t: TestContext) {
+  const ctx = new Context()
+  t.after(async () => { await ctx.fiber.dispose() })
+  const state = { available: true, active: false, pending: false, runs: 0, asks: 0,
+    answer: async (): Promise<ApprovalOutcome> => 'allowed-once' }
+  const events: { type: string; data: unknown }[] = []
+  const offsets: number[] = []
+  const session = {
+    get seq() { return events.length },
+    append(type: string, data: unknown) { events.push({ type, data }) },
+    async readEvents(start: number) { offsets.push(start); return events.slice(start) },
+  }
+  const agent = { session } as unknown as NonNullable<ToolExecution['agent']>
+  ctx.provide('systemPrompt', { tools() {}, context() {}, getContextOrder: () => 1 })
+  ctx.provide('sessionProjections', { register: async () => ({ stateOf: () => ({ turnOpen: true }) }) })
+  ctx.provide('planMode', { get: () => ({ active: state.active, pending: state.pending }) })
+  await ctx.plugin(ToolsService)
+  await ctx.plugin(SkillRegistry)
+  await ctx.plugin(ApprovalService, { policy: 'ask' })
+  ctx.tools.setRoot(new NativeToolRegistry())
+  ctx.on('approval/request', async () => { state.asks++; return state.answer() })
+  const extension: Extension = {
+    name: run.name, skill: { name: 'demo-image', description: 'Synthetic image tool', content: 'Call the demo.' },
+    available: async () => state.available, help: async data => ({ help: data }),
+    run: async data => { state.runs++; return data },
+  }
+  const invalidate = installToolbox(ctx, [extension])
+  await ctx.fiber.await()
+  let seq = 0
+  async function execute(args: unknown, callId = 'call-' + seq++) {
+    const batch = await ctx.tools.execute({
+      agent, signal: new AbortController().signal,
+      calls: [{ type: 'tool-call', name, id: callId as ToolExecution['callId'], arguments: JSON.stringify(args) }],
+    })
+    const result = batch.results.find(item => item.callId === callId)?.result
+    assert(result)
+    return result
+  }
+  return { ctx, state, events, offsets, execute, invalidate, extension }
+}
+
+test('one generic tool, strict root, nested parameters, read-only help and approval per run', async t => {
+  const { ctx, state, events, offsets, execute } = await harness(t)
+  assert.deepEqual(ctx.tools.getAll().map(item => item.name), [name])
+  for (const args of [null, { ...run, extra: 1 }, { ...run, params: [] }, { ...run, type: 'other' },
+    { ...run, name: 'missing' }, { name: run.name, type: 'run' }]) {
+    assert.equal((await execute(args)).isError, true)
+  }
+  assert.deepEqual((await execute(help)).value, { help: params })
+  assert.equal(state.asks, 0)
+  assert.deepEqual((await execute(run, 'once')).value, params)
+  assert.equal((await execute(run, 'once')).isError, true)
+  assert.deepEqual((await execute(run)).value, params)
+  assert.equal(state.runs, 2)
+  assert.equal(state.asks, 2)
+  assert.deepEqual(offsets, [0, 2])
+  assert.equal(events.length, 4)
+})
+
+test('skill discovery, loading and execution follow live availability and invalidation', async t => {
+  const { ctx, state, extension, execute, invalidate } = await harness(t)
+  const skill = extension.skill
+  state.available = false
+  assert.deepEqual(await ctx.skills.list(), [])
+  assert.equal((await execute(run)).isError, true)
+  assert.equal((await execute(help)).isError, true)
+  state.available = true
+  ctx.emit('settings/document-updated', 'demo' as SettingsNamespace, 1)
+  assert.equal((await ctx.skills.get(skill.name))?.content, skill.content)
+  state.available = false
+  assert.equal(await ctx.skills.get(skill.name), undefined)
+  state.available = true
+  invalidate()
+  assert((await ctx.skills.list()).some(item => item.name === skill.name && item.invocation.modelInvocable))
+  state.available = false
+  ctx.emit('credentials/reference-updated', 'demo' as Parameters<Context['credentials']['resolve']>[0])
+  assert.deepEqual(await ctx.skills.list(), [])
+  assert.equal(state.asks, 0)
+})
+
+test('extension validation precedes approval and the preview is present on the one request', async t => {
+  const { ctx, state, execute, extension } = await harness(t)
+  const summary = 'demo-input.png to demo-output.png'
+  extension.preview = args => {
+    if (!args.nested) throw new Error('Invalid input')
+    return summary
+  }
+  assert.equal((await execute({ ...run, params: {} })).isError, true)
+  assert.equal(state.asks, 0)
+  let preview = ''
+  ctx.on('approval/request', (req, next) => {
+    preview = req.displayReason?.en ?? ''
+    return next()
+  }, { prepend: true })
+  assert.equal((await execute(run)).isError, false)
+  assert(preview.includes(summary))
+  assert.equal(state.asks, 1)
+})
+
+test('downstream denials, cancellation and additional approval requirements survive', async t => {
+  const { ctx, state, execute } = await harness(t)
+  const deny = ctx.on('tools/pre-execute', async () => ({ kind: 'deny', reason: 'blocked' }))
+  assert.equal((await execute(run)).isError, true)
+  deny()
+  const cancel = ctx.on('tools/pre-execute', async () => ({ kind: 'cancel' }))
+  assert.equal((await execute(run)).isError, true)
+  cancel()
+  assert.equal(state.asks, 0)
+  ctx.on('tools/pre-execute', async () => ({ kind: 'ask', reason: 'other requirement' }))
+  for (const answer of ['cancelled', 'rejected', 'unavailable'] as const) {
+    state.answer = async () => answer
+    assert.equal((await execute(run)).isError, true)
+  }
+  assert.equal(state.asks, 3)
+  assert.equal(state.runs, 0)
+})
+
+test('a suppressed ask or an approval for help cannot authorize a run', async t => {
+  const { ctx, state, execute } = await harness(t)
+  ctx.on('tools/pre-execute', async () => ({ kind: 'ask' }))
+  assert.equal((await execute(help, 'shared')).isError, false)
+  ctx.on('tools/pre-execute', async (_exec, next) => { await next(); return { kind: 'allow' } }, { prepend: true })
+  assert.equal((await execute(run, 'shared')).isError, true)
+  const definition = ctx.tools.get(name)
+  assert(definition)
+  await assert.rejects(definition.execute(run, { arguments: run, signal: new AbortController().signal } as ToolRunContext))
+  assert.equal(state.asks, 1)
+  assert.equal(state.runs, 0)
+})
+
+test('an execution wrapper cannot retry a paid operation with the same approval', async t => {
+  const { ctx, state, execute, extension } = await harness(t)
+  extension.run = async () => { state.runs++; throw new Error('Uncertain result') }
+  ctx.on('tools/execute', async (_exec, next) => {
+    const first = await next()
+    return first.isError ? next() : first
+  })
+  assert.equal((await execute(run)).isError, true)
+  assert.equal(state.asks, 1)
+  assert.equal(state.runs, 1)
+})
+
+test('a credential or catalog revision while preparing files invalidates the paid dispatch', async t => {
+  const { state, execute, invalidate, extension } = await harness(t)
+  extension.run = async (_params, _exec, checkApproval) => {
+    invalidate()
+    checkApproval()
+    state.runs++
+    return {}
+  }
+  assert.equal((await execute(run)).isError, true)
+  assert.equal(state.asks, 1)
+  assert.equal(state.runs, 0)
+})
+
+test('plan mode and changes during approval prevent dispatch', async t => {
+  const { state, execute, invalidate } = await harness(t)
+  state.active = true
+  assert.equal((await execute(run)).isError, true)
+  state.active = false
+  state.pending = true
+  assert.equal((await execute(run)).isError, true)
+  state.pending = false
+  state.answer = async () => { invalidate(); return 'allowed-once' }
+  assert.equal((await execute(run)).isError, true)
+  state.answer = async () => { state.active = true; return 'allowed-once' }
+  assert.equal((await execute(run)).isError, true)
+  assert.equal(state.asks, 2)
+  assert.equal(state.runs, 0)
+})

@@ -1,0 +1,157 @@
+import { join, relative, win32 } from 'node:path'
+import type { Context } from '@deepseek-ai/cordis'
+import { credentialKey, credentialRef, isCredentialRefName, normalizeApiKey } from '@deepseek-ai/dsh-credentials'
+import type {} from '@deepseek-ai/dsh-fs'
+import type {} from '@deepseek-ai/dsh-llm'
+import type {} from '@deepseek-ai/dsh-plan-mode'
+import type {} from '@deepseek-ai/dsh-sandbox-policy'
+import type {} from '@deepseek-ai/dsh-settings'
+import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
+import type {} from '@deepseek-ai/dsh-working-directory'
+
+export const openAIBaseURL = 'https://api.openai.com/v1'
+const recordKey = credentialKey('llm-pi-ai', 'openai')
+const nativeRef = 'OPENAI_API_KEY'
+
+function object(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+// Read the same effective profile as the native provider. Never infer a route from a model name.
+// 只读取原生供应商的生效配置，不从模型名推断线路。
+function profileReference(ctx: Context) {
+  const routes = ctx.llm.listConfigurableProviders().filter(item => item.provider === 'openai')
+  const [route] = routes
+  if (routes.length !== 1 || !route || route.error !== undefined || route.declared !== false
+    || !route.settingsNs || route.defaultBaseURL !== openAIBaseURL || route.baseURLEnv?.length
+    || route.nativeAuth?.env.length !== 1 || route.nativeAuth.env[0] !== nativeRef) return
+  const sections = ctx.settings.describe({ redactSecrets: true }).filter(item => item.ns === route.settingsNs)
+  const [section] = sections
+  if (sections.length !== 1 || !section || !object(section.value)) return
+  let profile: unknown = section.value
+  const path = route.settingsPath
+  if (path.length) {
+    if (path.length !== 2 || path[0] !== 'providers' || path[1] !== 'openai') return
+    const providers = section.value.providers
+    if (!object(providers)) return
+    profile = Object.hasOwn(providers, 'openai') ? providers.openai : {}
+  }
+  if (!object(profile) || (profile.baseURL !== undefined && profile.baseURL !== openAIBaseURL
+    && profile.baseURL !== openAIBaseURL + '/')) return
+  if (profile.headers !== undefined && (!object(profile.headers) || Object.keys(profile.headers).length)) return
+  if (profile.apiKeyEnv === undefined) return { explicit: false, ref: credentialRef(nativeRef) }
+  if (typeof profile.apiKeyEnv !== 'string' || !isCredentialRefName(profile.apiKeyEnv)) return
+  return { explicit: true, ref: credentialRef(profile.apiKeyEnv) }
+}
+
+// Presence checks must not load a grant or a key into the skill catalog path.
+// 技能目录只查配置状态，不加载授权凭据或密钥。
+export async function hasOpenAIKey(ctx: Context): Promise<boolean> {
+  try {
+    const source = profileReference(ctx)
+    if (!source) return false
+    if (!source.explicit) {
+      const record = await ctx.credentials.describeRecord(recordKey)
+      if (record.configured) return record.kind === 'api-key'
+    }
+    return (await ctx.credentials.describe(source.ref)).configured
+  } catch {
+    return false
+  }
+}
+
+export async function openAIKey(ctx: Context): Promise<string> {
+  try {
+    const source = profileReference(ctx)
+    if (source) {
+      const record = source.explicit ? undefined : await ctx.credentials.readRecord(recordKey)
+      const value = record === undefined ? (await ctx.credentials.resolve(source.ref))?.value
+        : record.kind === 'api-key' ? record.key : undefined
+      if (value !== undefined) {
+        const key = normalizeApiKey(value)
+        if (key.ok) return key.value
+      }
+    }
+  } catch {
+    // Credential backends may include private data in diagnostics. Never expose the original error.
+    // 凭据后端的异常可能含敏感数据，不能透传。
+  }
+  throw new Error('A valid native OpenAI API key on the official endpoint without custom headers is required.')
+}
+
+function components(path: string) {
+  const parts = path.split(/[\\/]/).filter(part => part !== '.')
+  if (!parts.length || win32.isAbsolute(path) || /[:\0]/.test(path) || parts[0] === '~'
+    || parts.some(part => !part || /[ .]$/.test(part) || /^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(part))
+    || /[\\/]\.$/.test(path)) throw new Error('Use a relative file path within the session working directory.')
+  return parts
+}
+
+export async function imageFiles(ctx: Context, exec: ToolRunContext, output: string) {
+  const { agent, host, signal } = exec
+  if (!agent || host !== undefined) throw new Error('Image operations require a local agent session.')
+  const { session } = agent
+  const fs = ctx.fs
+  const cwd = await ctx.workingDirectory.ensure(agent, signal)
+  const policy = () => {
+    signal.throwIfAborted()
+    const plan = (agent.ctx?.get('planMode') ?? ctx.get('planMode'))?.get(agent)
+    if (plan?.active || plan?.pending) throw new Error('Image operations are unavailable in plan mode.')
+    // Alpha hosts carry parent sandbox grants. The RC policy reads only the session.
+    // Alpha 宿主会继承父调用的沙箱授权，RC 仅使用会话。
+    const request = { session, parent: exec.parent?.token }
+    const current = ctx.sandboxPolicy.resolve(request)
+    if (current.mode !== 'workspace-write' && current.mode !== 'danger-full-access') {
+      throw new Error('The file sandbox does not allow image output.')
+    }
+    if (relative(current.workspaceRoot, cwd)) throw new Error('The session working directory changed.')
+    return current
+  }
+  policy()
+  if ((await fs.lstat(cwd, {}, signal))?.type !== 'directory') throw new Error('Invalid session working directory.')
+  const root = await fs.resolve(cwd, { signal })
+  const options = { cwd, signal }
+
+  async function checked(path: string, writing: boolean) {
+    const parts = components(path)
+    let current = ''
+    for (const [index, part] of parts.entries()) {
+      current = join(current, part)
+      const info = await fs.lstat(current, options, signal)
+      if (info?.type === 'symlink') throw new Error('Image paths cannot contain symbolic links.')
+      if (index !== parts.length - 1) {
+        if (info && info.type !== 'directory') throw new Error('Invalid image directory.')
+      } else if (writing ? info !== undefined : info?.type !== 'file') {
+        throw new Error(writing ? 'The image output already exists.' : 'Expected a regular image file.')
+      }
+    }
+    const target = await fs.resolve(current, options)
+    if (!fs.contains(root, target) || target.targetKey === root.targetKey) {
+      throw new Error('Image paths must stay within the session working directory.')
+    }
+    return target
+  }
+
+  const initial = await checked(output, true)
+  return {
+    async read(path: string, maxBytes: number): Promise<Uint8Array> {
+      policy()
+      if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0) throw new Error('Invalid image input byte limit.')
+      const target = await checked(path, false)
+      const before = await fs.stat(target, signal)
+      if (before?.type !== 'file') throw new Error('Expected a regular image file.')
+      const data = await fs.readBytes(target, signal, maxBytes)
+      const after = await checked(path, false)
+      if (target.targetKey !== after.targetKey || before.version !== (await fs.stat(after, signal))?.version) {
+        throw new Error('The image input changed while being read.')
+      }
+      policy()
+      return data
+    },
+    async write(data: Uint8Array): Promise<void> {
+      const target = await checked(output, true)
+      if (target.targetKey !== initial.targetKey) throw new Error('The image output location changed.')
+      await fs.writeBytes(target, data, { kind: 'createIfAbsent' }, signal, policy())
+    },
+  }
+}

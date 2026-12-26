@@ -10,7 +10,7 @@ import { ModelCatalog } from './catalog.tsx'
 import { Details } from './details.tsx'
 import styles from './styles.css'
 
-interface Props { t: Translate; remote: NativeRemote; providers: readonly Provider[] }
+interface Props { t: Translate; remote: NativeRemote; providers: readonly Provider[]; lifetime: AbortSignal }
 
 function Chevron({ open }: { open: boolean }) {
   return <svg className="ov-chevron" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
@@ -18,7 +18,7 @@ function Chevron({ open }: { open: boolean }) {
   </svg>
 }
 
-export function ModelPage({ remote, providers, t }: Props) {
+export function ModelPage({ remote, providers, t, lifetime }: Props) {
   const plan = usePlan()
   const [browsing, setBrowsing] = useState(false)
   const [view, setView] = useState<Snapshot>()
@@ -31,31 +31,36 @@ export function ModelPage({ remote, providers, t }: Props) {
   const [filter, setFilter] = useState('')
   const [folded, setFolded] = useState<Record<string, boolean>>({})
   const [selected, setSelected] = useState('')
+  const mounted = useRef(false)
   const generation = useRef(0)
   const end = useRef<HTMLDivElement>(null)
   const reload = useCallback(async () => {
+    if (lifetime.aborted || !mounted.current) return
     const request = ++generation.current
     try {
-      const [next, catalog] = await Promise.all([readSettings(remote), remote.models.catalog()])
-      if (request !== generation.current) return
+      // Remote service lookup can throw synchronously when Harness replaces the settings context.
+      // 宿主重建设置时，访问失效的服务会同步抛错。两个操作都转成受 Promise.all 监管的任务。
+      const [next, catalog] = await Promise.all([readSettings(remote), (async () => remote.models.catalog())()])
+      if (lifetime.aborted || request !== generation.current) return
       setView(next)
       setDirectory(catalog.ok ? catalog.value : undefined)
       setError(catalog.ok ? '' : catalog.error.message)
     } catch (reason) {
-      if (request === generation.current) {
+      if (!lifetime.aborted && request === generation.current) {
         setView(undefined)
         setDirectory(undefined)
         setError(String(reason))
       }
     }
-  }, [remote])
+  }, [remote, lifetime])
 
   const refreshPlan = plan.run
   useEffect(() => {
-    let active = true
+    if (lifetime.aborted) return
+    mounted.current = true
     let timer: ReturnType<typeof setTimeout> | undefined
     const refresh = () => {
-      if (!active) return
+      if (lifetime.aborted || !mounted.current) return
       clearTimeout(timer)
       timer = setTimeout(() => void reload(), 60)
     }
@@ -71,23 +76,25 @@ export function ModelPage({ remote, providers, t }: Props) {
     ]
     void reload()
     return () => {
-      active = false
+      mounted.current = false
       generation.current++
       clearTimeout(timer)
       for (const dispose of off) dispose()
     }
-  }, [remote, reload, refreshPlan])
+  }, [lifetime, remote, reload, refreshPlan])
 
   async function write(operation: () => Promise<unknown>, message = '') {
-    if (!view?.writable || busy) return
+    if (lifetime.aborted || !mounted.current || !view?.writable || busy) return
     setBusy(true)
     setSaved('')
     setWriteError('')
     try {
       await operation()
+      if (lifetime.aborted || !mounted.current) return
       await reload()
       setSaved(message)
     } catch (reason) {
+      if (lifetime.aborted || !mounted.current) return
       // Refresh a stale revision without replaying a user's change against a different model.
       // 冲突时只刷新，不能把旧选择自动重放到已变化的目录上。
       await reload()

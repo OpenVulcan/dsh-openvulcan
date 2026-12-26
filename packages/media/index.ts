@@ -1,0 +1,48 @@
+import type { Context } from '@deepseek-ai/cordis'
+import type { Catalog } from '../model-catalog/runtime.ts'
+import type { Extension } from '../toolbox/index.ts'
+import { hasOpenAIKey, imageFiles, openAIKey } from './access.ts'
+import { fileLimits, requestImage } from './images.ts'
+import { imageHelp, imageOptions } from './options.ts'
+
+export function imageExtension(ctx: Context, catalog: Pick<Catalog, 'provider'>): Extension {
+  const provider = () => catalog.provider('openai')
+  const models = () => provider()?.images?.models ?? []
+  return {
+    name: 'image_gen',
+    skill: {
+      name: 'openvulcan-image-gen',
+      description: 'Generate or edit local images with the OpenAI Images API using the configured API key.',
+      content: [
+        'Use vulcan_tools_call to generate or edit a raster image. Call {"name":"image_gen","type":"help","params":{}} first.',
+        'For one model, pass its exact model ID in params.model to help. Use only actions and options listed there.',
+        'For type run, set name to image_gen and supply params with action (generate or edit), model, prompt, and a new workspace-relative output filename.',
+        'For edits supply images in order, first the target then reference files. An optional matching transparent PNG mask or markup applies to the first image.',
+        'Use local filenames, never keys, URLs or encoded data. Each run requests one paid image and requires approval.',
+        'Report the returned path and usage. If the outcome is uncertain, check the file and billing before considering another run.',
+      ].join('\n'),
+    },
+    async available() { return models().length > 0 && await hasOpenAIKey(ctx) },
+    async help(params) { return { ...imageHelp(params, models()), fileLimits } },
+    preview(params) {
+      const opts = imageOptions(params, models())
+      const uploads = [...opts.sources, ...(opts.overlayPath ? [opts.overlayPath] : [])]
+      return 'OpenAI API · ' + opts.action + ' · ' + opts.body.model + ' · 1 image\n'
+        + (uploads.length ? 'Upload: ' + JSON.stringify(uploads) + '\n' : '')
+        + 'Output: ' + JSON.stringify(opts.output)
+    },
+    async run(params, exec, checkApproval) {
+      const current = provider()
+      const options = imageOptions(params, current?.images?.models ?? [])
+      const files = await imageFiles(ctx, exec, options.output)
+      return requestImage(files, options, async () => {
+        // Reading and normalizing inputs can outlive the approved configuration.
+        // 读图和转换期间配置仍可能改变，发起付费请求前再次确认。
+        const key = await openAIKey(ctx)
+        checkApproval()
+        if (current !== provider()) throw new Error('The image manifest changed. Check image_gen help again.')
+        return key
+      }, exec.signal)
+    },
+  }
+}

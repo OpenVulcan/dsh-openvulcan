@@ -1,21 +1,43 @@
 # dsh-openvulcan
 
-DeepSeek Harness 独立插件。0.1.4 支持独立更新供应商清单。插件将 ChatGPT 套餐登录、原生供应商的可用模型和两个本地模拟模型整合到 Harness 的「设置 → 模型」。无需 OpenVulcan 账号。
+DeepSeek Harness 独立插件。0.1.5 增加通用工具入口、动态技能和 OpenAI API 生图与编辑。插件将 ChatGPT 套餐登录、原生供应商的可用模型和两个本地模拟模型整合到 Harness 的「设置 → 模型」。无需 OpenVulcan 账号。
 
 ## 安装或升级
 
-支持 0.3.0-rc.1 至 0.3.0-rc.5、0.4.0-alpha.1 和 0.4.0-alpha.2 的 Web 配置。先退出当前 Web 实例，使用插件归档的实际路径。0.1.0 至 0.1.2 用户可在原配置上安装新版。
+支持 0.3.0-rc.1 至 0.3.0-rc.5、0.4.0-alpha.1 和 0.4.0-alpha.2 的 Web 配置。先退出当前 Web 实例，使用插件归档的实际路径。0.1.0 至 0.1.4 用户可在原配置上安装新版。
 
 ~~~powershell
-dsh plugin --profile web add "file:D:/openvulcan/dsh-openvulcan/dist/openvulcan-dsh-openvulcan-0.1.4.tgz"
+dsh plugin --profile web add "file:D:/openvulcan/dsh-openvulcan/dist/openvulcan-dsh-openvulcan-0.1.5.tgz"
 dsh web
 ~~~
 
 使用 Windows Desktop 时，请退出应用，用随附的 CLI 执行安装命令，将上面的 `--profile web` 改成 `--profile desktop`，然后重新打开 Desktop。两个配置相互独立。
 
+## OpenAI 生图与编辑
+
+在 DSH 的「设置 → 模型」配置原生 OpenAI 官方 API Key，也可使用宿主已配置的 `OPENAI_API_KEY`。图像调用单独消耗 OpenAI API 额度。仅登录 ChatGPT 套餐或 Codex 不会启用此技能。自定义中转地址、额外请求头和 OAuth 授权不用于图像请求。
+
+1. 在可写工作区的普通会话里，要求助手生成图片或编辑已有图片。图片模型不进入对话选择器。
+2. `openvulcan-image-gen` 技能按当前配置和签名清单提供。模型通过 `vulcan_tools_call` 查询帮助和执行操作。帮助列出适配的型号和参数，实际权限由 API 账号决定。
+3. 核对 DSH 审批卡的操作、模型、上传文件及输出位置。每次批准只执行一次。生成或编辑后工具返回文件名、尺寸、字节数和上游提供的用量，图片原始数据留在本地。
+
+~~~json
+{"name":"image_gen","type":"help","params":{}}
+~~~
+
+~~~json
+{"name":"image_gen","type":"run","params":{"action":"generate","model":"gpt-image-2.6-sunburst","prompt":"A ceramic teapot on a linen cloth","size":"1024x1024","output":"art/teapot.png"}}
+~~~
+
+~~~json
+{"name":"image_gen","type":"run","params":{"action":"edit","model":"gpt-image-2.6-flare","images":["art/teapot.png"],"prompt":"Change the glaze to jade green","output":"art/jade.png"}}
+~~~
+
+首版每次生成一张 PNG、JPEG 或 WebP。输入和输出均使用本地会话工作目录下的相对路径，禁止覆盖已有文件、跟随符号链接或使用远端执行主机。按顺序提供目标图和参考图。可选的 `mask` 或 `markup` 使用与第一张图尺寸一致、含透明区域的 PNG，二者互斥。每个模型支持的字段和文件上限可用 `help` 加 `params.model` 查询。输入图由 DSH 解码和规范化，再转换为 Images API 请求。超限、拒绝审批或响应异常均返回工具错误，未确认结果的付费请求不可直接重试。
+
 ## 模型目录与更新
 
-在「设置 → 模型 → 模型目录」查看供应商、清单接口版本和每个模型的推荐窗口与上限。清单是 OpenVulcan 的数据插件，DSH 只安装一个主插件。当前随包提供 OpenAI 的 ChatGPT 套餐，清单接口为 1。标为 1+ 的清单支持接口 1 及以上版本。要求更高接口的版本不会覆盖本地兼容版。
+在「设置 → 模型 → 模型目录」查看供应商、清单接口版本和每个模型的推荐窗口与上限。清单是 OpenVulcan 的数据插件，DSH 只安装一个主插件。当前随包提供 OpenAI 的 ChatGPT 套餐和独立的图像能力，清单接口为 2。标为 1+ 的清单支持接口 1 及以上版本。要求更高接口的版本不会覆盖本地兼容版。
 
 - 启动时在后台从 npm 公共仓库检查已安装清单。点击「下载更新」可手动更新，或用「安装清单」获取新增的兼容供应商。网络故障时继续使用已验证的数据。
 - 离线时，使用「导入清单文件」选择发布包中的签名 JSON。程序验证内置公钥、目录、版本和供应商文件摘要后再启用。供应商清单不能引入脚本或更换登录地址。
