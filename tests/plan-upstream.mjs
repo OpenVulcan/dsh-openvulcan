@@ -1,0 +1,112 @@
+// Loaded only by the matrix's isolated Web process. No fixture endpoint ships in the archive.
+// 仅在矩阵独立 Web 测试进程预加载，发行包中没有测试地址或开关。
+import { appendFileSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { createHash, generateKeyPairSync, sign } from 'node:crypto'
+import assert from 'node:assert/strict'
+
+const home = process.env.DSH_HOME
+const plan = 'https://api.openai.com/v1'
+const issuer = 'https://auth.openai.com'
+const client = 'fixture-app'
+const native = globalThis.fetch
+const log = event => appendFileSync(join(home, 'events.jsonl'), JSON.stringify(event) + '\n')
+const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url')
+let pair
+
+function token(request) {
+  const form = new URLSearchParams(request.body)
+  assert.equal(form.get('resource'), plan)
+  assert.equal(form.get('client_id'), client)
+  const refresh = form.get('grant_type') === 'refresh_token'
+  const result = {
+    scope: 'openid profile email offline_access resource.invoke chatgpt.tokens.use.direct',
+    token_type: 'Bearer', expires_in: refresh ? 3600 : 60, refresh_token: refresh ? 'rotated' : 'original',
+    access_token: refresh ? 'fixture-renewed' : 'fixture-expiring',
+  }
+  if (refresh) assert.equal(form.get('refresh_token'), 'original')
+  else {
+    assert.equal(form.get('grant_type'), 'authorization_code')
+    assert.equal(form.get('code'), 'fixture-code')
+    const info = JSON.parse(readFileSync(join(home, 'auth.json')))
+    assert.equal(form.get('redirect_uri'), info.callback)
+    assert.equal(createHash('sha256').update(form.get('code_verifier')).digest('base64url'), info.challenge)
+    pair = generateKeyPairSync('rsa', { modulusLength: 2048 })
+    const body = encode({ alg: 'RS256', kid: 'test' }) + '.' + encode({
+      iss: issuer, aud: client, sub: 'user', nonce: info.nonce, exp: Math.floor(Date.now() / 1000) + 600,
+      email: 'tester@example.invalid',
+    })
+    result.id_token = body + '.' + sign('RSA-SHA256', Buffer.from(body), pair.privateKey).toString('base64url')
+  }
+  log({ endpoint: form.get('grant_type') })
+  return Response.json(result)
+}
+
+function stream(body, headers) {
+  const id = 'msg_test'
+  const tools = body.tools ?? body.input.find(item => item.type === 'additional_tools')?.tools
+  const text = tools?.length ? 'Plan stream accepted' : 'Fixture title'
+  const item = { id, role: 'assistant', type: 'message', status: 'completed',
+    content: [{ type: 'output_text', text, annotations: [] }] }
+  const response = { id: 'resp_test', model: body.model, status: 'completed', output: [item],
+    usage: { input_tokens: 40, output_tokens: 4, total_tokens: 44 } }
+  assert.equal(body.store, false)
+  assert.equal(body.stream, true)
+  assert.equal(body.model, 'gpt-6.3-astra')
+  assert(Array.isArray(body.input))
+  for (const key of ['temperature', 'prompt_cache_options', 'max_output_tokens', 'prompt_cache_retention']) {
+    assert(!(key in body))
+  }
+  assert(!body.input.some(input => input.type === 'configuration_update'))
+  const main = JSON.stringify(body.input).includes('OpenVulcan integration') && !!tools?.length
+  log({ endpoint: 'summary', model: body.model, roles: body.input.map(m => m.role ?? m.type), fields: Object.keys(body),
+    session: !!headers.get('session-id'), tools: tools?.length, prompt: JSON.stringify(body.input).includes('OpenVulcan integration') })
+  if (main) {
+    assert(headers.get('session-id'))
+    assert.equal(body.prompt_cache_key, headers.get('session-id'))
+  }
+  log({ endpoint: 'responses', main, stream: body.stream, store: body.store, model: body.model })
+  const events = [
+    { type: 'response.created', response: { ...response, status: 'in_progress', output: [] } },
+    { type: 'response.output_item.added', output_index: 0, item: { ...item, status: 'in_progress', content: [] } },
+    { type: 'response.content_part.added', item_id: id, content_index: 0, output_index: 0,
+      part: { type: 'output_text', text: '', annotations: [] } },
+    { type: 'response.output_text.delta', item_id: id, output_index: 0, content_index: 0, delta: text },
+    { type: 'response.output_item.done', item, output_index: 0 },
+    { type: 'response.completed', response },
+  ]
+  return new Response(events.map((e, sequence_number) =>
+    'event: ' + e.type + '\ndata: ' + JSON.stringify({ ...e, sequence_number }) + '\n\n').join(''),
+    { headers: { 'content-type': 'text/event-stream', 'x-codex-turn-state': 'fixture-state' } })
+}
+
+globalThis.fetch = async (input, init) => {
+  const url = input instanceof Request ? input.url : String(input)
+  if (!/^https?:\/\/([^/]+\.)?(openai\.com|chatgpt\.com)(\/|$)/.test(url)) return native(input, init)
+  try {
+    if (url === issuer + '/api/accounts/oauth/token') return token(init)
+    if (url === issuer + '/.well-known/jwks.json') {
+      return Response.json({ keys: [{ kid: 'test', ...pair.publicKey.export({ format: 'jwk' }) }] })
+    }
+    if (url === issuer + '/api/accounts/oauth/revoke') {
+      assert.equal(new URLSearchParams(init.body).get('token'), 'rotated')
+      log({ endpoint: 'revoke' })
+      return new Response(null, { status: 200 })
+    }
+    const request = new Request(input, init)
+    assert.equal(request.headers.get('authorization'), 'Bearer fixture-renewed')
+    if (url === plan + '/models') {
+      log({ endpoint: 'models' })
+      return Response.json({ models: [
+        { slug: 'gpt-6.3-astra', display_name: 'GPT-6.3 Astra', visibility: 'list' },
+        { slug: 'gpt-6.2-sol', display_name: 'Hidden model', visibility: 'hide' },
+        { slug: 'unknown-route', display_name: 'Unknown route', visibility: 'list' },
+      ] })
+    }
+    if (url === plan + '/responses') return stream(await request.json(), request.headers)
+    throw new Error('Unexpected URL')
+  } catch (e) {
+    log({ endpoint: 'unexpected', reason: e.message.slice(0, 140) })
+    return Response.json({ error: { message: 'Unexpected request' } }, { status: 400 })
+  }
+}

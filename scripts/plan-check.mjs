@@ -1,0 +1,98 @@
+import assert from 'node:assert/strict'
+import { writeFileSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+const name = 'GPT-6.3 Astra'
+const toggle = page => page.getByRole('switch', { name })
+const row = page => page.getByRole('menuitemradio', { name: /GPT-6\.3 Astra/ })
+const click = (page, label) => page.getByRole('button', { name: label, exact: true }).click()
+const events = home => readFileSync(join(home, 'events.jsonl'), 'utf8').trim().split('\n').map(s => JSON.parse(s))
+
+export async function login(page, home) {
+  let authorization
+  await page.context().route('https://auth.openai.com/**', async route => {
+    authorization = new URL(route.request().url())
+    await route.fulfill({ status: 200, body: 'Fixture approval' })
+  })
+  await click(page, 'Continue with ChatGPT')
+  const link = page.getByRole('link', { name: 'Open sign-in page' })
+  await link.waitFor()
+  const url = new URL(await link.getAttribute('href'))
+  assert.equal(url.origin + url.pathname, 'https://auth.openai.com/api/accounts/authorize')
+  if (authorization) assert.equal(url.href, authorization.href)
+  const q = url.searchParams
+  assert.equal(q.get('resource'), 'https://api.openai.com/v1')
+  assert.equal(q.get('client_id'), 'dynamic_agent_client')
+  assert.equal(q.get('code_challenge_method'), 'S256')
+  assert(q.get('scope').split(' ').includes('chatgpt.tokens.use.direct'))
+  const host = q.get('ext_agent_host_id')
+  assert.match(host, /^urn:uuid:[\da-f-]{36}$/)
+  const callback = q.get('redirect_uri')
+  assert.match(callback, /^http:\/\/127\.0\.0\.1:\d+\/auth\/callback$/)
+  writeFileSync(join(home, 'auth.json'), JSON.stringify({
+    host, callback, challenge: q.get('code_challenge'), nonce: q.get('nonce'),
+  }))
+  assert.equal((await fetch(callback + '?state=wrong')).status, 400)
+  const params = new URLSearchParams({ code: 'fixture-code', client_id: 'fixture-app', state: q.get('state') })
+  const response = await fetch(callback + '?' + params)
+  assert.equal(response.status, 200)
+  await toggle(page).waitFor()
+  await page.getByText('tester@example.invalid').waitFor()
+  assert.equal(await page.getByText('Hidden model').count(), 0)
+  assert.equal(await page.getByText('Unknown route').count(), 0)
+  await page.screenshot({ path: join(home, 'plan.png') })
+  await toggle(page).click()
+  await page.getByRole('switch', { name, checked: false }).waitFor()
+}
+
+export async function enable(page, home) {
+  await page.getByRole('switch', { name, checked: false }).waitFor()
+  await click(page, 'Reconnect')
+  const link = page.getByRole('link', { name: 'Open sign-in page' })
+  await link.waitFor()
+  const query = new URL(await link.getAttribute('href')).searchParams
+  assert.equal(query.get('client_id'), 'fixture-app')
+  assert.equal(query.get('ext_agent_host_id'), JSON.parse(readFileSync(join(home, 'auth.json'))).host)
+  await click(page, 'Cancel')
+  await link.waitFor({ state: 'hidden' })
+  await toggle(page).click()
+  await page.getByRole('switch', { name, checked: true }).waitFor()
+}
+
+export async function chat(page, home) {
+  await row(page).click()
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: /^Select model, current GPT-6\.3 Astra/ }).waitFor()
+  await page.locator('[contenteditable=true]').first().fill('OpenVulcan integration')
+  await click(page, 'Send message')
+  await page.getByText('Plan stream accepted', { exact: true }).first().waitFor()
+  assert(events(home).some(e => e.endpoint === 'responses' && e.main))
+  await page.screenshot({ path: join(home, 'chatgpt.png') })
+}
+
+export async function disconnect(page, home) {
+  await click(page, 'Disconnect')
+  await click(page, 'Disconnect')
+  await page.getByRole('combobox', { name: 'ChatGPT account' }).waitFor()
+  await click(page, 'Continue with ChatGPT')
+  const link = page.getByRole('link', { name: 'Open sign-in page' })
+  await link.waitFor()
+  const query = new URL(await link.getAttribute('href')).searchParams
+  assert.equal(query.get('client_id'), 'fixture-app')
+  assert.equal(query.has('agent_name_hint'), false)
+  assert.equal(query.get('ext_agent_host_id'), JSON.parse(readFileSync(join(home, 'auth.json'))).host)
+  await click(page, 'Cancel')
+  await link.waitFor({ state: 'hidden' })
+  assert.equal(await toggle(page).count(), 0)
+  const trace = events(home)
+  for (const endpoint of ['authorization_code', 'refresh_token', 'revoke']) {
+    assert.equal(trace.filter(e => e.endpoint === endpoint).length, 1)
+  }
+  assert(trace.filter(e => e.endpoint === 'models').length >= 2)
+  assert.deepEqual(trace.filter(e => e.endpoint === 'unexpected'), [])
+}
+
+export function checkPicker(page, present) {
+  if (present) return row(page).waitFor()
+  return row(page).waitFor({ state: 'hidden' })
+}

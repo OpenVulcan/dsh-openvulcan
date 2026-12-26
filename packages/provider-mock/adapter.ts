@@ -26,7 +26,7 @@ export class MockAdapter extends LlmAdapter {
     signal?.throwIfAborted()
     const model = (await this.listModels(provider)).find(item => item.id === id)
     if (!model) throw new LlmError('Unknown or disabled OpenVulcan mock model: ' + id, 'UNKNOWN_MODEL')
-    return model
+    return { ...model, context: { contextWindow: 1_000_000 } }
   }
 
   override async *stream(options: GenerateOptions): AsyncGenerator<StreamChunk> {

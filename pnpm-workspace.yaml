@@ -2,3 +2,4 @@ packages:
   - packages/openvulcan
 allowBuilds:
   esbuild: true
+  protobufjs: false

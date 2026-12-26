@@ -6,6 +6,7 @@ import z from '@deepseek-ai/schemastery'
 import { enabled, type Visibility } from '../../core/catalog.ts'
 import { MockAdapter } from '../../provider-mock/adapter.ts'
 import { mock } from '../../provider-mock/catalog.ts'
+import { installPlan } from '../../provider-chatgpt/host.ts'
 import { providers } from './providers.ts'
 
 export const inject = ['llm']
@@ -18,6 +19,7 @@ export function apply(ctx: Context, config: { models: { get(): Visibility } }) {
     child.effect(() => child.settings.configure({ auto: false }, ctx.fiber))
   })
   const flags = () => config.models.get()
+  ctx.inject(['credentials'], child => installPlan(child, flags))
   const adapters = new Map<string, LlmAdapter>([[mock.id, new MockAdapter(flags)]])
   for (const provider of providers) {
     const adapter = adapters.get(provider.id)

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { section, enabled, modelKey, type Provider } from '../core/catalog.ts'
 import { readSettings, setModel, type Remote, type Snapshot } from '../harness/settings.ts'
 import { modelDescriptions, type Translate } from './locales.ts'
+import { AccountControls, planProvider, usePlan } from './plan.tsx'
+import { planId } from '../provider-chatgpt/contracts.ts'
 import styles from './styles.css'
 
 export function Mark() {
@@ -14,6 +16,7 @@ export function Mark() {
 interface Props { t: Translate; remote: Remote; providers: readonly Provider[] }
 
 export function ModelPage({ remote, providers, t }: Props) {
+  const plan = usePlan()
   const [view, setView] = useState<Snapshot>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -66,15 +69,18 @@ export function ModelPage({ remote, providers, t }: Props) {
     }}>{t('retry')}</button></p>}
     {!view && !error && <p>{t('loading')}</p>}
     {view && !view.writable && <p>{t('readonly')}</p>}
-    {view && providers.map(provider => {
+    {view && [planProvider(plan.status), ...providers].map(provider => {
+      const isPlan = provider.id === planId
       const active = provider.models.filter(model => enabled(provider, model, view.models)).length
       return <article key={provider.id}>
         <div className="ov-head">
           <span className="ov-mark"><Mark /></span>
           <strong>{provider.name}</strong>
-          <span className="ov-badge">{t('local')}</span>
-          <span className="ov-total">{active} / {provider.models.length} {t('enabled')}</span>
+          <span className="ov-badge">{isPlan ? t('plan') : t('local')}</span>
+          {provider.models.length > 0 &&
+            <span className="ov-total">{active} / {provider.models.length} {t('enabled')}</span>}
         </div>
+        {isPlan && <AccountControls t={t} plan={plan} />}
         {provider.models.map(model => {
           const key = modelKey(provider, model)
           const checked = enabled(provider, model, view.models)

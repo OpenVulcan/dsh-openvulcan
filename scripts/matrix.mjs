@@ -3,8 +3,10 @@ import { spawn, execFileSync, execSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import { tmpdir } from 'node:os'
 import { stripVTControlCharacters } from 'node:util'
 import { chromium } from 'playwright-core'
+import { login, enable, chat, disconnect, checkPicker } from './plan-check.mjs'
 import { versions } from './versions.mjs'
 
 const selected = process.argv.slice(2)
@@ -16,7 +18,9 @@ const archive = path.resolve('dist', filename)
 const sha256 = createHash('sha256').update(readFileSync(archive)).digest('hex')
 const base = path.resolve('.matrix')
 mkdirSync(base, { recursive: true })
-const run = mkdtempSync(path.join(base, 'run-'))
+// Run outside the source tree so Node cannot see development-only dependencies.
+// 在源码树外安装，避免宿主从开发目录误加载依赖。
+const run = mkdtempSync(path.join(tmpdir(), 'dsh-openvulcan-'))
 const node = process.env.MATRIX_NODE || process.execPath
 console.log('Run:', run, '\nSHA256:', sha256)
 
@@ -46,7 +50,7 @@ function harness(version) {
   }
 
   async function web(browser, test) {
-    const host = spawn(node, [bin, 'web', '--host', '127.0.0.1', '--port', '0', '--no-open'], options)
+    const host = spawn(node, ['--import', new URL('../tests/plan-upstream.mjs', import.meta.url).href, bin, 'web', '--host', '127.0.0.1', '--port', '0', '--no-open'], options)
     const exited = new Promise(resolve => host.once('exit', resolve))
     const context = await browser.newContext({ locale: 'en-US', viewport: { width: 1260, height: 800 } })
     const page = await context.newPage()
@@ -66,6 +70,7 @@ function harness(version) {
           if (url) { clearTimeout(timeout); resolve(url) }
         })
       })
+      await context.route('https://auth.openai.com/**', route => route.fulfill({ status: 200, body: 'Fixture' }))
       await page.goto(url)
       await test(page, home)
       assert.deepEqual(errors, [])
@@ -145,8 +150,10 @@ async function check(version, browser) {
     await page.keyboard.press('Escape')
     await settings(page)
     await page.screenshot({ path: path.join(home, 'settings.png') })
+    await login(page, home)
     await changeCount(page, false)
     await picker(page, false)
+    await checkPicker(page, false)
     await send(page, 'Mock Echo', 'Harness ' + version, 'Harness ' + version)
     await page.screenshot({ path: path.join(home, 'echo.png') })
   })
@@ -154,8 +161,17 @@ async function check(version, browser) {
   await web(browser, async page => {
     await button(page, /^Select model, current Mock Echo/).waitFor()
     await settings(page)
+    await enable(page, home)
     await changeCount(page, true)
     await picker(page, true)
+    await checkPicker(page, true)
+    await page.screenshot({ path: path.join(home, 'chatgpt-picker.png') })
+    await chat(page, home)
+    await settings(page)
+    await disconnect(page, home)
+    await page.getByLabel('Settings', { exact: true }).getByRole('button', { name: 'Close', exact: true }).click()
+    await picker(page, true)
+    await checkPicker(page, false)
     await send(page, 'Mock Count', 'A火🌋', '3')
     await page.screenshot({ path: path.join(home, 'count.png') })
   })
@@ -168,8 +184,6 @@ async function check(version, browser) {
     await page.getByText('Settings', { exact: true }).click()
     await button(page, 'General').waitFor()
     assert.equal(await button(page, 'OpenVulcan').count(), 0)
-    await page.getByLabel('Settings', { exact: true }).getByRole('button', { name: 'Close', exact: true }).click()
-    await modelButton(page).waitFor()
   })
   console.log(version, 'uninstalled')
 }
