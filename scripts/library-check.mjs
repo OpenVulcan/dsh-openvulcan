@@ -10,11 +10,28 @@ async function selectDefault(page, name, effort) {
   if (await row.getAttribute('aria-expanded') !== 'true') await row.click()
   const details = library(page).locator('.ov-details')
   await details.locator('dl').waitFor()
-  if (effort) await details.getByRole('combobox').selectOption(effort)
+  const reasoning = details.getByRole('combobox', { name: 'Reasoning' })
+  if (effort) await reasoning.selectOption(effort)
   await button(details, 'Set as default').click()
   await row.locator('.ov-default').waitFor()
   await library(page).getByRole('status').waitFor()
-  if (effort) assert.equal(await details.getByRole('combobox').inputValue(), effort)
+  if (effort) assert.equal(await reasoning.inputValue(), effort)
+}
+
+const windowSize = page => library(page).getByRole('combobox', { name: 'Window size' })
+const capacity = page => library(page).locator('.ov-details dl div').filter({ hasText: 'Context window' }).locator('dd')
+
+async function expectCapacity(page, tokens) {
+  await capacity(page).filter({ hasText: tokens.toLocaleString('en-US') }).waitFor()
+}
+
+export async function checkRestoredWindow(page) {
+  await route(page, 'GPT-6.3 Astra').click()
+  await expectCapacity(page, 500000)
+  assert.equal(await windowSize(page).inputValue(), '500000')
+  await windowSize(page).selectOption('0')
+  await expectCapacity(page, 272000)
+  assert.equal(await windowSize(page).inputValue(), '0')
 }
 
 export async function checkLibrary(page, home) {
@@ -27,7 +44,15 @@ export async function checkLibrary(page, home) {
   assert.equal(await library(page).locator('.ov-route').count(), 1)
   await selectDefault(page, 'GPT-6.3 Astra', 'high')
   const details = library(page).locator('.ov-details')
+  await expectCapacity(page, 272000)
   assert.match(await details.innerText(), /image/)
+  const windows = windowSize(page)
+  assert.equal(await windows.inputValue(), '0')
+  assert.equal(await windows.locator('option[value="1000000"]').evaluate(option => option.disabled), true)
+  for (const tokens of [375000, 872000, 500000]) {
+    await windows.selectOption(String(tokens))
+    await expectCapacity(page, tokens)
+  }
   await page.screenshot({ path: join(home, 'default.png') })
   await search.fill('')
   await selectDefault(page, 'Mock Echo')

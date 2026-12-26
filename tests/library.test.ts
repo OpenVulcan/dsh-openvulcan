@@ -16,7 +16,7 @@ const directory: Directory = {
 const snapshot: Snapshot = {
   defaults: { revision: 8, user: { reasoningEffort: 'high' } },
   models: { 'local/hidden': false, 'native/shared/model': false },
-  inherited: {}, writable: true, revision: 4,
+  inherited: {}, windows: {}, inheritedWindows: {}, writable: true, revision: 4,
 }
 
 test('model groups preserve hidden rows, provider identity and native ownership', () => {

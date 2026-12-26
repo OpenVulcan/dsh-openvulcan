@@ -3,8 +3,7 @@ import { createServer, type Server, type ServerResponse } from 'node:http'
 import { once } from 'node:events'
 import { credentialKey, type CredentialProvider, type CredentialRecord } from '@deepseek-ai/dsh-credentials'
 import { challenge, discover, exchange, object, readGrant, renew, required, revoke, type Grant, type Identity } from './protocol.ts'
-import type { Action, PlanStatus } from './contracts.ts'
-import type { Model } from '../core/catalog.ts'
+import type { Action, PlanModel, PlanStatus } from './contracts.ts'
 
 const installation = credentialKey('openvulcan', 'installation')
 const account = credentialKey('openvulcan', 'chatgpt')
@@ -60,7 +59,7 @@ export class PlanAccount {
   private hidden = 0
   private readonly ready: Promise<void>
   private version = 0
-  models: Model[] = []
+  models: PlanModel[] = []
 
   constructor(private readonly storage: Store, private readonly supported: ReadonlySet<string>,
     private readonly notify: () => void) {
@@ -123,10 +122,10 @@ export class PlanAccount {
     const signal = this.lifetime.signal
     try {
       const grant = await this.token()
-      const listed = await discover(grant, signal)
+      const { models: listed, invalidWindows } = await discover(grant, signal)
       signal.throwIfAborted()
       this.models = listed.filter(model => this.supported.has(model.id))
-      this.hidden = listed.length - this.models.length
+      this.hidden = invalidWindows + listed.length - this.models.length
       this.problem = undefined
     } catch {
       if (signal.aborted) return

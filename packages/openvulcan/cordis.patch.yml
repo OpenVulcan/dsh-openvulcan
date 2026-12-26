@@ -3,3 +3,4 @@
       name: '@openvulcan/dsh-openvulcan'
       config:
         models: {}
+        contextWindows: {}

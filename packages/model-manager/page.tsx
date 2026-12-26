@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { section, type Provider } from '../core/catalog.ts'
 import { filterGroups, groupsFor, type Directory, type DirectoryRemote } from '../harness/directory.ts'
-import { readSettings, setDefault, setModel, type Snapshot } from '../harness/settings.ts'
+import { readSettings, setContextWindow, setDefault, setModel, type Snapshot } from '../harness/settings.ts'
 import { modelDescriptions, type Translate } from './locales.ts'
 import { AccountControls, planProvider, usePlan } from './plan.tsx'
 import { planId } from '../provider-chatgpt/contracts.ts'
@@ -143,6 +143,7 @@ export function ModelPage({ remote, providers, t }: Props) {
         {open && group.models.map(row => {
           const description = modelDescriptions[row.key]
           const expanded = row.key === selected && row.available && row.visible
+          const bounds = isPlan ? plan.status?.models.find(model => model.id === row.id)?.window : undefined
           const effort = row.isDefault ? directory.default.reasoningEffort : undefined
           return <div key={row.key} className="ov-item">
             <div className="ov-row">
@@ -162,6 +163,10 @@ export function ModelPage({ remote, providers, t }: Props) {
             </div>
             {expanded && <Details key={JSON.stringify([row.key, row.isDefault, effort])} t={t}
               catalog={directory} row={row} provider={group.id}
+              windowSetting={bounds && {
+                bounds, preference: view.windows[row.key], writable: view.writable,
+                change: value => void write(() => setContextWindow(remote, view, row.key, bounds, value), t('windowSaved')),
+              }}
               effort={effort} editable={view.writable && !!view.defaults} busy={busy}
               onSave={level => void write(() => setDefault(remote, view, group.id, row.id, level), t('saved'))} />}
           </div>

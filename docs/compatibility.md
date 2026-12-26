@@ -1,3 +1,25 @@
+# dsh-openvulcan 0.1.3 上下文窗口验证
+
+`openvulcan-dsh-openvulcan-0.1.3.tgz` 的 SHA-256 为 `399ed7977d3f8fa8bddb489a9cacabe234f46cc40216e718e317d8c65851bd0e`。
+
+## 窗口和压缩
+
+使用已授权的 ChatGPT 套餐只读请求 [OpenAI 账号模型目录](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference)，逐一验证 9 个可见模型的请求准备结果。该账号返回 GPT-6.2 Sol、GPT-6.1 Sol 和 GPT-6.1 Terra 的推荐值为 500,000，GPT-6.3 Astra 等另外 6 个模型为 272,000。全部返回 872,000 的可调上限。目录未列出 GPT-6.3 Sol。结果与 [Codex 模型说明](https://developers.openai.com/codex/models)中 GPT-6.3 Astra 和 GPT-6.2 Sol 的窗口一致。实际可用模型、推荐值和上限取决于当前账号及最新目录。
+
+插件将窗口交给 Harness 的模型解析和请求准备流程。逐版执行 `@deepseek-ai/dsh-compaction-basic` 的默认策略解析与 `resolveCompactSpec`，得到下表。宿主自定义压缩策略可改变这些阈值。
+
+| Harness | 272,000 | 375,000 | 500,000 | 872,000 |
+| --- | ---: | ---: | ---: | ---: |
+| 0.3.0-rc.1 至 rc.5、0.4.0-alpha.1 | 206,464 | 300,000 | 400,000 | 697,600 |
+| 0.4.0-alpha.2 | 239,232 | 337,500 | 450,000 | 784,800 |
+
+## 验证范围
+
+- 上述七版独立 Web 配置安装同一归档。通过 Chromium 验证默认跟随账号、依次选择 375K、872K、500K、禁用超限的 1M、重启保留 500K，以及切回自动后恢复 272K。验证原生选模、流式回复和卸载后原生配置保留。
+- 使用 Desktop 0.4.0-alpha.2 内置 CLI 在隔离配置中将 0.1.2 升级到 0.1.3，核对安装后的宿主模块、前端模块和包清单。另用中文 Web 配置核对 Sol 默认 500K、扩展至 872K、恢复推荐值。
+- 类型检查和 25 项测试通过，涵盖模型隔离、目录刷新、新账号上限收窄、1M 可用条件、损坏条目隔离、继承、只读和版本冲突。
+- 真实账号只读取目录。Web 自动化测试使用模拟授权和模型响应，未发送长上下文推理，未测量实际长请求的接受极限或压缩质量。
+
 # dsh-openvulcan 0.1.2 兼容性验证
 
 本轮验证原生模型管理。测试使用 Windows x64、Node.js 24.22.3 和 Chromium。下面七个版本分别安装官方 Harness，在独立的 Web 配置中加载同一个归档。安装后的宿主模块和前端模块均与打包时的文件逐字节一致。

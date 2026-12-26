@@ -1,13 +1,13 @@
 # dsh-openvulcan
 
-DeepSeek Harness 独立插件。0.1.2 将 ChatGPT 套餐登录、原生供应商的可用模型和两个本地模拟模型整合到 Harness 的「设置 → 模型」。无需 OpenVulcan 账号。
+DeepSeek Harness 独立插件。0.1.3 支持按模型选择 ChatGPT 上下文窗口。插件将 ChatGPT 套餐登录、原生供应商的可用模型和两个本地模拟模型整合到 Harness 的「设置 → 模型」。无需 OpenVulcan 账号。
 
 ## 安装或升级
 
-支持 0.3.0-rc.1 至 0.3.0-rc.5、0.4.0-alpha.1 和 0.4.0-alpha.2 的 Web 配置。先退出当前 Web 实例，使用插件归档的实际路径。0.1.0 和 0.1.1 用户可在原配置上安装新版。
+支持 0.3.0-rc.1 至 0.3.0-rc.5、0.4.0-alpha.1 和 0.4.0-alpha.2 的 Web 配置。先退出当前 Web 实例，使用插件归档的实际路径。0.1.0 至 0.1.2 用户可在原配置上安装新版。
 
 ~~~powershell
-dsh plugin --profile web add "file:D:/openvulcan/dsh-openvulcan/dist/openvulcan-dsh-openvulcan-0.1.2.tgz"
+dsh plugin --profile web add "file:D:/openvulcan/dsh-openvulcan/dist/openvulcan-dsh-openvulcan-0.1.3.tgz"
 dsh web
 ~~~
 
@@ -18,6 +18,12 @@ dsh web
 - 打开「设置 → 模型」。顶部模型库使用 Harness 的 `settings.models.footer` 扩展位，保留原页面和首次配置引导。通过供应商、名称或模型 ID 查找模型，展开可用模型查看适配器声明的上下文窗口、输出限制和输入类型。没有声明的字段不展示。
 - 选择思考等级并点击「设为默认」，将路由和思考等级一起写入 Harness 默认模型设置。未指定模型的新会话会沿用该设置，已选定模型的会话保留原选择。随后在原生选择器中切换并发送消息仍遵循 Harness 的默认模型更新规则。
 - ChatGPT 和本地模拟模型可逐项控制在选择器内的可见性。隐藏默认模型不会替你改选另一个模型。原生供应商的模型、密钥、协议和辅助模型继续在下方原生区域配置，点击「供应商设置」可跳转。插件不会复制原生供应商的密钥。
+
+## ChatGPT 上下文窗口
+
+展开可用的 ChatGPT 模型，在「窗口大小」中选择档位。默认跟随[账号模型目录](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference)的 `context_window`。可选档位包含 272K、375K、500K、1M 和账号声明的上限，高于 `max_context_window` 的选项不可用。1M 表示 1,000,000 tokens。只返回推荐值时不扩大窗口，只返回上限时使用该上限。两者都缺失时保留宿主模型目录的窗口，隐藏选择控件。
+
+设置按当前 Harness 配置和模型保存。切回「跟随套餐推荐」后，刷新模型将采用最新值。手动选择超过新账号的限制时按新上限运行，并保留原选择供用户调整。窗口值供 Harness 计算请求预算和自动压缩，缩小窗口可能导致下一次请求触发压缩。插件不会额外扣除 Codex 的预留比例，也不会向 Responses 请求添加窗口参数。
 
 ## ChatGPT 套餐
 
@@ -35,7 +41,7 @@ dsh web
 - 插件沿用宿主对话、工具回放、附件和历史存储。会话标识进入请求缓存键，同一账号、模型、会话和用户回合内复用服务端返回的路由状态。服务端决定是否命中缓存。
 - OpenVulcan Mock 在本机处理文本，不访问模型服务。Mock Echo 回显最近的用户输入，Mock Count 按 Unicode 码点计数。可在同一页面关闭模拟模型。
 
-卸载前请切换到其他可用模型、恢复模型开关默认值并断开 ChatGPT 连接。Harness 会保留用户主动设置的默认模型、配置覆盖项及未移除的凭据。断开连接后仍会保留安装 UUID 及已注册账号的身份映射。退出 Web 实例后执行以下命令。
+卸载前请切换到其他可用模型、恢复模型开关和窗口默认值并断开 ChatGPT 连接。Harness 会保留用户主动设置的默认模型、配置覆盖项及未移除的凭据。断开连接后仍会保留安装 UUID 及已注册账号的身份映射。退出 Web 实例后执行以下命令。
 
 ~~~powershell
 dsh plugin --profile web remove @openvulcan/dsh-openvulcan

@@ -1,4 +1,7 @@
 import type { Model } from '../core/catalog.ts'
+import type { PlanWindow } from './windows.ts'
+
+export interface PlanModel extends Model { window?: PlanWindow }
 
 export const planId = 'openvulcan-chatgpt'
 export const planName = 'ChatGPT'
@@ -11,7 +14,7 @@ export interface PlanStatus {
   email?: string
   registrations: { id: string; email?: string }[]
   pending: boolean
-  models: Model[]
+  models: PlanModel[]
   unavailable: number
   problem?: string
   authorizationUrl?: string

@@ -50,6 +50,7 @@ function stream(body, headers) {
     content: [{ type: 'output_text', text, annotations: [] }] }
   const response = { id: 'resp_test', model: body.model, status: 'completed', output: [item],
     usage: { input_tokens: 40, output_tokens: 4, total_tokens: 44 } }
+  assert(!('context_window' in body) && !('max_context_window' in body) && !('contextWindow' in body))
   assert.equal(body.store, false)
   assert.equal(body.stream, true)
   assert.equal(body.model, 'gpt-6.3-astra')
@@ -98,7 +99,8 @@ globalThis.fetch = async (input, init) => {
     if (url === plan + '/models') {
       log({ endpoint: 'models' })
       return Response.json({ models: [
-        { slug: 'gpt-6.3-astra', display_name: 'GPT-6.3 Astra', visibility: 'list' },
+        { slug: 'gpt-6.3-astra', display_name: 'GPT-6.3 Astra', visibility: 'list',
+          context_window: 272000, max_context_window: 872000 },
         { slug: 'gpt-6.2-sol', display_name: 'Hidden model', visibility: 'hide' },
         { slug: 'unknown-route', display_name: 'Unknown route', visibility: 'list' },
       ] })

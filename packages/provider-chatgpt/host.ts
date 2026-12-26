@@ -1,11 +1,12 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-connection'
 import type { Visibility } from '../core/catalog.ts'
+import type { WindowPreferences } from './windows.ts'
 import { PlanAccount } from './account.ts'
 import { PlanAdapter, supported } from './adapter.ts'
 import { actions, planId, route } from './contracts.ts'
 
-export function installPlan(ctx: Context, flags: () => Visibility) {
+export function installPlan(ctx: Context, flags: () => Visibility, windows: () => WindowPreferences) {
   const invalidate = () => ctx.emit('llm/models-updated', planId)
   let generation = 0
   const account = new PlanAccount(ctx.credentials, supported, () => {
@@ -15,7 +16,7 @@ export function installPlan(ctx: Context, flags: () => Visibility) {
     }
     invalidate()
   })
-  const adapter = new PlanAdapter(ctx, account, flags)
+  const adapter = new PlanAdapter(ctx, account, flags, windows)
   ctx.llm.registerAdapter([planId], adapter)
   ctx.effect(() => () => account.dispose(), 'OpenVulcan ChatGPT')
   ctx.on('loader/volatile-update', invalidate)

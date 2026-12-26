@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { stripVTControlCharacters } from 'node:util'
 import { chromium } from 'playwright-core'
 import { login, enable, chat, disconnect, checkPicker } from './plan-check.mjs'
-import { checkNativeProvider } from './library-check.mjs'
+import { checkNativeProvider, checkRestoredWindow } from './library-check.mjs'
 import { versions } from './versions.mjs'
 
 const selected = process.argv.slice(2)
@@ -164,6 +164,7 @@ async function check(version, browser) {
     await settings(page)
     await page.locator('.ov-route').filter({ hasText: 'Mock Echo' }).locator('.ov-default').waitFor()
     await enable(page, home)
+    await checkRestoredWindow(page)
     await changeCount(page, true)
     await picker(page, true)
     await checkPicker(page, true)

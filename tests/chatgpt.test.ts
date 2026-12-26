@@ -7,6 +7,7 @@ import { createUserMessage, type GenerateOptions } from '@deepseek-ai/dsh-llm'
 import { PlanAccount } from '../packages/provider-chatgpt/account.ts'
 import { PlanAdapter, planPayload, supported } from '../packages/provider-chatgpt/adapter.ts'
 import { api, challenge, exchange, readGrant, type Grant } from '../packages/provider-chatgpt/protocol.ts'
+import { effectiveWindow, readWindow, windowOptions } from '../packages/provider-chatgpt/windows.ts'
 import { planId } from '../packages/provider-chatgpt/contracts.ts'
 
 const signal = new AbortController().signal
@@ -238,4 +239,62 @@ test('Responses removes incompatible sampling and cache controls without modifyi
     prompt_cache_retention: 'test', prompt_cache_key: 'key', store: true, stream: false }
   assert.deepEqual(planPayload(source), { input, prompt_cache_key: 'key', store: false, stream: true })
   assert.equal(source.temperature, 1)
+})
+
+test('plan capacity follows the account, stays separate per model, and clamps a saved choice on refresh', async t => {
+  const store = new MemoryStore()
+  store.rows.set(key, recordFor(example))
+  const [first, second] = Array.from(supported)
+  assert(first && second)
+  let current = 500000
+  let max = 872000
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    assert.equal(url, api + '/models')
+    return Response.json({ models: [
+      { slug: 'broken', display_name: 'broken', visibility: 'list', context_window: -42 },
+      { slug: first, display_name: first, visibility: 'list', context_window: current, max_context_window: max },
+      { slug: second, display_name: second, visibility: 'list', context_window: 272000, max_context_window: 872000 },
+    ] })
+  })
+  const account = new PlanAccount(store, supported, () => {})
+  t.after(() => account.dispose())
+  const saved: Record<string, number> = {}
+  const adapter = new PlanAdapter({} as Context, account, () => ({}), () => saved)
+  const capacity = async (model: string) => (await adapter.resolveModel(planId, model)).context?.contextWindow
+  const route = planId + '/' + first
+  const prepared = await adapter.prepareCall(planId, first)
+  assert.equal(prepared.model.context?.contextWindow, current)
+  assert.equal(await capacity(second), 272000)
+  saved[route] = 375000
+  assert.equal(await capacity(first), 375000)
+  assert.equal(prepared.model.context?.contextWindow, current)
+  assert.equal(await capacity(second), 272000)
+  saved[route] = 872000
+  current = 450000
+  max = 600000
+  const updated = await account.command('refresh')
+  assert.equal(updated.unavailable, 1)
+  assert.deepEqual(updated.models.find(m => m.id === first)?.window, { recommended: current, maximum: max })
+  assert.equal((await adapter.prepareCall(planId, first)).model.context?.contextWindow, max)
+  assert.equal(saved[route], 872000)
+  delete saved[route]
+  assert.equal(await capacity(first), current)
+  max = 1000000
+  await account.command('refresh')
+  saved[route] = 1000000
+  assert.equal(await capacity(first), max)
+})
+
+test('window metadata distinguishes missing limits, invalid values, defaults and 1M eligibility', () => {
+  assert.equal(readWindow({ context_window: null }), undefined)
+  assert.equal(readWindow({ max_context_window: 375000 })?.recommended, 375000)
+  assert.throws(() => readWindow({ context_window: '500000' }))
+  assert.throws(() => readWindow({ context_window: 0 }))
+  assert.throws(() => readWindow({ context_window: 500000, max_context_window: 272000 }))
+  const implicit = readWindow({ context_window: 500000 })!
+  assert.equal(effectiveWindow(implicit, 1000000), 500000)
+  const larger = readWindow({ context_window: 375000, max_context_window: 1050000 })!
+  assert.equal(effectiveWindow(larger), 375000)
+  assert.equal(effectiveWindow(larger, 1000000), 1000000)
+  assert.equal(windowOptions(larger).filter(n => n === larger.recommended).length, 1)
 })

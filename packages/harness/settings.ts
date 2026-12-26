@@ -1,4 +1,5 @@
 import type { SettingsDescribeValue, SettingsNamespaceView, SettingsPathOpView } from '@deepseek-ai/dsh-settings/types'
+import { automaticWindow, windowCeiling, windowOptions, type PlanWindow, type WindowPreferences } from '../provider-chatgpt/windows.ts'
 import type { DirectoryRemote } from './directory.ts'
 import { isEnabled, section, type Visibility } from '../core/catalog.ts'
 
@@ -18,27 +19,35 @@ export interface Snapshot {
   defaults?: Pick<SettingsNamespaceView, 'revision' | 'base' | 'user'>
   models: Visibility
   inherited: Visibility
+  windows: WindowPreferences
+  inheritedWindows: WindowPreferences
   revision: number
   writable: boolean
 }
 
-function preferences(value: SettingsNamespaceView['value']): Visibility {
+function preferences(value: SettingsNamespaceView['value']) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error('OpenVulcan settings unavailable')
   }
-  const { models } = value
+  const { models, contextWindows = {} } = value
   if (!models || typeof models !== 'object' || Array.isArray(models)
     || Object.values(models).some(flag => typeof flag !== 'boolean')) {
     throw new Error('Invalid OpenVulcan model preferences')
   }
-  return models as Visibility
+  if (!contextWindows || typeof contextWindows !== 'object' || Array.isArray(contextWindows)
+    || Object.values(contextWindows).some(n => typeof n !== 'number' || !Number.isSafeInteger(n) || n < automaticWindow)) {
+    throw new Error('Invalid OpenVulcan context window preferences.')
+  }
+  return { models: models as Visibility, windows: contextWindows as WindowPreferences }
 }
 
 function snapshot(view: SettingsNamespaceView | undefined, writable: boolean): Snapshot {
   if (!view || view.ns !== section) throw new Error('OpenVulcan settings unavailable')
+  const base = view.base === undefined ? undefined : preferences(view.base)
   return {
-    models: preferences(view.value),
-    inherited: view.base === undefined ? {} : preferences(view.base),
+    ...preferences(view.value),
+    inherited: base?.models ?? {},
+    inheritedWindows: base?.windows ?? {},
     revision: view.revision,
     writable,
   }
@@ -64,6 +73,19 @@ export async function setModel(remote: Remote, current: Snapshot, id: string, va
   const result = await remote.settings.mutate(section, [change], current.revision)
   if (!result.ok) throw new Error(result.error.message)
   return { ...snapshot(result.value, current.writable), defaults: current.defaults }
+}
+
+export async function setContextWindow(remote: Remote, current: Snapshot, key: string, bounds: PlanWindow, value: number) {
+  if (!current.writable) throw new Error('Read-only profile')
+  if (value !== automaticWindow && (!windowOptions(bounds).includes(value) || value > windowCeiling(bounds))) {
+    throw new Error('Unsupported context window for this ChatGPT plan.')
+  }
+  const path = ['contextWindows', key]
+  const change: SettingsPathOpView = value === (current.inheritedWindows[key] ?? automaticWindow)
+    ? { op: 'unset', path }
+    : { op: 'set', path, value }
+  const result = await remote.settings.mutate(section, [change], current.revision)
+  if (!result.ok) throw new Error(result.error.message)
 }
 
 export async function setDefault(remote: Pick<DirectoryRemote, 'settings' | 'models'>, current: Snapshot, provider: string,

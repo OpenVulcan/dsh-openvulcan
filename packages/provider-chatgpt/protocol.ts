@@ -1,5 +1,6 @@
 import { createHash, createPublicKey, randomBytes, verify } from 'node:crypto'
-import type { Model } from '../core/catalog.ts'
+import type { PlanModel } from './contracts.ts'
+import { readWindow } from './windows.ts'
 
 export const api = 'https://api.openai.com/v1'
 const issuer = 'https://auth.openai.com'
@@ -143,19 +144,28 @@ export async function revoke(grant: Grant) {
   throw new Error('ChatGPT could not confirm revocation.')
 }
 
-export async function discover(grant: Grant, signal: AbortSignal): Promise<Model[]> {
+export async function discover(grant: Grant, signal: AbortSignal) {
   const { models } = await json(api + '/models', { headers: { Authorization: 'Bearer ' + grant.access } }, signal)
   if (!Array.isArray(models)) throw new Error('Invalid ChatGPT catalog.')
   const seen = new Set<string>()
-  const result: Model[] = []
+  const result: PlanModel[] = []
+  let invalidWindows = 0
   for (const entry of models) {
     if (!object(entry) || entry.visibility !== 'list') continue
     const id = required(entry.slug)
     if (seen.has(id)) throw new Error('Duplicate ChatGPT model.')
     seen.add(id)
-    result.push({ id, name: required(entry.display_name), description: id })
+    // Reject only the malformed route. A bad limit must not invalidate unrelated models.
+    // 窗口数据异常时只隔离该模型，其他模型仍可使用。
+    let window: PlanModel['window']
+    try { window = readWindow(entry) }
+    catch {
+      invalidWindows++
+      continue
+    }
+    result.push({ id, name: required(entry.display_name), description: id, window })
   }
-  return result
+  return { models: result, invalidWindows }
 }
 
 export function readGrant(value: unknown): Grant {

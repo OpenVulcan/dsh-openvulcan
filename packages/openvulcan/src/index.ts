@@ -7,21 +7,26 @@ import { enabled, type Visibility } from '../../core/catalog.ts'
 import { MockAdapter } from '../../provider-mock/adapter.ts'
 import { mock } from '../../provider-mock/catalog.ts'
 import { installDetails } from '../../harness/details.ts'
+import { automaticWindow, type WindowPreferences } from '../../provider-chatgpt/windows.ts'
 import { installPlan } from '../../provider-chatgpt/host.ts'
 import { providers } from './providers.ts'
 
 export const inject = ['llm']
 export const Config = z.object({
   models: z.dict(z.boolean()).default({}).volatile(),
+  contextWindows: z.dict(z.number().step(1).min(automaticWindow)).default({}).volatile(),
 })
 
-export function apply(ctx: Context, config: { models: { get(): Visibility } }) {
+export function apply(ctx: Context, config: {
+  models: { get(): Visibility }
+  contextWindows: { get(): WindowPreferences }
+}) {
   ctx.inject(['settings'], child => {
     child.effect(() => child.settings.configure({ auto: false }, ctx.fiber))
   })
   installDetails(ctx)
   const flags = () => config.models.get()
-  ctx.inject(['credentials'], child => installPlan(child, flags))
+  ctx.inject(['credentials'], child => installPlan(child, flags, () => config.contextWindows.get()))
   const adapters = new Map<string, LlmAdapter>([[mock.id, new MockAdapter(flags)]])
   for (const provider of providers) {
     const adapter = adapters.get(provider.id)

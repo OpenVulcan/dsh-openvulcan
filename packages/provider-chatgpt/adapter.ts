@@ -5,8 +5,9 @@ import { LlmAdapter, LlmError, resolveImageAttachmentAccess, resolveRetryPolicy,
   type GenerateOptions } from '@deepseek-ai/dsh-llm'
 import { PiAiAdapter, Config, type ResolvedPiAiProviderProfile } from '@deepseek-ai/dsh-llm-pi-ai'
 import { openaiProvider } from '@earendil-works/pi-ai/providers/openai'
-import { enabled, type Visibility } from '../core/catalog.ts'
+import { enabled, modelKey, type Visibility } from '../core/catalog.ts'
 import { planId, planName } from './contracts.ts'
+import { effectiveWindow, type WindowPreferences } from './windows.ts'
 import { api, object } from './protocol.ts'
 import type { PlanAccount } from './account.ts'
 
@@ -71,7 +72,8 @@ export class PlanAdapter extends LlmAdapter {
   readonly turns = new TurnState()
 
   constructor(private readonly ctx: Context, private readonly account: PlanAccount,
-    private readonly flags: () => Visibility) { super() }
+    private readonly flags: () => Visibility,
+    private readonly windows: () => WindowPreferences = () => ({})) { super() }
 
   override providerInfo() { return { id: planId, name: planName } }
 
@@ -84,18 +86,24 @@ export class PlanAdapter extends LlmAdapter {
   override async listModels(provider: string) {
     await this.account.initialized()
     if (provider !== planId) return []
-    return this.available().map(model => ({
-      ...model, provider, inputModalities: catalog.get(model.id)!.input,
+    return this.available().map(({ id, name, description }) => ({
+      id, name, description, provider, inputModalities: catalog.get(id)!.input,
     }))
   }
 
-  private adapter(modelId: string, request?: GenerateOptions) {
+  private adapter(modelId: string, request?: GenerateOptions, preparedWindow?: number) {
     const generation = this.account.generation
     const accountSignal = this.account.signal
     const turn = request && this.turns.begin(request, generation)
-    const models = this.available().map(({ id, name }) => {
+    const windows = this.windows()
+    const models = this.available().map(({ id, name, window }) => {
       const entry = catalog.get(id)!
-      return { ...entry, name, provider: planId,
+      const choice = windows[modelKey({ id: planId }, { id })]
+      const current = window ? effectiveWindow(window, choice) : entry.contextWindow
+      // A change affects the next preparation, not a request already budgeted by Harness.
+      // 当前请求沿用 Harness 准备阶段的预算，改动从下次准备开始生效。
+      const contextWindow = id === modelId ? preparedWindow ?? current : current
+      return { ...entry, name, provider: planId, contextWindow,
         compat: { ...entry.compat, supportsMidConvoEffort: false, supportsMaxOutputTokens: false } }
     })
     const active = () => !accountSignal.aborted && this.account.generation === generation &&
@@ -183,7 +191,7 @@ export class PlanAdapter extends LlmAdapter {
       if (this.account.generation !== generation || options.provider !== provider || options.model !== model) {
         throw new LlmError('ChatGPT registration changed. Select the model again.', 'MISSING_CREDENTIAL')
       }
-      return this.stream(options)
+      return this.adapter(model, options, info.context?.contextWindow).stream(options)
     } }
   }
 
