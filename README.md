@@ -1,13 +1,13 @@
 # dsh-openvulcan
 
-DeepSeek Harness 独立插件。0.1.5 增加通用工具入口、动态技能和 OpenAI API 生图与编辑。插件将 ChatGPT 套餐登录、原生供应商的可用模型和两个本地模拟模型整合到 Harness 的「设置 → 模型」。无需 OpenVulcan 账号。
+DeepSeek Harness 独立插件。0.1.6 支持在完全权限下直接调用 OpenAI API 生图与编辑。插件将 ChatGPT 套餐登录、原生供应商的可用模型和两个本地模拟模型整合到 Harness 的「设置 → 模型」。无需 OpenVulcan 账号。
 
 ## 安装或升级
 
-支持 0.3.0-rc.1 至 0.3.0-rc.5、0.4.0-alpha.1 和 0.4.0-alpha.2 的 Web 配置。先退出当前 Web 实例，使用插件归档的实际路径。0.1.0 至 0.1.4 用户可在原配置上安装新版。
+支持 0.3.0-rc.1 至 0.3.0-rc.5、0.4.0-alpha.1 和 0.4.0-alpha.2 的 Web 配置。先退出当前 Web 实例，使用插件归档的实际路径。0.1.0 至 0.1.5 用户可在原配置上安装新版。
 
 ~~~powershell
-dsh plugin --profile web add "file:D:/openvulcan/dsh-openvulcan/dist/openvulcan-dsh-openvulcan-0.1.5.tgz"
+dsh plugin --profile web add "file:D:/openvulcan/dsh-openvulcan/dist/openvulcan-dsh-openvulcan-0.1.6.tgz"
 dsh web
 ~~~
 
@@ -19,7 +19,7 @@ dsh web
 
 1. 在可写工作区的普通会话里，要求助手生成图片或编辑已有图片。图片模型不进入对话选择器。
 2. `openvulcan-image-gen` 技能按当前配置和签名清单提供。模型通过 `vulcan_tools_call` 查询帮助和执行操作。帮助列出适配的型号和参数，实际权限由 API 账号决定。
-3. 核对 DSH 审批卡的操作、模型、上传文件及输出位置。每次批准只执行一次。生成或编辑后工具返回文件名、尺寸、字节数和上游提供的用量，图片原始数据留在本地。
+3. 完全权限下，生图和编辑会直接调用付费 API，编辑时会上传指定的图片。普通工作区权限下，每次执行前会显示 DSH 审批卡，请核对模型、上传文件及输出位置。计划模式不执行生图和编辑。生成或编辑后工具返回文件名、尺寸、字节数和上游提供的用量，图片原始数据留在本地。
 
 ~~~json
 {"name":"image_gen","type":"help","params":{}}

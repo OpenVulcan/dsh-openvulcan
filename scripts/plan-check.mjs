@@ -82,6 +82,27 @@ export async function chat(page, home) {
   assert.deepEqual(readFileSync(join(workspace, 'ov-generated.png')), readFileSync(join(workspace, 'ov-edited.png')))
   assert(events(home).some(e => e.endpoint === 'responses' && e.main))
   await page.screenshot({ path: join(home, 'chatgpt.png') })
+
+  // Switch the same test session to Full access. The second pair must finish without clicking any approval.
+  // 在同一隔离测试会话中切到完全权限，第二组生成和编辑必须在无人确认时完成。
+  await click(page, 'Access mode, current: Workspace Write')
+  await page.getByText('Full access', { exact: true }).click()
+  await page.getByText('I understand the risks and want to continue', { exact: true }).click()
+  await click(page, 'Enable Full access')
+  await page.getByRole('button', { name: 'Access mode, current: Full access' }).waitFor()
+  await page.locator('[contenteditable=true]').first().fill('OpenVulcan integration full')
+  await click(page, 'Send message')
+  const complete = page.getByText('Full access completed', { exact: true }).first()
+  const prompt = page.getByRole('button', { name: 'Allow once', exact: true })
+  await complete.or(prompt).first().waitFor()
+  assert.equal(await prompt.count(), 0)
+  await complete.waitFor()
+  const all = events(home)
+  assert.deepEqual(all.filter(e => e.endpoint === 'image-step' && e.full).map(e => e.step), [0, 1, 2, 3, 4])
+  assert.deepEqual(all.filter(e => ['generate', 'edit'].includes(e.endpoint)).map(e => e.endpoint),
+    ['generate', 'edit', 'generate', 'edit'])
+  assert.deepEqual(readFileSync(join(workspace, 'full-ov-generated.png')), readFileSync(join(workspace, 'full-ov-edited.png')))
+  await page.screenshot({ path: join(home, 'full-access.png') })
 }
 
 export async function disconnect(page, home) {

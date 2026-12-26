@@ -32,23 +32,29 @@ export async function imageAPI(request, log) {
 }
 
 export function imageTurn(body, tools, response, log) {
-  const outputs = body.input.filter(e => e.type === 'function_call_output' && e.call_id.startsWith('call_ov_'))
-  const step = outputs.length
   const history = JSON.stringify(body.input)
+  const full = history.includes('OpenVulcan integration full')
+  const prefix = full ? 'call_full_' : 'call_ov_'
+  const outputs = body.input.filter(e => e.type === 'function_call_output' && e.call_id.startsWith(prefix))
+  const step = outputs.length
   const answer = JSON.stringify(outputs.at(-1)?.output ?? '')
   const visible = JSON.stringify(tools).includes(name)
   const skill = history.includes('openvulcan-image-gen')
-  log({ endpoint: 'image-step', step, skill, visible, answer: answer.slice(0, 240) })
+  log({ endpoint: 'image-step', full, step, skill, visible, answer: answer.slice(0, 240) })
   assert(!history.includes(fixtureKey) && !history.includes(png))
   assert(visible && skill)
   if (step === 1) assert(answer.includes('image_gen'))
-  if (step === 2) assert(answer.includes(model))
+  if (step === 2) {
+    assert(answer.includes(model))
+    assert(answer.includes(full ? 'full-access' : 'approval-required'))
+  }
   if (step === 3) assert(answer.includes('ov-generated.png'))
   if (step === 4) assert(answer.includes('ov-edited.png'))
   if (!steps[step]) return
   const [tool, args] = steps[step]
-  const item = { type: 'function_call', id: 'fc_ov_' + step, call_id: 'call_ov_' + step, name: tool,
-    arguments: JSON.stringify(args), status: 'completed' }
+  const payload = JSON.stringify(args)
+  const item = { type: 'function_call', id: 'fc_' + prefix + step, call_id: prefix + step, name: tool,
+    arguments: full ? payload.replaceAll('ov-', 'full-ov-') : payload, status: 'completed' }
   return [
     { type: 'response.created', response: { ...response, status: 'in_progress', output: [] } },
     { type: 'response.output_item.added', output_index: 0, item: { ...item, status: 'in_progress', arguments: '' } },

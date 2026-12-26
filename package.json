@@ -22,6 +22,7 @@
     "@deepseek-ai/dsh-fs-local": "0.3.0-rc.1",
     "@deepseek-ai/dsh-llm": "0.3.0-rc.1",
     "@deepseek-ai/dsh-llm-pi-ai": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-permission-presets": "0.3.0-rc.1",
     "@deepseek-ai/dsh-plan-mode": "0.3.0-rc.1",
     "@deepseek-ai/dsh-sandbox-policy": "0.3.0-rc.1",
     "@deepseek-ai/dsh-settings": "0.3.0-rc.1",

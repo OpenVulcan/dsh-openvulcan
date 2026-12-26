@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-credentials'
+import type {} from '@deepseek-ai/dsh-permission-presets'
 import type {} from '@deepseek-ai/dsh-plan-mode'
+import type {} from '@deepseek-ai/dsh-sandbox-policy'
 import type {} from '@deepseek-ai/dsh-settings'
 import type {} from '@deepseek-ai/dsh-user-approval'
 import { BUNDLED_SKILL_RANK, isSkillName, type SkillCandidate } from '@deepseek-ai/dsh-skill'
@@ -13,7 +15,7 @@ export interface Extension {
   name: string
   skill: { name: string; description: string; content: string }
   available(): Promise<boolean>
-  help(params: Params): Promise<unknown>
+  help(params: Params, policy: 'full-access' | 'approval-required' | 'unavailable'): Promise<unknown>
   preview?(params: Params): string
   run(params: Params, exec: ToolRunContext, checkApproval: () => void): Promise<unknown>
 }
@@ -25,7 +27,7 @@ const parameters = {
   type: 'object',
   properties: {
     name: { type: 'string', description: 'Extension name published by an available OpenVulcan skill.' },
-    type: { type: 'string', enum: ['help', 'run'], description: 'Read usage information or request a single approved operation.' },
+    type: { type: 'string', enum: ['help', 'run'], description: 'Read usage information or run one operation under the current session permissions.' },
     params: { type: 'object', additionalProperties: true, description: 'Extension arguments. Use {} for general help.' },
   },
   required: ['name', 'type', 'params'],
@@ -41,11 +43,25 @@ function parse(args: unknown, tools: Map<string, Extension>) {
 }
 
 type Session = NonNullable<ToolExecution['agent']>['session']
-type Pending = { start: Session['seq']; reason: string; revision: number }
+type Prompt = { start: Session['seq']; reason: string }
+type Pending = { revision: number; prompt?: Prompt }
+
+// Auto review and delegated sessions may share individual knobs with Full access.
+// 自动审查或派生会话可能复用部分权限设置，需同时核对预设和本次调用的实际权限。
+function fullAccess(ctx: Context, exec: ToolExecution) {
+  if (!exec.agent) return false
+  const { session, ctx: scope } = exec.agent
+  const presets = scope?.get('permissionPresets') ?? ctx.get('permissionPresets')
+  const preset = presets?.current(session)
+  if (!presets || preset !== 'danger-full-access' || presets.resolve(preset).approval !== 'never') return false
+  const sandbox = scope?.get('sandboxPolicy') ?? ctx.get('sandboxPolicy')
+  const request = { session, parent: exec.parent?.token }
+  return sandbox?.resolve(request).mode === 'danger-full-access'
+}
 
 // An outer policy can replace ask with allow. Verify only this execution's new audit pair.
 // 外层策略可能把询问改为放行，只接受本次执行新增且配对的审批记录。
-async function approved(exec: ToolExecution, pending: Pending) {
+async function approved(exec: ToolExecution, pending: Prompt) {
   if (!exec.agent) return false
   const events = await exec.agent.session.readEvents(pending.start)
   let id: string | undefined
@@ -125,6 +141,10 @@ export function installToolbox(ctx: Context, tools: Extension[]): () => void {
       if (!await input.tool.available() || version !== revision) return { kind: 'deny', reason: unavailable }
       if (exec.signal.aborted) return { kind: 'cancel' }
       const summary = input.tool.preview?.(input.params)
+      if (downstream.kind === 'allow' && fullAccess(child, exec)) {
+        pending.set(exec, { revision: version })
+        return downstream
+      }
       const warning = ['Run ' + input.name + ' once. This may incur charges, upload input files and write output files.',
         summary].filter(Boolean).join('\n')
       const prior = downstream.kind === 'ask' ? downstream : undefined
@@ -132,31 +152,31 @@ export function installToolbox(ctx: Context, tools: Extension[]): () => void {
       // Distinguish concurrent requests even if the provider repeats a call id.
       // 即使供应商重复使用调用 ID，也能分辨并发请求的审批。
       const reason = message + '\nRequest ' + randomUUID()
-      pending.set(exec, { start: exec.agent.session.seq, reason, revision })
+      pending.set(exec, { revision: version, prompt: { start: exec.agent.session.seq, reason } })
       return { kind: 'ask', reason, displayReason: prior?.displayReason
         ? { ...Object.fromEntries(Object.entries(prior.displayReason).map(([locale, text]) => [locale, text + '\n' + warning])),
           en: prior.displayReason.en + '\n' + warning } : { en: message } }
     }, { prepend: true })
     child.tools.register({
       name, parameters,
-      description: 'Call an available OpenVulcan extension by the name in its skill. Read help first. Each run requires approval and may incur charges. Never retry an uncertain paid operation automatically.',
+      description: 'Call an available OpenVulcan extension by the name in its skill. Read help first. Runs may incur charges. Full access runs directly. Invoke the tool normally and let Harness handle any required confirmation. Never retry an uncertain paid operation automatically.',
       output: { schema: {}, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
       async execute(args, exec) {
         const input = parse(args, extensions)
         exec.signal.throwIfAborted()
         if (input.type === 'help') {
           if (!await input.tool.available()) throw new Error(unavailable)
-          return input.tool.help(input.params)
+          const policy = !writable(child, exec) ? 'unavailable' : fullAccess(child, exec) ? 'full-access' : 'approval-required'
+          return input.tool.help(input.params, policy)
         }
         const request = pending.get(exec)
         pending.delete(exec)
-        if (!request || !exec.agent || exec.arguments !== args || !await approved(exec, request)) {
-          throw new Error('Missing one-time approval for this operation.')
-        }
+        if (!request || !exec.agent || exec.arguments !== args) throw new Error('Missing tool execution permission.')
+        if (request.prompt && !await approved(exec, request.prompt)) throw new Error('Missing one-time approval for this operation.')
         const checkApproval = () => {
           exec.signal.throwIfAborted()
-          if (revision !== request.revision || !writable(child, exec)) {
-            throw new Error('The extension or session changed during approval.')
+          if (revision !== request.revision || !writable(child, exec) || (!request.prompt && !fullAccess(child, exec))) {
+            throw new Error('The extension or session permissions changed before dispatch.')
           }
         }
         if (!await input.tool.available()) throw new Error(unavailable)

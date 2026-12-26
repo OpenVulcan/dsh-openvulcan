@@ -18,12 +18,20 @@ export function imageExtension(ctx: Context, catalog: Pick<Catalog, 'provider'>)
         'For one model, pass its exact model ID in params.model to help. Use only actions and options listed there.',
         'For type run, set name to image_gen and supply params with action (generate or edit), model, prompt, and a new workspace-relative output filename.',
         'For edits supply images in order, first the target then reference files. An optional matching transparent PNG mask or markup applies to the first image.',
-        'Use local filenames, never keys, URLs or encoded data. Each run requests one paid image and requires approval.',
+        'Use local filenames, never keys, URLs or encoded data. Each run requests one paid image.',
+        'With Full access, run directly even when approval prompts are disabled. Otherwise Harness handles the confirmation. Do not ask separately.',
         'Report the returned path and usage. If the outcome is uncertain, check the file and billing before considering another run.',
       ].join('\n'),
     },
     async available() { return models().length > 0 && await hasOpenAIKey(ctx) },
-    async help(params) { return { ...imageHelp(params, models()), fileLimits } },
+    async help(params, policy) {
+      const instructions = {
+        'full-access': 'Full access is active. Call run directly without a separate approval prompt.',
+        'approval-required': 'Call run normally. Harness handles the required confirmation.',
+        unavailable: 'Running requires a non-plan agent session.',
+      }
+      return { policy, instructions: instructions[policy], ...imageHelp(params, models()), fileLimits }
+    },
     preview(params) {
       const opts = imageOptions(params, models())
       const uploads = [...opts.sources, ...(opts.overlayPath ? [opts.overlayPath] : [])]

@@ -13,11 +13,16 @@ const params = { nested: [{ input: ['a', 'b'] }], quality: 2 }
 const run = { name: 'image_gen', type: 'run', params }
 const help = { ...run, type: 'help' }
 
-async function harness(t: TestContext) {
+async function harness(t: TestContext, policy: 'ask' | 'never' = 'ask') {
   const ctx = new Context()
   t.after(async () => { await ctx.fiber.dispose() })
   const state = { available: true, active: false, pending: false, runs: 0, asks: 0,
     answer: async (): Promise<ApprovalOutcome> => 'allowed-once' }
+  const full = policy === 'never'
+  const permission = { preset: full ? 'danger-full-access' : 'workspace-write',
+    sandbox: full ? 'danger-full-access' : 'workspace-write', approval: policy }
+  ctx.provide('permissionPresets', { current: () => permission.preset, resolve: () => permission })
+  ctx.provide('sandboxPolicy', { resolve: () => ({ mode: permission.sandbox }) })
   const events: { type: string; data: unknown }[] = []
   const offsets: number[] = []
   const session = {
@@ -31,7 +36,7 @@ async function harness(t: TestContext) {
   ctx.provide('planMode', { get: () => ({ active: state.active, pending: state.pending }) })
   await ctx.plugin(ToolsService)
   await ctx.plugin(SkillRegistry)
-  await ctx.plugin(ApprovalService, { policy: 'ask' })
+  await ctx.plugin(ApprovalService, { policy })
   ctx.tools.setRoot(new NativeToolRegistry())
   ctx.on('approval/request', async () => { state.asks++; return state.answer() })
   const extension: Extension = {
@@ -51,7 +56,7 @@ async function harness(t: TestContext) {
     assert(result)
     return result
   }
-  return { ctx, state, events, offsets, execute, invalidate, extension }
+  return { ctx, state, events, offsets, execute, invalidate, extension, permission }
 }
 
 test('one generic tool, strict root, nested parameters, read-only help and approval per run', async t => {
@@ -70,6 +75,57 @@ test('one generic tool, strict root, nested parameters, read-only help and appro
   assert.equal(state.asks, 2)
   assert.deepEqual(offsets, [0, 2])
   assert.equal(events.length, 4)
+})
+
+test('Full access runs directly with prompts disabled, once per distinct tool call', async t => {
+  const { execute, state, events, offsets } = await harness(t, 'never')
+  assert.equal((await execute(help)).isError, false)
+  assert.deepEqual((await execute(run, 'first')).value, params)
+  assert.equal((await execute(run, 'first')).isError, true)
+  assert.deepEqual((await execute(run, 'second')).value, params)
+  assert.equal(state.runs, 2)
+  assert.equal(state.asks, 0)
+  assert.deepEqual(events, [])
+  assert.deepEqual(offsets, [])
+})
+
+test('no prompts alone, Auto review and parent sandbox restrictions do not mean Full access', async t => {
+  const { execute, state, permission } = await harness(t, 'never')
+  for (const preset of ['auto', 'custom', 'workspace-write']) {
+    permission.preset = preset
+    assert.equal((await execute(run)).isError, true)
+  }
+  permission.preset = 'danger-full-access'
+  permission.sandbox = 'workspace-write'
+  assert.equal((await execute(run)).isError, true)
+  permission.sandbox = 'danger-full-access'
+  permission.approval = 'ask'
+  assert.equal((await execute(run)).isError, true)
+  assert.equal(state.runs, 0)
+})
+
+test('Full access preserves independent tool decisions and plan mode', async t => {
+  const { ctx, execute, state } = await harness(t, 'never')
+  for (const decision of [{ kind: 'deny', reason: 'blocked' }, { kind: 'cancel' }, { kind: 'ask' }] as const) {
+    const off = ctx.on('tools/pre-execute', async () => decision)
+    assert.equal((await execute(run)).isError, true)
+    off()
+  }
+  state.active = true
+  assert.equal((await execute(run)).isError, true)
+  assert.equal(state.runs, 0)
+})
+
+test('Full access is rechecked after preparing media and before paid dispatch', async t => {
+  const { execute, state, permission, extension } = await harness(t, 'never')
+  extension.run = async (_params, _exec, checkApproval) => {
+    permission.preset = 'workspace-write'
+    checkApproval()
+    state.runs++
+    return {}
+  }
+  assert.equal((await execute(run)).isError, true)
+  assert.equal(state.runs, 0)
 })
 
 test('skill discovery, loading and execution follow live availability and invalidation', async t => {
