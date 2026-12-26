@@ -1,3 +1,4 @@
+import { ProviderIcon } from './icon.tsx'
 import { useEffect, useState } from 'react'
 import { catalogPath } from '../model-catalog/routes.ts'
 import type { MediaProvider } from '../media/catalog.ts'
@@ -54,7 +55,7 @@ export function MediaManager({ t, view, busy, toggle }: Props) {
           <svg className="ov-chevron" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
             <path d={open ? 'M3 6l5 5 5-5' : 'M6 3l5 5-5 5'} fill="none" stroke="currentColor" strokeWidth="1.5" />
           </svg>
-          <strong>{provider.name}</strong>
+          <ProviderIcon id={provider.id} name={provider.name} /><strong>{provider.name}</strong>
           <span className="ov-badge">{t('imageModels')}</span>
           <span className="ov-total">{count} / {provider.models.length} {t('enabled')}</span>
         </button>

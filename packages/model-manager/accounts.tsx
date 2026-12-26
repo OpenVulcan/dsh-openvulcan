@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { accountPath, platformId, type AccountDirectory, type AccountRow, type Challenge } from '../accounts/contracts.ts'
 import { planId } from '../provider-chatgpt/contracts.ts'
 import type { Translate } from './locales.ts'
+import { ProviderIcon } from './icon.tsx'
 import { AccountControls, usePlan } from './plan.tsx'
 
 export async function accounts(body: Record<string, unknown> = { action: 'status' }): Promise<AccountDirectory> {
@@ -50,7 +51,7 @@ function Row({ row, info, run, t }: { row: AccountRow; info: AccountDirectory; r
   const login = (method: string) => void run({ action: 'login', id: row.id, method })
   return <article data-account={row.id}>
     <div className="ov-heading">
-      <strong>{row.label}</strong>
+      <ProviderIcon id={row.provider} name={source?.name ?? row.provider} /><strong>{row.label}</strong>
       <small>{source?.name ?? row.provider}{row.provider !== planId && ' · ' + (row.ready ? t('connected') : t('accountInactive'))}</small>
     </div>
     {row.blocked ? <p role="alert">{t('accountBlocked')}</p>
@@ -78,9 +79,9 @@ function Row({ row, info, run, t }: { row: AccountRow; info: AccountDirectory; r
   </article>
 }
 
-export function Accounts({ t, writable }: { t: Translate; writable: boolean }) {
+export function Accounts({ t, writable, initial }: { t: Translate; writable: boolean; initial?: string }) {
   const [info, setInfo] = useState<AccountDirectory>()
-  const [id, select] = useState<string>(planId)
+  const [id, select] = useState<string>(initial ?? planId)
   const [name, setName] = useState('')
   const [key, setKey] = useState('')
   const [failure, setFailure] = useState(false)
@@ -118,6 +119,7 @@ export function Accounts({ t, writable }: { t: Translate; writable: boolean }) {
     {info && <>
       <article>
         <div className="ov-actions">
+          {source && <ProviderIcon id={source.id} name={source.name} />}
           <select aria-label={t('accountProvider')} value={id} onChange={e => { select(e.target.value); setKey('') }}>
             {info.sources.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>

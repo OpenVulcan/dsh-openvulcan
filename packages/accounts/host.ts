@@ -4,7 +4,8 @@ import { normalizeApiKey } from '@deepseek-ai/dsh-credentials'
 import type { PlanAccount } from '../provider-chatgpt/account.ts'
 import { planId } from '../provider-chatgpt/contracts.ts'
 import { object } from '../provider-chatgpt/protocol.ts'
-import { accountPath, type AccountDirectory } from './contracts.ts'
+import { accountPath, codexId, usagePath, type AccountDirectory } from './contracts.ts'
+import { codexUsage, CodexLoginRequired } from './usage.ts'
 import { nativeAccount, sources, type Source } from './native.ts'
 import { ProviderLogin } from './login.ts'
 import { platformId, platformKey, type PlatformLogin } from './deepseek.ts'
@@ -167,6 +168,26 @@ export function installAccounts(ctx: Context, mountPlan: (row: Profile) => { pla
     for (const id of mounted.keys()) unmount(id)
   }, 'OpenVulcan accounts')
   ctx.inject(['connection'], child => {
+    child.effect(() => child.connection.fetch.register({
+      path: usagePath, methods: ['POST'], requestBody: 'buffered',
+      async fetch(request) {
+        const headers = { 'Cache-Control': 'no-store' }
+        if (request.headers.get('x-openvulcan') !== '1') return new Response(null, { status: 403, headers })
+        const id = request.headers.get('x-openvulcan-account')
+        const source = sources(ctx).find(s => s.id === codexId && s.codexUsage)
+        const item = id && id !== codexId ? mounted.get(id) : undefined
+        if (!source || !id || (id !== codexId && (item?.profile.provider !== codexId || item.profile.binding !== source.binding))) {
+          return new Response(null, { status: 409, headers })
+        }
+        try {
+          const quota = await codexUsage(store, item?.profile, request.signal)
+          if (disposed || (item && mounted.get(id) !== item)) return new Response(null, { status: 409, headers })
+          return Response.json(quota, { headers })
+        } catch (error) {
+          return new Response(null, { status: error instanceof CodexLoginRequired ? 401 : 502, headers })
+        }
+      },
+    }))
     child.effect(() => child.connection.fetch.register({
       path: accountPath, methods: ['POST'], requestBody: 'buffered',
       async fetch(request) {

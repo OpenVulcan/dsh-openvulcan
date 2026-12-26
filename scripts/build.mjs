@@ -21,7 +21,7 @@ await build({
   entryPoints: [root + '/src/client.tsx'],
   outfile: root + '/lib/client.js',
   target: 'es2022', bundle: true, platform: 'browser', format: 'cjs',
-  jsx: 'automatic', external: ['react', 'react/jsx-runtime'], loader: { '.css': 'text' },
+  jsx: 'automatic', external: ['react', 'react/jsx-runtime'], loader: { '.css': 'text', '.svg': 'dataurl', '.png': 'dataurl' },
   banner: { js: 'window.__ModuleLoader__.load({id:' + JSON.stringify(name) +
     ',factory(require){ const module={exports:{}};const exports=module.exports;' },
   footer: { js: 'return module.exports; }});' },

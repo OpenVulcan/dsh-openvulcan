@@ -59,17 +59,6 @@ export function groupsFor(directory: Directory, managed: readonly Provider[], vi
   })
 }
 
-export function filterGroups(groups: Group[], search: string, providerId: string) {
-  const query = search.trim().toLowerCase()
-  const matches = (item: { id: string; name: string }) =>
-    [item.name, item.id].some(text => text.toLowerCase().includes(query))
-  return groups.filter(group => !providerId || group.id === providerId).flatMap(group => {
-    if (!query || matches(group)) return [group]
-    const models = group.models.filter(model => matches(model) || model.key.toLowerCase().includes(query))
-    return models.length ? [{ ...group, models }] : []
-  })
-}
-
 export const detailsPath = '/api/openvulcan/models/details'
 export interface ModelDetails {
   contextWindow?: number

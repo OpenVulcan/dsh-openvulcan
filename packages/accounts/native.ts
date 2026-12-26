@@ -11,7 +11,7 @@ import { DeepSeekAdapter, catalogModelInfo, isBuiltInCatalog, modelListingURL, P
   resolveListingTiming, type ModelOverride, type ModelListingOptions, type Options, type ListingView } from '@deepseek-ai/dsh-llm-deepseek'
 import { object } from '../provider-chatgpt/protocol.ts'
 import { planId, planName } from '../provider-chatgpt/contracts.ts'
-import type { AccountSource } from './contracts.ts'
+import { codexId, type AccountSource } from './contracts.ts'
 import type { Profile } from './store.ts'
 import { localAuth } from './login.ts'
 import { resolveProfiles } from './resolver.mjs'
@@ -55,7 +55,10 @@ export function sources(ctx: Context): Source[] {
     }
     const binding = fingerprint([id, route.declared, url, config.api, config.headers])
     const auth = native?.auth
-    result.push({ id, name: route.displayName, endpoint, binding, config,
+    const name = route.displayName === id && native?.name ? native.name : route.displayName
+    result.push({ id, name, endpoint, binding, config,
+      codexUsage: id === codexId && route.declared === false && !!auth?.oauth && !config.baseURL && !config.api
+        && url === native?.baseUrl && !route.baseURLEnv?.length,
       key: id !== platformId && (!!auth?.apiKey || !native), interactive: id === platformId || !!auth?.apiKey?.login,
       oauth: !!auth?.oauth && id !== 'openai' && !config.baseURL && !config.api })
   }

@@ -1,13 +1,21 @@
 # dsh-openvulcan
 
-DeepSeek Harness 独立插件。0.1.11 支持在会话模型菜单里切换账号。已接入的 ChatGPT Responses 协议可通过更新签名清单添加新型号。插件保留服务端压缩、原生模型设置和本地模拟模型，无需 OpenVulcan 账号。
+DeepSeek Harness 独立插件。0.1.12 支持在会话模型菜单里切换账号。已接入的 ChatGPT Responses 协议可通过更新签名清单添加新型号。插件保留服务端压缩、原生模型设置和多账号管理，无需 OpenVulcan 账号。
+
+## 模型管理
+
+设置窗口占满当前工作区。进入「模型」，在左侧选择供应商，右侧按服务入口查看账号和模型。OpenAI 下的 ChatGPT 套餐、API、Codex 订阅独立授权。已选账号仅改变设置页查看的模型，切换会话使用的账号仍在输入框的模型菜单完成。图标复用 Vulcan Code 本地资源，自定义供应商没有匹配图标时显示首字。
+
+打开「OpenAI → Codex 订阅」，选择账号后点击「查询用量」。仅通过官方 Codex OAuth 授权查询当前账号的额度窗口、重置时间、附加限制和有限 Credits 余额。服务端缺失的字段不显示，查询失败时可以重试。不会使用 ChatGPT 套餐或 API Key 查询。
+
+旧版本的模拟供应商已移除。旧会话和默认模型仍指向它时，请手动选择可用模型，升级不会替换历史选择。
 
 ## 安装或升级
 
-支持 0.3.0-rc.1 至 0.3.0-rc.5、0.4.0-alpha.1 和 0.4.0-alpha.2 的 Web 配置。先退出当前 Web 实例，使用插件归档的实际路径。0.1.0 至 0.1.10 用户可在原配置上安装新版。
+支持 0.3.0-rc.1 至 0.3.0-rc.5、0.4.0-alpha.1 和 0.4.0-alpha.2 的 Web 配置。先退出当前 Web 实例，使用插件归档的实际路径。0.1.0 至 0.1.11 用户可在原配置上安装新版。
 
 ~~~powershell
-dsh plugin --profile web add "file:D:/openvulcan/dsh-openvulcan/dist/openvulcan-dsh-openvulcan-0.1.11.tgz"
+dsh plugin --profile web add "file:D:/openvulcan/dsh-openvulcan/dist/openvulcan-dsh-openvulcan-0.1.12.tgz"
 dsh web
 ~~~
 
@@ -62,7 +70,7 @@ dsh web
 
 - 打开「设置 → 模型」。顶部模型库使用 Harness 的 `settings.models.footer` 扩展位，保留原页面和首次配置引导。通过供应商、名称或模型 ID 查找模型，展开可用模型查看适配器声明的上下文窗口、输出限制和输入类型。没有声明的字段不展示。
 - 选择思考等级并点击「设为默认」，将路由和思考等级一起写入 Harness 默认模型设置。未指定模型的新会话会沿用该设置，已选定模型的会话保留原选择。随后在原生选择器中切换并发送消息仍遵循 Harness 的默认模型更新规则。
-- ChatGPT 和本地模拟模型可逐项控制在选择器内的可见性。隐藏默认模型不会替你改选另一个模型。原生供应商的模型、密钥、协议和辅助模型继续在下方原生区域配置，点击「供应商设置」可跳转。插件不会复制原生供应商的密钥。
+- ChatGPT 套餐模型可逐项控制在选择器内的可见性。隐藏默认模型不会替你改选另一个模型。原生供应商的模型、密钥、协议和辅助模型继续在下方原生区域配置，点击「供应商设置」可跳转。插件不会复制原生供应商的密钥。
 
 ## ChatGPT 上下文窗口
 
@@ -94,7 +102,6 @@ ChatGPT 套餐的每个 `/v1/responses` 请求都启用 [context_management](htt
 - 使用 OpenAI [开放源码应用登录流程](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)。使用稳定的随机安装 UUID、回环回调、PKCE 和 OIDC 校验，登录和刷新使用 Harness 凭据服务的独立记录。保护好 Harness 用户目录，勿分享凭据文件。
 - [账号模型目录和流式推理](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference)使用 api.openai.com/v1/models 和 api.openai.com/v1/responses，禁用服务端存储。插件不导入 Codex 凭据，不读取 OpenAI API Key，也不在授权失败时切换线路。
 - 插件沿用宿主对话、工具回放、附件和历史存储。会话标识进入请求缓存键，同一账号、模型、会话和用户回合内复用服务端返回的路由状态。服务端决定是否命中缓存。
-- OpenVulcan Mock 在本机处理文本，不访问模型服务。Mock Echo 回显最近的用户输入，Mock Count 按 Unicode 码点计数。可在同一页面关闭模拟模型。
 
 卸载前请切换到其他可用模型、恢复模型开关和窗口默认值并断开 ChatGPT 连接。Harness 会保留用户主动设置的默认模型、配置覆盖项及未移除的凭据。断开连接后仍会保留安装 UUID 及已注册账号的身份映射。退出 Web 实例后执行以下命令。
 
@@ -106,7 +113,6 @@ dsh plugin --profile web remove @openvulcan/dsh-openvulcan
 
 - packages/core 和 packages/harness 负责模型标识、可见性和配置版本冲突。
 - packages/provider-chatgpt 实现授权、凭据轮换和目录发现，复用 Harness 的 PiAiAdapter。
-- packages/provider-mock 提供两个离线模型。
 - packages/model-manager 提供原生模型页的中英文模型库。packages/openvulcan 将宿主和 Web 模块装配为一个 Cordis bundle。
 
 开发环境使用 Harness 支持的 Node.js（本次 24.22.3）、pnpm 12.16.1 和 npm。在仓库根目录执行以下命令。

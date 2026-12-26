@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { stripVTControlCharacters } from 'node:util'
 import { chromium } from 'playwright-core'
 import { login, enable, chat, disconnect, checkPicker, checkDisabled } from './plan-check.mjs'
-import { accountSwitch, checkNativeProvider, checkRestoredWindow, mediaSelection } from './library-check.mjs'
+import { accountSwitch, createNativeProvider, checkNativeProvider, checkRestoredWindow, mediaSelection } from './library-check.mjs'
 import { fixtureKey } from '../tests/images-upstream.mjs'
 import { versions } from './versions.mjs'
 import { dynamic } from './dynamic-check.mjs'
@@ -38,9 +38,16 @@ function environment(home) {
 function harness(version) {
   const home = path.join(run, version)
   mkdirSync(home)
+  writeFileSync(path.join(home, '.credentials.yaml'), JSON.stringify({ version: 1, records: {
+    'llm-pi-ai/openai-codex': { kind: 'grant', payload: {
+      type: 'oauth', access: 'fixture-codex-access', refresh: 'fixture-rotate',
+      accountId: 'fixture-codex-id', expires: Date.now() + 3600000,
+    } },
+  } }))
   // DSH_HOME isolates settings, but Windows otherwise still uses the real Documents folder.
   // 只设 DSH_HOME 不会隔离 Windows 文档目录，还要指定首次创建工作区的位置。
   writeFileSync(path.join(home, 'cordis.patch.yml'), JSON.stringify([
+    { id: 'llm-pi-ai', config: { providers: { 'openai-codex': {} } } },
     { id: 'workspace-controller', config: { documentsDirectory: home } },
   ]))
   const dir = path.join(base, version)
@@ -97,45 +104,59 @@ function harness(version) {
 }
 
 function button(page, name) {
-  if (name === 'Mock Echo' || name === 'Mock Count') return page.getByRole('menuitemradio', { name, exact: true })
   return page.getByRole('button', { name, exact: typeof name === 'string' })
 }
 const modelButton = page => button(page, /^Select model/)
-const countToggle = page => page.getByRole('switch', { name: 'Mock Count' })
 
 async function settings(page) {
   await button(page, 'Account menu').click()
   await page.getByText('Settings', { exact: true }).click()
   assert.equal(await button(page, 'OpenVulcan').count(), 0)
   await button(page, 'Models').click()
-  await countToggle(page).waitFor()
+  const panel = page.locator('[data-shortcut-modal=settings]')
+  await panel.locator('[data-brand=openai]').waitFor()
+  const size = await panel.boundingBox()
+  assert.equal(size.width, page.viewportSize().width)
+  assert.equal(size.height, page.viewportSize().height)
+  await panel.locator('[data-brand=openai]').click()
+  await panel.locator('[data-entry=openvulcan-chatgpt]').click()
 }
 
-async function changeCount(page, value) {
-  const toggle = countToggle(page)
-  assert.equal(await toggle.getAttribute('aria-checked'), String(!value))
-  await toggle.click()
-  await page.getByRole('switch', { name: 'Mock Count', checked: value }).waitFor()
+async function closeSettings(page) {
   await page.getByLabel('Settings', { exact: true }).getByRole('button', { name: 'Close', exact: true }).click()
 }
 
-async function picker(page, count) {
+async function picker(page) {
   await modelButton(page).click()
   const submenu = page.getByText('Model', { exact: true })
-  await submenu.or(button(page, 'Mock Echo')).first().waitFor()
+  const native = page.getByRole('menuitemradio', { name: /Native Doc/ }).first()
+  await submenu.or(native).first().waitFor()
   if (await submenu.isVisible()) await submenu.click()
-  await button(page, 'Mock Echo').waitFor()
-  if (count) await button(page, 'Mock Count').waitFor()
-  else assert.equal(await button(page, 'Mock Count').count(), 0)
+  await native.waitFor()
+  await page.getByRole('group', { name: /codex/i }).getByRole('menuitemradio', { name: /GPT-6\.3 Astra/ }).waitFor()
+  assert.equal(await page.getByText(/OpenVulcan Mock|Mock Count|Mock Echo/).count(), 0)
 }
 
-async function send(page, model, prompt, expected) {
-  await button(page, model).click()
-  await page.keyboard.press('Escape')
-  await button(page, new RegExp('^Select model, current ' + model)).waitFor()
-  await page.locator('[contenteditable=true]').first().fill(prompt)
-  await button(page, 'Send message').click()
-  await page.getByText(model + ' · ' + expected, { exact: true }).waitFor()
+async function checkUsage(page, home) {
+  const library = page.locator('.ov-library')
+  const layout = await library.boundingBox()
+  assert(layout.width > page.viewportSize().width - 300, 'model library does not fill the settings pane: ' + layout.width)
+  await library.locator('[data-entry=openai]').click()
+  assert.equal(await library.locator('.ov-quota').count(), 0)
+  await library.locator('[data-entry=openai-codex]').click()
+  await button(library, 'Check usage').click()
+  const meters = library.locator('meter')
+  await meters.nth(2).waitFor()
+  assert.deepEqual(await meters.evaluateAll(items => items.map(m => m.value)), [77, 42, 0])
+  assert.equal(await library.getByText(/Resets/).count(), 2)
+  assert(!(await library.innerText()).includes('fixture-codex'))
+  await page.screenshot({ path: path.join(home, 'usage.png') })
+  await library.locator('[data-entry=openvulcan-chatgpt]').click()
+  assert.equal(await meters.count(), 0)
+  const card = page.locator('.ov-native-quota')
+  await button(card, 'Check usage').click()
+  await card.locator('meter').nth(2).waitFor()
+  await page.screenshot({ path: path.join(home, 'native-usage.png') })
 }
 
 async function check(version, browser) {
@@ -155,30 +176,29 @@ async function check(version, browser) {
   console.log(version, 'installed')
   await web(browser, async page => {
     await button(page, 'Continue').click({ timeout: 35000 })
-    await picker(page, true)
-    await page.screenshot({ path: path.join(home, 'picker.png') })
-    await page.keyboard.press('Escape')
-    await page.keyboard.press('Escape')
     await settings(page)
+    await checkUsage(page, home)
+    await createNativeProvider(page)
+    await page.locator('[data-brand=openai]').click()
     await page.screenshot({ path: path.join(home, 'settings.png') })
     await mediaSelection(page, home, 'enable')
     await login(page, home)
-    await changeCount(page, false)
-    await picker(page, false)
+    await closeSettings(page)
+    await picker(page)
     await checkPicker(page, false)
-    await send(page, 'Mock Echo', 'Harness ' + version, 'Harness ' + version)
-    await page.screenshot({ path: path.join(home, 'echo.png') })
+    await page.getByRole('menuitemradio', { name: /Native Doc/ }).first().click()
+    await page.keyboard.press('Escape')
+    await button(page, /^Select model, current Native Doc/).waitFor()
   })
-  console.log(version, 'picker, toggle and Echo passed')
+  console.log(version, 'native provider, Codex usage and model visibility passed')
   await web(browser, async page => {
-    await button(page, /^Select model, current Mock Echo/).waitFor({ timeout: 35000 })
+    await button(page, /^Select model, current Native Doc/).waitFor({ timeout: 35000 })
     await settings(page)
-    await page.locator('.ov-route').filter({ hasText: 'Mock Echo' }).locator('.ov-default').waitFor()
     await mediaSelection(page, home, 'check')
     await enable(page, home)
     await checkRestoredWindow(page)
-    await changeCount(page, true)
-    await picker(page, true)
+    await closeSettings(page)
+    await picker(page)
     await checkPicker(page, true)
     await page.screenshot({ path: path.join(home, 'chatgpt-picker.png') })
     await chat(page, home)
@@ -216,14 +236,14 @@ async function check(version, browser) {
     await settings(page)
     await disconnect(page, home)
     await page.getByLabel('Settings', { exact: true }).getByRole('button', { name: 'Close', exact: true }).click()
-    await picker(page, true)
+    await picker(page)
     await checkPicker(page, false)
-    await send(page, 'Mock Count', 'A火🌋', '3')
-    await page.screenshot({ path: path.join(home, 'count.png') })
+    await page.getByRole('menuitemradio', { name: /Native Doc/ }).first().click()
+    await page.keyboard.press('Escape')
     await settings(page)
     await checkNativeProvider(page, home)
   })
-  console.log(version, 'restart and Count passed')
+  console.log(version, 'restart and native model switch passed')
   await web(browser, async page => {
     await accountSwitch(page, home, true)
     await accountSwitch(page, home, false)
@@ -242,7 +262,6 @@ async function check(version, browser) {
     await button(page, 'Add model provider').waitFor()
     await button(page, /^Edit Native Fixture/).waitFor()
     assert.equal(await page.locator('.ov-models').count(), 0)
-    assert.equal(await countToggle(page).count(), 0)
   })
   console.log(version, 'uninstalled')
 }

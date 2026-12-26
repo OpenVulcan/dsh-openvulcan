@@ -176,6 +176,21 @@ function sse(events) {
 
 globalThis.fetch = async (input, init) => {
   const url = input instanceof Request ? input.url : String(input)
+  if (url === 'https://chatgpt.com/backend-api/wham/usage') {
+    const request = new Request(input, init)
+    assert.equal(request.headers.get('authorization'), 'Bearer fixture-codex-access')
+    assert.equal(request.headers.get('chatgpt-account-id'), 'fixture-codex-id')
+    assert.equal(request.redirect, 'error')
+    log({ endpoint: 'codex-usage' })
+    const now = Math.floor(Date.now() / 1000)
+    return Response.json({ plan_type: 'plus', credits: { has_credits: true, unlimited: false, balance: '12.34' },
+      rate_limit: {
+        primary_window: { limit_window_seconds: 18000, used_percent: 23, reset_at: now + 9000 },
+        secondary_window: { limit_window_seconds: 604800, used_percent: 58, reset_at: now + 86400 },
+      },
+      additional_rate_limits: [{ limit_name: 'Review', rate_limit: { primary_window: { used_percent: 100 } } }],
+    })
+  }
   if (url.startsWith('https://platform.deepseek.com/')) {
     const reply = biz_data => Response.json({ code: 0, data: { biz_code: 0, biz_data } })
     if (url.endsWith('/auth_init')) {

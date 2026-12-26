@@ -25,19 +25,3 @@ export function isEnabled(flags: Visibility, key: string) {
 export function enabled(provider: Provider, model: Model, flags: Visibility) {
   return isEnabled(flags, modelKey(provider, model))
 }
-
-export function catalog(providers: readonly Provider[]) {
-  const ids = new Set<string>()
-  for (const provider of providers) {
-    const models = new Set<string>()
-    if (!provider.id || provider.id.includes('/') || ids.has(provider.id)) {
-      throw new Error('Invalid or duplicate provider route: ' + provider.id)
-    }
-    ids.add(provider.id)
-    for (const { id } of provider.models) {
-      if (!id || models.has(id)) throw new Error('Invalid or duplicate model: ' + id)
-      models.add(id)
-    }
-  }
-  return providers
-}

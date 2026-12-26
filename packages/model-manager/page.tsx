@@ -1,22 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { section, type Provider } from '../core/catalog.ts'
-import { filterGroups, groupsFor, type Directory } from '../harness/directory.ts'
+import { section } from '../core/catalog.ts'
+import { groupsFor, type Directory } from '../harness/directory.ts'
 import { MediaManager } from './media.tsx'
 import { readSettings, setContextWindow, setDefault, setMediaModel, setModel, type Snapshot } from '../harness/settings.ts'
-import { modelDescriptions, type Translate } from './locales.ts'
+import type { Translate } from './locales.ts'
 import { AccountControls, planProvider, usePlan } from './plan.tsx'
 import { planId } from '../provider-chatgpt/contracts.ts'
 import type { NativeRemote } from '../harness/native.ts'
 import { ModelCatalog } from './catalog.tsx'
 import { Details } from './details.tsx'
-import { Accounts } from './accounts.tsx'
+import { Accounts, accounts } from './accounts.tsx'
+import { codexId, type AccountDirectory } from '../accounts/contracts.ts'
+import { brandsFor, type Service } from './brands.ts'
+import { ProviderIcon } from './icon.tsx'
+import { CodexUsage } from './usage.tsx'
 import styles from './styles.css'
 
 type Panel = 'library' | 'catalog' | 'media' | 'accounts'
 interface Props {
   t: Translate
   remote: NativeRemote
-  providers: readonly Provider[]
   lifetime: AbortSignal
 }
 
@@ -32,7 +35,7 @@ function Chevron({ open }: { open: boolean }) {
   </svg>
 }
 
-export function ModelPage({ remote, providers, t, lifetime }: Props) {
+export function ModelPage({ remote, t, lifetime }: Props) {
   const plan = usePlan()
   // A host provider refresh can remount this slot during browser authorization.
   // 宿主刷新供应商时可能重挂设置页。只保留账号页导航，不在组件外保存密钥或表单。
@@ -54,7 +57,9 @@ export function ModelPage({ remote, providers, t, lifetime }: Props) {
   const [saved, setSaved] = useState('')
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('')
-  const [folded, setFolded] = useState<Record<string, boolean>>({})
+  const [service, setService] = useState('')
+  const [account, setAccount] = useState('')
+  const [info, setInfo] = useState<AccountDirectory>()
   const [selected, setSelected] = useState('')
   const mounted = useRef(false)
   const generation = useRef(0)
@@ -65,8 +70,11 @@ export function ModelPage({ remote, providers, t, lifetime }: Props) {
     try {
       // Remote service lookup can throw synchronously when Harness replaces the settings context.
       // 宿主重建设置时，访问失效的服务会同步抛错。两个操作都转成受 Promise.all 监管的任务。
-      const [next, catalog] = await Promise.all([readSettings(remote), (async () => remote.models.catalog())()])
+      const [next, catalog, available] = await Promise.all([
+        readSettings(remote), (async () => remote.models.catalog())(), accounts().catch(() => undefined),
+      ])
       if (lifetime.aborted || request !== generation.current) return
+      setInfo(available)
       setView(next)
       setDirectory(catalog.ok ? catalog.value : undefined)
       setError(catalog.ok ? '' : catalog.error.message)
@@ -127,11 +135,29 @@ export function ModelPage({ remote, providers, t, lifetime }: Props) {
     } finally { setBusy(false) }
   }
 
-  const groups = directory && view ? groupsFor(directory, [planProvider(plan.status), ...providers], view) : []
-  const shown = filterGroups(groups, query, filter)
+  const groups = directory && view ? groupsFor(directory, [planProvider(plan.status)], view) : []
+  const brands = brandsFor(groups, info, query, caption)
+  const active = brands.find(b => b.id === filter) ?? brands[0]
+  const entry = active?.services.find(e => e.id === service) ?? active?.services[0]
+  const current = entry?.routes.find(r => r.group.id === account) ?? entry?.routes[0]
+  const group = current?.group
+  const base = entry && info?.sources.find(s => s.id === entry.id)
+  const isPlan = group?.id === planId
+  function caption(s: Service) {
+    if (s.id === planId) return t('chatgpt')
+    if (s.id === 'openai') return 'API'
+    if (s.id === codexId) return t('codex')
+    return s.name
+  }
+  function choose(id: string, next = '', alias = '') {
+    setFilter(id)
+    setService(next)
+    setAccount(alias)
+    setSelected('')
+    setSaved('')
+  }
   const hiddenDefault = groups.some(group => group.models.some(row => row.isDefault && !row.visible))
-  const reset = () => { setFilter(''); setQuery(''); setSelected('') }
-  const searching = !!query.trim() || !!filter
+  const reset = () => { choose(''); setQuery('') }
   return <section className="ov-models" aria-busy={busy} data-openvulcan={section}>
     <style>{styles}</style>
     <header className="ov-heading">
@@ -144,26 +170,12 @@ export function ModelPage({ remote, providers, t, lifetime }: Props) {
         </>}
       <button type="button" onClick={() => end.current?.scrollIntoView({ block: 'start' })}>{t('providers')} ↓</button>
     </header>
-    {panel === 'accounts' && view && <Accounts t={t} writable={view.writable} />}
+    {panel === 'accounts' && view && <Accounts t={t} writable={view.writable} initial={base?.id} />}
     {panel === 'media' && view && <MediaManager t={t} view={view} busy={busy}
       toggle={(key, value) => write(() => setMediaModel(remote, view, key, value))} />}
     {panel === 'catalog' && <ModelCatalog remote={remote} t={t} groups={groups} reload={reload}
       writable={!!view?.writable && !busy}
       enable={key => write(() => setModel(remote, view!, key, true))} />}
-    {!browsing && <div className="ov-search">
-      <label>
-        <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
-          <circle cx="8.5" cy="8.5" r="5.8" /><path d="m13 13 4.5 4.5" />
-        </svg>
-        <input type="search" value={query} placeholder={t('search')} aria-label={t('search')}
-          onChange={event => { setQuery(event.target.value); setSelected('') }} />
-      </label>
-      <select aria-label={t('filter')} value={filter}
-        onChange={event => { setFilter(event.target.value); setSelected('') }}>
-        <option value="">{t('all')}</option>
-        {groups.map(group => <option key={group.id} value={group.id}>{group.name}</option>)}
-      </select>
-    </div>}
     {(error || writeError) && <p role="alert">{error || writeError} <button type="button"
       onClick={() => { setWriteError(''); void reload() }}>{t('retry')}</button></p>}
     {directory?.failures.map(failure => <p role="alert" key={failure.id}>{failure.name} · {failure.message}</p>)}
@@ -171,24 +183,52 @@ export function ModelPage({ remote, providers, t, lifetime }: Props) {
     {view && !view.writable && <p>{t('readonly')}</p>}
     {hiddenDefault && <p role="alert">{t('unavailableDefault')}</p>}
     {saved && !error && !hiddenDefault && <p role="status">{saved}</p>}
-    {!browsing && view && directory && !shown.length && <p>{t('noResults')} <button type="button" onClick={reset}>{t('reset')}</button></p>}
-    {!browsing && view && directory && shown.map(group => {
-      const isPlan = group.id === planId
-      const managed = isPlan || providers.some(p => p.id === group.id)
-      const active = group.models.filter(model => model.visible && model.available).length
-      const open = searching || (Object.hasOwn(folded, group.id) ? !folded[group.id] : managed)
-      return <article key={group.id}>
-        <button type="button" className="ov-head" aria-expanded={open} disabled={searching}
-          onClick={() => setFolded(old => ({ ...old, [group.id]: open }))}>
-          <Chevron open={open} />
-          <strong>{group.name}</strong>
-          {!open && group.models.some(row => row.isDefault) && <span className="ov-default">{t('defaultLabel')}</span>}
-          <span className="ov-badge">{t(isPlan ? 'plan' : managed ? 'local' : 'native')}</span>
-          {!!group.models.length && <span className="ov-total">{active} / {group.models.length} {t('enabled')}</span>}
-        </button>
-        {open && isPlan && <AccountControls t={t} plan={plan} />}
-        {open && group.models.map(row => {
-          const description = modelDescriptions[row.key]
+    {directory?.default.provider === 'openvulcan-mock' && <p role="alert">{t('retired')}</p>}
+    {!browsing && view && directory && <div className="ov-library">
+      <aside>
+        <div className="ov-search">
+          <label>
+            <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+              <circle cx="8.5" cy="8.5" r="5.8" /><path d="m13 13 4.5 4.5" />
+            </svg>
+            <input type="search" value={query} placeholder={t('search')} aria-label={t('search')}
+              onChange={event => { setQuery(event.target.value); setSelected('') }} />
+          </label>
+        </div>
+        <nav aria-label={t('switchTo')}>
+          {brands.map(b => <button key={b.id} type="button" data-brand={b.id}
+            aria-pressed={b.id === active?.id} onClick={() => choose(b.id)}>
+            <ProviderIcon id={b.id} name={b.name} />
+            <span>{b.name}</span>
+            {b.services.some(s => s.routes.some(r => r.group.models.some(m => m.isDefault))) &&
+              <span className="ov-dot" title={t('defaultLabel')} />}
+          </button>)}
+        </nav>
+      </aside>
+      {active && entry && group ? <article className="ov-supplier" data-service={entry.id}>
+        <div className="ov-head">
+          <ProviderIcon id={active.id} name={active.name} size={30} />
+          <strong>{active.name}</strong>
+          <span className="ov-total">{group.models.filter(m => m.visible && m.available).length} / {group.models.length} {t('enabled')}</span>
+        </div>
+        <div className="ov-services" role="group" aria-label={t('service')}>
+          {active.services.map(s => <button type="button" key={s.id} data-entry={s.id}
+            aria-pressed={s.id === entry.id} onClick={() => choose(active.id, s.id)}>
+            {s.id === codexId && <ProviderIcon id={s.id} name={s.name} size={18} />}{caption(s)}
+          </button>)}
+        </div>
+        <div className="ov-actions ov-owner">
+          {entry.routes.length > 1 ? <label>{t('accountChoice')} <select aria-label={t('accountChoice')} value={group.id}
+            onChange={e => choose(active.id, entry.id, e.target.value)}>
+            {entry.routes.map(r => <option key={r.group.id} value={r.group.id}>{r.label ?? t('originalAccount')}</option>)}
+          </select></label> : <strong>{current?.label ?? t('originalAccount')}</strong>}
+          {base?.endpoint && <small>{base.endpoint}</small>}
+          {base && <button type="button" onClick={() => setPanel('accounts')}>{t('manage')}</button>}
+        </div>
+        {isPlan && <AccountControls t={t} plan={plan} />}
+        {entry.id === codexId && base?.codexUsage && <CodexUsage key={group.id} id={group.id} t={t} remote={remote} />}
+        {!isPlan && !group.models.length && <p className="ov-missing">{t('notConfigured')}</p>}
+        {group.models.map(row => {
           const expanded = row.key === selected && row.available && row.visible
           const bounds = isPlan ? plan.status?.models.find(model => model.id === row.id)?.window : undefined
           const effort = row.isDefault ? directory.default.reasoningEffort : undefined
@@ -198,7 +238,7 @@ export function ModelPage({ remote, providers, t, lifetime }: Props) {
                 disabled={!row.visible || !row.available} onClick={() => { setSelected(expanded ? '' : row.key); setSaved('') }}>
                 <span><strong>{row.name}</strong>
                   {row.isDefault && <span className="ov-default">{t('defaultLabel')}</span>}
-                  <small>{description ? t(description) : row.id}</small>
+                  <small>{row.id}</small>
                 </span>
                 {row.visible && row.available ? <Chevron open={expanded} /> :
                   <small>{t(row.visible ? 'inactive' : 'hidden')}</small>}
@@ -218,8 +258,8 @@ export function ModelPage({ remote, providers, t, lifetime }: Props) {
               onSave={level => void write(() => setDefault(remote, view, group.id, row.id, level), t('saved'))} />}
           </div>
         })}
-      </article>
-    })}
+      </article> : <p>{t('noResults')} <button type="button" onClick={reset}>{t('reset')}</button></p>}
+    </div>}
     <div ref={end} className="ov-end" />
   </section>
 }

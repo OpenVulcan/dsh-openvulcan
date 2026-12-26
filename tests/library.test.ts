@@ -3,7 +3,8 @@ import { test } from 'node:test'
 import type { Context } from '@deepseek-ai/cordis'
 import { installDetails } from '../packages/harness/details.ts'
 import type { SettingsPathOpView } from '@deepseek-ai/dsh-settings/types'
-import { filterGroups, groupsFor, type Directory } from '../packages/harness/directory.ts'
+import { brandsFor } from '../packages/model-manager/brands.ts'
+import { groupsFor, type Directory } from '../packages/harness/directory.ts'
 import { setDefault, type Snapshot } from '../packages/harness/settings.ts'
 
 const model = { name: 'Example', id: 'shared/model', description: 'Shared name' }
@@ -30,9 +31,11 @@ test('model groups preserve hidden rows, provider identity and native ownership'
   assert.equal(active.length, 2)
   const native = active.find(row => row.isDefault)
   assert(native && !native.managed && native.key === 'native/shared/model')
-  assert.deepEqual(filterGroups(groups, '  NaTiVe/shared  ', ''), groups.filter(group => group.id === 'native'))
-  assert.deepEqual(filterGroups(groups, 'other', 'local'), [])
-  assert.deepEqual(filterGroups(groups, 'hidden', 'local').flatMap(group => group.models), [hidden])
+  const matching = (query: string) => brandsFor(groups, undefined, query)
+    .flatMap(brand => brand.services.flatMap(service => service.routes.map(r => r.group)))
+  assert.deepEqual(matching('  NaTiVe/shared  '), groups.filter(group => group.id === 'native'))
+  assert.deepEqual(matching('other'), groups.filter(group => group.id === 'native'))
+  assert.deepEqual(matching('hidden').flatMap(group => group.models), [hidden])
 })
 
 function session() {
@@ -51,6 +54,23 @@ function session() {
   }
   return { remote, writes }
 }
+
+test('supplier grouping keeps same-name models under their service and selected account', () => {
+  const ids = ['openai-codex', 'openai', 'openvulcan-chatgpt', 'ov-account-work', 'my-openai']
+  const groups = groupsFor({ ...directory, groups: ids.map(id => ({ id, name: id, models: [model] })) }, [], snapshot)
+  const info = { sources: [], accounts: [
+    { id: 'ov-account-work', provider: 'openai-codex', label: 'Work', ready: true, blocked: false },
+  ] }
+  const suppliers = brandsFor(groups, info, '')
+  assert.equal(suppliers.length, 2)
+  assert(suppliers.some(b => b.id === 'my-openai'))
+  const openai = suppliers.find(b => b.id === 'openai')
+  assert.deepEqual(openai?.services.map(s => s.id), ['openvulcan-chatgpt', 'openai', 'openai-codex'])
+  const keys = openai?.services.flatMap(s => s.routes.flatMap(r => r.group.models.map(m => m.key)))
+  assert.equal(new Set(keys).size, 4)
+  const filtered = brandsFor(groups, info, 'work').flatMap(b => b.services.flatMap(s => s.routes))
+  assert.deepEqual(filtered.map(r => r.group.id), ['ov-account-work'])
+})
 
 test('default change atomically replaces the route and clears a previous effort', async () => {
   const { remote, writes } = session()

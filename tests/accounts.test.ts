@@ -5,6 +5,8 @@ import type { Provider } from '@earendil-works/pi-ai'
 import { localAuth, ProviderLogin } from '../packages/accounts/login.ts'
 import { PlatformLogin, platformKey } from '../packages/accounts/deepseek.ts'
 import { add, isolated, label, profiles, remove, rename } from '../packages/accounts/store.ts'
+import { codexId } from '../packages/accounts/contracts.ts'
+import { codexUsage, CodexLoginRequired, parseUsage } from '../packages/accounts/usage.ts'
 
 function memory() {
   const data = new Map<CredentialKey, CredentialRecord>()
@@ -21,6 +23,89 @@ function memory() {
   } satisfies Pick<CredentialProvider, 'listRecords' | 'readRecord' | 'describeRecord' | 'deleteRecord' | 'modifyRecord'>
   return { store, data }
 }
+
+test('Codex usage preserves real windows, optional resets, additional limits and finite credits', () => {
+  const quota = parseUsage({
+    plan_type: 'team',
+    rate_limit: { primary_window: { used_percent: 0, reset_at: 100, limit_window_seconds: 18000 },
+      secondary_window: { used_percent: 115, reset_at: 0 } },
+    additional_rate_limits: [{ limit_name: 'Extra', rate_limit: { secondary_window: { used_percent: 42.5 } } }],
+    credits: { has_credits: true, unlimited: false, balance: '0.50000' },
+  })
+  assert.equal(quota.credits, '0.50000')
+  assert.equal(quota.plan, 'team')
+  assert.equal(quota.windows.find(w => w.seconds === 18000)?.reset, 100000)
+  assert.equal(quota.windows.find(w => w.name === 'Extra')?.remaining, 57.5)
+  assert.equal(quota.windows.find(w => w.remaining === 0)?.reset, undefined)
+  assert.equal(quota.windows.find(w => w.slot === 'primary')?.remaining, 100)
+  assert.throws(() => parseUsage({ rate_limit: { primary_window: { used_percent: null } } }))
+  assert.throws(() => parseUsage({ credits: { has_credits: true, unlimited: true, balance: '100' } }))
+})
+
+test('Codex quota requests pin each native or additional OAuth account and reject API keys and late results', async t => {
+  const { store, data } = memory()
+  const key = credentialKey('llm-pi-ai', codexId)
+  const grant = (id: string) => ({ type: 'oauth' as const, access: 'access-' + id, refresh: 'rotate-' + id,
+    accountId: id, expires: Date.now() + 120000 })
+  const extra = await add(store, codexId, 'test', 'Work', grant('work'))
+  const other = await add(store, 'openai', 'test', 'API', { type: 'api_key', key: 'api' })
+  const signal = new AbortController().signal
+  const send = t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    assert.equal(url, 'https://chatgpt.com/backend-api/wham/usage')
+    assert.equal(init.redirect, 'error')
+    const headers = new Headers(init.headers)
+    const id = headers.get('ChatGPT-Account-Id')
+    assert.equal(headers.get('Authorization'), 'Bearer access-' + id)
+    return Response.json({ rate_limit: { primary_window: { used_percent: id === 'work' ? 77 : 18 } } })
+  })
+  await assert.rejects(codexUsage(store, undefined, signal), CodexLoginRequired)
+  await assert.rejects(codexUsage(store, other, signal), CodexLoginRequired)
+  data.set(key, { kind: 'api-key', key: 'not-oauth' })
+  await assert.rejects(codexUsage(store, undefined, signal), CodexLoginRequired)
+  assert.equal(send.mock.callCount(), 0)
+  data.set(key, { kind: 'grant', payload: grant('main') })
+  const results = await Promise.all([codexUsage(store, undefined, signal), codexUsage(store, extra, signal)])
+  assert.deepEqual(results.map(result => result.windows.map(w => w.remaining)), [[82], [23]])
+  assert(!JSON.stringify(results).includes('access-'))
+  send.mock.mockImplementation(async () => {
+    await remove(store, extra.id)
+    return Response.json({ rate_limit: { primary_window: { used_percent: 30 } } })
+  })
+  await assert.rejects(codexUsage(store, extra, signal))
+  send.mock.mockImplementation(async () => new Response('Private upstream error', { status: 401 }))
+  await assert.rejects(codexUsage(store, undefined, signal), CodexLoginRequired)
+})
+
+test('expired Codex grants rotate under the correct record and refuse a change of identity', async t => {
+  const { store, data } = memory()
+  const key = credentialKey('llm-pi-ai', codexId)
+  const expired = { type: 'oauth' as const, accountId: 'first', access: 'old', refresh: 'original', expires: 1 }
+  data.set(key, { kind: 'grant', payload: expired })
+  const extra = await add(store, codexId, 'test', 'Other', { ...expired, accountId: 'second', refresh: 'extra' })
+  let account = 'second'
+  const sent: string[] = []
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    const claims = { 'https://api.openai.com/auth': { chatgpt_account_id: account } }
+    const access = 'fixture.' + Buffer.from(JSON.stringify(claims)).toString('base64url') + '.signature'
+    if (url === 'https://auth.openai.com/oauth/token') {
+      sent.push(new URLSearchParams(String(init.body)).get('refresh_token')!)
+      return Response.json({ access_token: access, refresh_token: 'new', expires_in: 3600 })
+    }
+    assert.equal(url, 'https://chatgpt.com/backend-api/wham/usage')
+    assert.equal(new Headers(init.headers).get('Authorization'), 'Bearer ' + access)
+    return Response.json({ rate_limit: { primary_window: { used_percent: 33 } } })
+  })
+  const signal = new AbortController().signal
+  await codexUsage(store, extra, signal)
+  const rotated = await isolated(store, extra).read(extra.id)
+  assert(rotated?.type === 'oauth' && rotated.refresh === 'new')
+  await assert.rejects(codexUsage(store, undefined, signal), CodexLoginRequired)
+  assert.deepEqual(data.get(key), { kind: 'grant', payload: expired })
+  account = 'first'
+  await codexUsage(store, undefined, signal)
+  await codexUsage(store, undefined, signal)
+  assert.deepEqual(sent, ['extra', 'original', 'original'])
+})
 
 test('rotating, renaming and removing one account never writes other grants or returns credentials in the directory', async () => {
   const { store, data } = memory()

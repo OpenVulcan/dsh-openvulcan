@@ -1,6 +1,8 @@
 .ov-models {
   order: -1;
-  max-width: 720px;
+  width: 100%;
+  container-type: inline-size;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   color: var(--dsw-alias-label-primary);
   display: grid;
@@ -67,7 +69,7 @@
 .ov-models .ov-search select { max-width: 48%; color: inherit; cursor: pointer; }
 .ov-models .ov-search input { flex: 1; width: 0; color: var(--dsw-alias-label-primary); background: transparent; outline: none; }
 .ov-models .ov-search label:focus-within { border-color: var(--dsw-alias-state-business-primary); }
-.ov-models .ov-head, .ov-models .ov-route { width: 100%; text-align: left; cursor: pointer; font: inherit; }
+.ov-models button.ov-head, .ov-models .ov-route { width: 100%; text-align: left; cursor: pointer; font: inherit; }
 .ov-models .ov-head { flex-wrap: wrap; padding: 12px 0; }
 .ov-models .ov-head:disabled, .ov-models .ov-route:disabled { cursor: default; }
 .ov-models .ov-chevron { flex: none; color: var(--dsw-alias-label-tertiary); }
@@ -150,3 +152,94 @@
 .ov-models .ov-directory .ov-row small { display: block; overflow-wrap: anywhere; }
 .ov-models .ov-directory article { padding-bottom: 8px; }
 .ov-models .ov-directory input[hidden] { display: none; }
+.ov-library {
+  display: grid;
+  grid-template-columns: clamp(200px, 23%, 286px) minmax(0, 1fr);
+  align-items: start;
+  gap: 20px;
+}
+.ov-library aside { min-width: 0; position: sticky; top: 0; }
+.ov-library nav {
+  display: grid;
+  gap: 2px;
+  margin-top: 10px;
+  max-height: max(230px, calc(100dvh - 220px));
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.ov-library nav button, .ov-services button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  cursor: pointer;
+  text-align: start;
+  border-radius: var(--dsw-radius-md);
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.ov-library nav button:hover, .ov-services button:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+.ov-library button[aria-pressed="true"] {
+  color: var(--dsw-alias-state-business-primary);
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  font-weight: 550;
+}
+.ov-library .ov-dot {
+  margin-left: auto;
+  border-radius: 50%;
+  width: 6px;
+  height: 6px;
+  background: var(--dsw-alias-state-business-primary);
+  flex: none;
+}
+.ov-supplier { min-width: 0; }
+.ov-supplier .ov-head { font-size: 16px; }
+.ov-services {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--dsw-alias-settings-card-stroke);
+}
+.ov-services button { padding: 6px 10px; gap: 5px; }
+.ov-supplier .ov-owner { margin: 14px 0; overflow-wrap: anywhere; }
+.ov-owner button, .ov-quota button { margin-left: auto; }
+.ov-owner label { max-width: 100%; }
+.ov-owner small, .ov-quota small { color: var(--dsw-alias-label-tertiary); font-size: 12px; }
+.ov-supplier .ov-missing { padding: 16px 0 24px; font-size: 13px; }
+.ov-native-quota { margin-top: 12px; }
+.ov-native-quota .ov-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; font-size: 13px; }
+.ov-native-quota button {
+  border-radius: var(--dsw-radius-md);
+  border: 1px solid var(--dsw-alias-settings-card-stroke);
+  padding: 5px 12px;
+  background: var(--dsw-alias-settings-card-fill);
+  cursor: pointer;
+  color: inherit;
+}
+.ov-native-quota [role="alert"] { color: var(--dsw-alias-state-error-primary); }
+.ov-quota {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border-radius: var(--dsw-radius-md);
+  background: color-mix(in srgb, currentColor 4%, transparent);
+  font-variant-numeric: tabular-nums;
+}
+.ov-quota .ov-actions { margin-top: 0; }
+.ov-quota p { font-size: 13px; margin-top: 8px; }
+.ov-quota .ov-badge { text-transform: capitalize; }
+.ov-meters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); gap: 0 20px; }
+.ov-meters > div { margin-top: 12px; font-size: 13px; }
+.ov-meters > div > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; overflow-wrap: anywhere; }
+.ov-meters meter { display: block; width: 100%; height: 12px; margin: 4px 0; }
+.ov-meters meter::-webkit-meter-bar { border: 0; background: color-mix(in srgb, currentColor 10%, transparent); }
+.ov-meters meter::-webkit-meter-optimum-value { background: var(--dsw-alias-state-business-primary); }
+@container (max-width: 680px) {
+  .ov-library { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .ov-library aside { position: static; }
+  .ov-library nav { display: flex; overflow-x: auto; }
+  .ov-library nav button { flex: none; }
+  .ov-supplier { padding: 0 12px; }
+}

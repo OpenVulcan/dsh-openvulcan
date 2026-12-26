@@ -1,0 +1,14 @@
+/* The host creates this slot inside the settings dialog, never in child modals.
+   仅随设置主窗口挂载，保留桌面标题栏及原生焦点与滚动行为。 */
+[role="dialog"][data-shortcut-modal="settings"] {
+  position: absolute;
+  inset: max(var(--dsh-frame-chrome-top, 0px), var(--dsh-frame-overlay-top, 0px)) 0 0;
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  border-radius: 0;
+}
+[data-shortcut-modal="settings"] :has(.ov-models) {
+  max-width: none;
+}

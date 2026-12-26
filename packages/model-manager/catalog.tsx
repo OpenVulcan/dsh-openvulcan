@@ -1,3 +1,4 @@
+import { ProviderIcon } from './icon.tsx'
 import { useEffect, useRef, useState } from 'react'
 import type { CatalogInfo, Entry, ModelSpec } from '../model-catalog/runtime.ts'
 import { catalogPath, maxImportBytes } from '../model-catalog/routes.ts'
@@ -91,7 +92,7 @@ export function ModelCatalog({ t, remote, groups, writable, enable, reload }: Pr
       const range = descriptor.tool
       return <article key={id} data-provider={id}>
         <div className="ov-head">
-          <strong>{descriptor.name}</strong>
+          <ProviderIcon id={id} name={descriptor.name} /><strong>{descriptor.name}</strong>
           <span className="ov-badge">{t('interfaceLevel')} {range.min}{range.max ? '–' + range.max : '+'}</span>
           <small className="ov-total">{installed && t('installed') + ' ' + installed.version}
             {installed?.version !== descriptor.version && ' · ' + t('latest') + ' ' + descriptor.version}</small>

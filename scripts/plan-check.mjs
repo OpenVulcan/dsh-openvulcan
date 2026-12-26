@@ -5,7 +5,7 @@ import { join } from 'node:path'
 
 const name = 'GPT-6.3 Astra'
 const toggle = page => page.getByRole('switch', { name })
-const row = page => page.getByRole('menuitemradio', { name: /GPT-6\.3 Astra/ })
+const row = page => page.getByRole('group', { name: 'ChatGPT', exact: true }).getByRole('menuitemradio', { name: /GPT-6\.3 Astra/ })
 const click = (page, label) => page.getByRole('button', { name: label, exact: true }).click()
 const events = home => readFileSync(join(home, 'events.jsonl'), 'utf8').trim().split('\n').map(s => JSON.parse(s))
 

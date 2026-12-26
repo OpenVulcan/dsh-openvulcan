@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore, type ComponentType } from 'react'
 import type { AccountDirectory } from '../accounts/contracts.ts'
 import type { Directory } from '../harness/directory.ts'
+import { ProviderIcon } from './icon.tsx'
 import { accounts } from './accounts.tsx'
 import type { Translate } from './locales.ts'
 
@@ -51,11 +52,14 @@ const rowStyle = { display: 'flex', width: '100%', alignItems: 'center', justify
   padding: '7px 10px', gap: 12, borderRadius: 8, overflowWrap: 'anywhere' } as const
 
 function AccountOption({ modelDirectory, translate: t, locked, openPane }: Props & Options) {
-  const { choices, caption } = useChoices(modelDirectory, t)
+  const { choices, caption, info, current } = useChoices(modelDirectory, t)
   if (!choices.length) return null
+  const base = info?.accounts.find(a => a.id === current?.provider)?.provider ?? current?.provider
+  const source = info?.sources.find(s => s.id === base)
   return <button type="button" role="menuitem" style={rowStyle} data-model-menu-pane={key} disabled={locked}
     onClick={() => openPane({ key, title: t('accountChoice') })}>
-    <span>{t('accountChoice')}</span><span>{caption} ›</span>
+    {source && <ProviderIcon id={source.id} name={source.name} size={18} />}
+    <span style={{ marginRight: 'auto' }}>{t('accountChoice')}</span><span>{caption} ›</span>
   </button>
 }
 

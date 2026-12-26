@@ -1,6 +1,6 @@
 {
   "name": "@openvulcan/dsh-openvulcan",
-  "version": "0.1.11",
+  "version": "0.1.12",
   "description": "Signed model catalogs, per-session account selection, ChatGPT plan sign-in and remote compaction, and OpenAI image tools for DeepSeek Harness.",
   "license": "MIT",
   "type": "module",

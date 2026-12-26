@@ -120,12 +120,13 @@ export async function checkLibrary(page, home) {
   }
   await page.screenshot({ path: join(home, 'default.png') })
   await search.fill('')
-  await selectDefault(page, 'Mock Echo')
+  await library(page).locator('[data-brand=ov-fixture]').click()
+  await selectDefault(page, 'Native Doc')
   assert.equal(await details.getByRole('combobox').count(), 0)
-  await route(page, 'Mock Echo').click()
+  await library(page).locator('[data-brand=openai]').click()
 }
 
-export async function checkNativeProvider(page, home) {
+export async function createNativeProvider(page) {
   await button(page, 'Add model provider').click()
   await page.getByText('Custom model API', { exact: true }).click()
   await button(page, 'Add model').click()
@@ -141,9 +142,11 @@ export async function checkNativeProvider(page, home) {
   }
   await button(page, 'Create provider').click()
   await page.getByRole('button', { name: /^Edit Native Fixture/ }).waitFor()
-  const provider = library(page).locator('article').filter({ hasText: 'Native Fixture' })
-  const filter = library(page).getByRole('combobox', { name: 'Filter providers' })
-  await filter.selectOption('ov-fixture')
+}
+
+export async function checkNativeProvider(page, home) {
+  const provider = library(page).locator('article[data-service="ov-fixture"]')
+  await library(page).locator('[data-brand=ov-fixture]').click()
   await route(page, 'Native Doc').click()
   await provider.locator('.ov-details dl').waitFor()
   const text = await library(page).innerText()
@@ -152,18 +155,6 @@ export async function checkNativeProvider(page, home) {
   assert(!text.includes('local-test-only'))
   assert.equal(await library(page).getByRole('switch').count(), 0)
   await page.screenshot({ path: join(home, 'native.png') })
-  const save = button(provider, 'Set as default')
-  const closed = provider.locator('.ov-head[aria-expanded=false]:enabled')
-  await save.or(closed).first().waitFor()
-  if (await closed.isVisible()) {
-    await filter.selectOption('ov-fixture')
-    await route(page, 'Native Doc').click()
-  }
-  await save.click()
-  // Creating a provider can remount the settings panel. Check its saved default even when collapsed.
-  // 创建供应商时宿主可能重新挂载设置面板，收起时也应能核对保存的默认模型。
-  await provider.locator('.ov-default').waitFor()
-  await filter.selectOption('ov-fixture')
   await route(page, 'Native Doc').locator('.ov-default').waitFor()
   await button(library(page), 'Accounts').click()
   const panel = page.locator('.ov-accounts')
