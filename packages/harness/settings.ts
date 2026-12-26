@@ -65,6 +65,7 @@ export async function readSettings(remote: Remote) {
   if (!result.ok) throw new Error(result.error.message)
   return {
     ...snapshot(result.value.namespaces.find(entry => entry.ns === section), result.value.writable),
+    namespaces: result.value.namespaces,
     defaults: result.value.namespaces.find(entry => entry.ns === defaultNs),
   }
 }

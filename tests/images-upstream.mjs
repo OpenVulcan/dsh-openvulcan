@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 
 export const fixtureKey = 'ov-fixture-images-local-only'
 const seed = JSON.parse(readFileSync(new URL('../packages/model-catalog/builtin.json', import.meta.url)))
-const images = JSON.parse(seed.document).images
+const images = JSON.parse(seed.documents.openai).images
 export const selected = images.models.find(m => m.actions.includes('generate') && m.actions.includes('edit') && m.price)
 const model = selected.id
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='

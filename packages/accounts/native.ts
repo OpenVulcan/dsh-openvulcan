@@ -11,19 +11,26 @@ import { DeepSeekAdapter, catalogModelInfo, isBuiltInCatalog, modelListingURL, P
   resolveListingTiming, type ModelOverride, type ModelListingOptions, type Options, type ListingView } from '@deepseek-ai/dsh-llm-deepseek'
 import { object } from '../provider-chatgpt/protocol.ts'
 import { planId, planName } from '../provider-chatgpt/contracts.ts'
-import { codexId, type AccountSource } from './contracts.ts'
+import type { AccountSource } from './contracts.ts'
+import type { Catalog } from '../model-catalog/runtime.ts'
 import type { Profile } from './store.ts'
 import { localAuth } from './login.ts'
 import { resolveProfiles } from './resolver.mjs'
 import { officialId, platformId, PlatformLogin } from './deepseek.ts'
 
 const builtins = new Map(builtinProviders().map(provider => [provider.id as string, provider]))
-export interface Source extends AccountSource { config: PiAiProviderProfile }
+export interface Source extends AccountSource {
+  config: PiAiProviderProfile
+  reference?: string
+  environment?: string
+}
 function fingerprint(value: unknown) {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex')
 }
 
-export function sources(ctx: Context): Source[] {
+export function sources(ctx: Context, catalog?: Pick<Catalog, 'info'>): Source[] {
+  const queries = new Map(catalog?.info().providers.flatMap(p =>
+    p.installed?.usage?.map(rule => [rule.providerId, rule] as const) ?? []))
   const rows = ctx.llm.listConfigurableProviders()
   const settings = new Map(ctx.settings.describe().map(s => [String(s.ns), s.value]))
   const result: Source[] = [{ id: planId, name: planName, binding: planId,
@@ -39,6 +46,7 @@ export function sources(ctx: Context): Source[] {
     if (value === undefined && route.declared !== false) continue
     if (value !== undefined && !object(value)) continue
     const config = { ...value } as PiAiProviderProfile
+    const reference = config.apiKeyEnv
     delete config.apiKeyEnv
     if (config.headers && Object.keys(config.headers).some(key => /authorization|cookie|api[-_]?key|token|secret/i.test(key))) continue
     const native = builtins.get(id)
@@ -56,9 +64,14 @@ export function sources(ctx: Context): Source[] {
     const binding = fingerprint([id, route.declared, url, config.api, config.headers])
     const auth = native?.auth
     const name = route.displayName === id && native?.name ? native.name : route.displayName
-    result.push({ id, name, endpoint, binding, config,
-      codexUsage: id === codexId && route.declared === false && !!auth?.oauth && !config.baseURL && !config.api
-        && url === native?.baseUrl && !route.baseURLEnv?.length,
+    const official = id === officialId ? url === PUBLIC_BASE_URL : route.declared === false && !!native
+      && url === native.baseUrl && !route.baseURLEnv?.length
+    const rule = queries.get(id)
+    const usage = official && !config.api && !Object.keys(config.headers ?? {}).length
+      && (rule?.protocol !== 'codex.v1' || (!!auth?.oauth && !config.baseURL && !reference)) ? rule : undefined
+    result.push({ id, name, endpoint, binding, config, usage, reference,
+      usageNamespace: usage ? route.settingsNs : undefined,
+      environment: id === officialId ? 'DEEPSEEK_API_KEY' : route.nativeAuth?.env[0],
       key: id !== platformId && (!!auth?.apiKey || !native), interactive: id === platformId || !!auth?.apiKey?.login,
       oauth: !!auth?.oauth && id !== 'openai' && !config.baseURL && !config.api })
   }

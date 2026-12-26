@@ -4,12 +4,13 @@ import { normalizeApiKey } from '@deepseek-ai/dsh-credentials'
 import type { PlanAccount } from '../provider-chatgpt/account.ts'
 import { planId } from '../provider-chatgpt/contracts.ts'
 import { object } from '../provider-chatgpt/protocol.ts'
-import { accountPath, codexId, usagePath, type AccountDirectory } from './contracts.ts'
-import { codexUsage, CodexLoginRequired } from './usage.ts'
+import { accountPath, usagePath, type AccountDirectory } from './contracts.ts'
+import type { Catalog } from '../model-catalog/runtime.ts'
+import { accountUsage, UsageLoginRequired } from './usage.ts'
 import { nativeAccount, sources, type Source } from './native.ts'
 import { ProviderLogin } from './login.ts'
 import { platformId, platformKey, type PlatformLogin } from './deepseek.ts'
-import { add, isolated, label, planKey, profiles, remove, rename, type Profile } from './store.ts'
+import { accountRecords, add, isolated, label, planKey, remove, rename, setOriginalName, type Profile } from './store.ts'
 
 interface Mounted {
   profile: Profile
@@ -20,7 +21,7 @@ interface Mounted {
   dispose(): void
 }
 
-export function installAccounts(ctx: Context, mountPlan: (row: Profile) => { plan: PlanAccount; dispose(): void }) {
+export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row: Profile) => { plan: PlanAccount; dispose(): void }) {
   const mounted = new Map<string, Mounted>()
   const login = new ProviderLogin()
   const store = ctx.credentials
@@ -68,27 +69,39 @@ export function installAccounts(ctx: Context, mountPlan: (row: Profile) => { pla
   }
 
   async function command(body: Record<string, unknown>): Promise<AccountDirectory> {
-    const rows = await profiles(store)
+    const available = sources(ctx, catalog)
+    const { rows, names } = await accountRecords(store, available)
     if (disposed) throw new Error('Account service stopped.')
-    const available = sources(ctx)
     reconcile(rows, available)
     if (body.action !== 'status' && !ctx.settings.writable) throw new Error('Read-only profile.')
     const target = rows.find(row => row.id === body.id)
-    const name = () => {
+    const name = (provider: string, except?: string) => {
       const text = label(body.label)
-      if (rows.some(row => row.id !== target?.id && row.provider === (target?.provider ?? body.provider)
-        && row.label.toLowerCase() === text.toLowerCase())) throw new Error('Duplicate account name.')
+      const normalized = text.toLowerCase()
+      if ((except !== provider && names.get(provider)?.toLowerCase() === normalized) ||
+        rows.some(row => row.id !== except && row.provider === provider &&
+          row.label.toLowerCase() === normalized)) throw new Error('Duplicate account name.')
       return text
     }
     switch (body.action) {
       case 'status': break
+      case 'name-original': {
+        const source = available.find(s => s.id === body.provider && s.binding === body.binding)
+        if (!source || body.id !== undefined || body.key !== undefined ||
+          (names.get(source.id) ?? null) !== body.previous) throw new Error('Original account changed.')
+        const next = await setOriginalName(store, source, body.label === null ? null : name(source.id, source.id))
+        if (next) names.set(source.id, next)
+        else names.delete(source.id)
+        notify(source.id)
+        break
+      }
       case 'add': {
         const source = available.find(s => s.id === body.provider && s.binding === body.binding)
         if (!source || target) throw new Error('Unknown provider.')
         const value = typeof body.key === 'string' ? normalizeApiKey(body.key) : undefined
         if (value && (!source.key || !value.ok)) throw new Error('Invalid API key.')
         if (!value && source.id !== planId && !source.oauth && !source.interactive) throw new Error('Missing API key.')
-        const row = await add(store, source.id, source.binding, name(),
+        const row = await add(store, source.id, source.binding, name(source.id),
           value?.ok ? { type: 'api_key', key: value.value } : undefined)
         try { mount(row, source) }
         catch { await remove(store, row.id); throw new Error('Cannot mount account.') }
@@ -97,7 +110,7 @@ export function installAccounts(ctx: Context, mountPlan: (row: Profile) => { pla
       }
       case 'rename': {
         if (!target) throw new Error('Unknown account.')
-        const next = await rename(store, target, name())
+        const next = await rename(store, target, name(target.provider, target.id))
         rows.splice(rows.indexOf(target), 1, next)
         reconcile(rows, available)
         break
@@ -141,7 +154,8 @@ export function installAccounts(ctx: Context, mountPlan: (row: Profile) => { pla
       default: throw new Error('Unknown operation.')
     }
     return {
-      sources: available.map(({ config: _, ...source }) => source),
+      sources: available.map(({ config: _, reference: _ref, environment: _env, ...source }) =>
+        ({ ...source, originalLabel: names.get(source.id) })),
       accounts: await Promise.all(rows.map(async row => {
         const item = mounted.get(row.id)
         const ready = !!item && (item.plan ? !!item.plan.subject : item.platform
@@ -174,17 +188,21 @@ export function installAccounts(ctx: Context, mountPlan: (row: Profile) => { pla
         const headers = { 'Cache-Control': 'no-store' }
         if (request.headers.get('x-openvulcan') !== '1') return new Response(null, { status: 403, headers })
         const id = request.headers.get('x-openvulcan-account')
-        const source = sources(ctx).find(s => s.id === codexId && s.codexUsage)
-        const item = id && id !== codexId ? mounted.get(id) : undefined
-        if (!source || !id || (id !== codexId && (item?.profile.provider !== codexId || item.profile.binding !== source.binding))) {
+        if (!id) return new Response(null, { status: 400, headers })
+        const item = mounted.get(id)
+        const route = () => sources(ctx, catalog).find(s => s.id === (item?.profile.provider ?? id))
+        const source = route()
+        if (!source?.usage || (item && item.profile.binding !== source.binding)) {
           return new Response(null, { status: 409, headers })
         }
         try {
-          const quota = await codexUsage(store, item?.profile, request.signal)
-          if (disposed || (item && mounted.get(id) !== item)) return new Response(null, { status: 409, headers })
+          const quota = await accountUsage(store, source, item?.profile, request.signal)
+          const live = route()
+          if (disposed || mounted.get(id) !== item || live?.binding !== source.binding || live.usage !== source.usage
+            || live.reference !== source.reference) return new Response(null, { status: 409, headers })
           return Response.json(quota, { headers })
         } catch (error) {
-          return new Response(null, { status: error instanceof CodexLoginRequired ? 401 : 502, headers })
+          return new Response(null, { status: error instanceof UsageLoginRequired ? 401 : 502, headers })
         }
       },
     }))

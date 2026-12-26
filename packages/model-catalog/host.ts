@@ -26,7 +26,7 @@ export function nativeResponses(catalog: Catalog) {
 export function installCatalog(ctx: Context, onChange: () => void, media: () => Promise<MediaProvider[]>) {
   const home = resolve(process.env.DSH_HOME || join(homedir(), '.dsh'))
   let active = true
-  const catalog = new Catalog(home, seed.publicKey, seed.index as Index, { openai: seed.document }, () => {
+  const catalog = new Catalog(home, seed.publicKey, seed.index as Index, seed.documents, () => {
     if (!active) return
     ctx.emit('llm/models-updated', planId)
     onChange()

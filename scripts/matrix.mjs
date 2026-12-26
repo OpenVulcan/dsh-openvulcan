@@ -39,6 +39,7 @@ function harness(version) {
   const home = path.join(run, version)
   mkdirSync(home)
   writeFileSync(path.join(home, '.credentials.yaml'), JSON.stringify({ version: 1, records: {
+    'llm-pi-ai/minimax-cn': { kind: 'api-key', key: 'fixture-mini-cn' },
     'llm-pi-ai/openai-codex': { kind: 'grant', payload: {
       type: 'oauth', access: 'fixture-codex-access', refresh: 'fixture-rotate',
       accountId: 'fixture-codex-id', expires: Date.now() + 3600000,
@@ -47,7 +48,7 @@ function harness(version) {
   // DSH_HOME isolates settings, but Windows otherwise still uses the real Documents folder.
   // 只设 DSH_HOME 不会隔离 Windows 文档目录，还要指定首次创建工作区的位置。
   writeFileSync(path.join(home, 'cordis.patch.yml'), JSON.stringify([
-    { id: 'llm-pi-ai', config: { providers: { 'openai-codex': {} } } },
+    { id: 'llm-pi-ai', config: { providers: { 'openai-codex': {}, 'minimax-cn': {} } } },
     { id: 'workspace-controller', config: { documentsDirectory: home } },
   ]))
   const dir = path.join(base, version)
@@ -119,7 +120,8 @@ async function settings(page) {
   assert.equal(size.width, page.viewportSize().width)
   assert.equal(size.height, page.viewportSize().height)
   await panel.locator('[data-brand=openai]').click()
-  await panel.locator('[data-entry=openvulcan-chatgpt]').click()
+  assert.equal(await panel.locator('.ov-models').count(), 1)
+  assert.equal(await button(page, 'Add model provider').count(), 0)
 }
 
 async function closeSettings(page) {
@@ -141,22 +143,78 @@ async function checkUsage(page, home) {
   const library = page.locator('.ov-library')
   const layout = await library.boundingBox()
   assert(layout.width > page.viewportSize().width - 300, 'model library does not fill the settings pane: ' + layout.width)
-  await library.locator('[data-entry=openai]').click()
-  assert.equal(await library.locator('.ov-quota').count(), 0)
+  const panel = page.locator('[data-shortcut-modal=settings]')
+  for (const top of [40, 0]) {
+    await panel.evaluate((el, height) => {
+      el.style.setProperty('--dsh-frame-chrome-top', height + 'px')
+      el.style.setProperty('--dsh-frame-overlay-top', height + 20 + 'px')
+    }, top)
+    const box = await panel.boundingBox()
+    assert.equal(box.y, top)
+    assert.equal(box.height, page.viewportSize().height - top)
+  }
+  await panel.evaluate(el => {
+    el.style.removeProperty('--dsh-frame-chrome-top')
+    el.style.removeProperty('--dsh-frame-overlay-top')
+  })
+  assert.deepEqual(await library.locator('[data-entry]').evaluateAll(es => es.map(e => e.dataset.entry)), ['openai-codex'])
+  assert.equal(await library.locator('[data-brand=anthropic]').count(), 0)
   await library.locator('[data-entry=openai-codex]').click()
-  await button(library, 'Check usage').click()
+  await button(library, 'Refresh').waitFor()
   const meters = library.locator('meter')
   await meters.nth(2).waitFor()
   assert.deepEqual(await meters.evaluateAll(items => items.map(m => m.value)), [77, 42, 0])
   assert.equal(await library.getByText(/Resets/).count(), 2)
   assert(!(await library.innerText()).includes('fixture-codex'))
   await page.screenshot({ path: path.join(home, 'usage.png') })
-  await library.locator('[data-entry=openvulcan-chatgpt]').click()
-  assert.equal(await meters.count(), 0)
-  const card = page.locator('.ov-native-quota')
-  await button(card, 'Check usage').click()
-  await card.locator('meter').nth(2).waitFor()
-  await page.screenshot({ path: path.join(home, 'native-usage.png') })
+  await library.locator('[data-brand=minimax]').click()
+  await library.locator('[data-usage=minimax-cn] meter').first().waitFor()
+  assert.deepEqual(await meters.evaluateAll(items => items.map(m => m.value)), [74, 65])
+  await library.locator('[data-brand=openai]').click()
+  const dialog = page.locator('dialog.ov-modal')
+  await button(library, 'Add provider').click()
+  await dialog.locator('[data-add=anthropic]').waitFor()
+  assert.equal(await dialog.locator('[data-add=openai-codex]').count(), 0)
+  await dialog.getByRole('searchbox').fill('anthropic')
+  assert.equal(await dialog.locator('[data-add]').count(), 1)
+  await dialog.locator('[data-add=anthropic]').click()
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'detached' })
+  await library.waitFor()
+  assert.equal(await library.locator('[data-brand=anthropic]').count(), 0)
+  await button(library, 'Add provider').click()
+  await dialog.locator('[data-add=openai]').click()
+  await button(dialog, 'Add provider').click()
+  await library.locator('[data-entry=openai]').click()
+  assert.equal(await library.locator('.ov-quota').count(), 0)
+  await button(library, 'Provider settings').click()
+  await button(dialog, 'Remove provider').click()
+  await button(dialog, 'Remove provider').click()
+  await library.locator('[data-entry=openai]').waitFor({ state: 'detached' })
+  await library.locator('[data-entry=openai-codex]').waitFor()
+}
+
+async function checkDock(page, home) {
+  await page.getByRole('menuitemradio', { name: /^MiniMax-M2\.7(?!-)/ }).first().click()
+  await page.keyboard.press('Escape')
+  const input = page.locator('[contenteditable=true]').first()
+  await input.fill('Keep this unsent draft')
+  const dock = page.locator('[data-ov-route=minimax-cn]')
+  await dock.locator('meter').waitFor()
+  assert.equal(await dock.locator('meter').evaluate(m => m.value), 65)
+  await page.screenshot({ path: path.join(home, 'dock.png') })
+  await dock.click()
+  await page.locator('[data-service=minimax-cn] .ov-quota meter').first().waitFor()
+  await page.screenshot({ path: path.join(home, 'minimax.png') })
+  await button(page, 'Back to chat').click()
+  await page.locator('.ov-models').waitFor({ state: 'detached' })
+  assert.equal(await input.innerText(), 'Keep this unsent draft')
+  await input.fill('')
+  await modelButton(page).click()
+  await page.getByRole('menuitem', { name: 'Manage models', exact: true }).click()
+  await page.locator('[data-service=minimax-cn] .ov-current').waitFor()
+  await button(page, 'Back to chat').click()
+  await picker(page)
 }
 
 async function check(version, browser) {
@@ -199,9 +257,13 @@ async function check(version, browser) {
     await checkRestoredWindow(page)
     await closeSettings(page)
     await picker(page)
+    await checkDock(page, home)
     await checkPicker(page, true)
     await page.screenshot({ path: path.join(home, 'chatgpt-picker.png') })
     await chat(page, home)
+    const planDock = page.locator('[data-composer-dock] [data-ov-route=openvulcan-chatgpt]')
+    await planDock.waitFor()
+    assert.equal(await planDock.locator('meter').count(), 0)
     await settings(page)
     await mediaSelection(page, home, 'disable')
     await page.getByLabel('Settings', { exact: true }).getByRole('button', { name: 'Close', exact: true }).click()
@@ -240,6 +302,8 @@ async function check(version, browser) {
     await checkPicker(page, false)
     await page.getByRole('menuitemradio', { name: /Native Doc/ }).first().click()
     await page.keyboard.press('Escape')
+    await button(page, /^Select model, current Native Doc/).waitFor()
+    await page.locator('[data-composer-dock] [data-ov-route=ov-fixture]').waitFor()
     await settings(page)
     await checkNativeProvider(page, home)
   })

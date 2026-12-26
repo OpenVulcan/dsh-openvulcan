@@ -2,7 +2,7 @@ import type { Credential, CredentialStore } from '@earendil-works/pi-ai'
 import { credentialKey, credentialKeyId, credentialKeyScope, type CredentialProvider, type CredentialRecord } from '@deepseek-ai/dsh-credentials'
 import { randomUUID } from 'node:crypto'
 import { object } from '../provider-chatgpt/protocol.ts'
-import { accountPrefix } from './contracts.ts'
+import { accountPrefix, originalScope, type AccountSource } from './contracts.ts'
 
 type Store = Pick<CredentialProvider, 'listRecords' | 'readRecord' | 'deleteRecord' | 'modifyRecord'>
 
@@ -37,15 +37,42 @@ function pack(row: Profile, auth?: Credential): CredentialRecord {
     ...(auth && { auth: JSON.parse(JSON.stringify(auth)) }) } }
 }
 
-export async function profiles(store: Store) {
+// The native route remains the account identity. Keep its name separate from
+// both the host's grant and the additional accounts that register adapters.
+// 原有账号仍以原生线路为标识。名称单独保存，不复制登录凭据，也不创建第二条模型线路。
+export async function setOriginalName(store: Store, source: AccountSource, value: unknown) {
+  const id = credentialKey(originalScope, source.id)
+  if (value === null) {
+    await store.deleteRecord(id)
+    return undefined
+  }
+  const name = label(value)
+  await store.modifyRecord(id, async () => ({
+    kind: 'grant', payload: { version: 1, binding: source.binding, name },
+  }))
+  return name
+}
+
+export async function accountRecords(store: Store, sources: AccountSource[]) {
   const rows: Profile[] = []
+  const names = new Map<string, string>()
   for (const item of await store.listRecords()) {
-    if (credentialKeyScope(item.key) !== scope) continue
+    const owner = credentialKeyScope(item.key)
+    if (owner !== scope && owner !== originalScope) continue
     const id = credentialKeyId(item.key)
     const record = await store.readRecord(item.key)
-    if (record) rows.push(saved(id, record).profile)
+    if (!record) continue
+    if (owner === scope) {
+      rows.push(saved(id, record).profile)
+      continue
+    }
+    const source = sources.find(source => source.id === id)
+    if (source && record.kind === 'grant' && object(record.payload)
+      && record.payload.version === 1 && record.payload.binding === source.binding) {
+      names.set(id, label(record.payload.name))
+    }
   }
-  return rows
+  return { rows, names }
 }
 
 export async function add(store: Store, provider: string, binding: string, name: unknown, auth?: Credential) {

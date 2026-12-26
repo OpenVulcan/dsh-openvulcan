@@ -3,6 +3,8 @@ import { planId, planName, route, type Action, type PlanStatus } from '../provid
 import type { Provider } from '../core/catalog.ts'
 import type { Translate } from './locales.ts'
 
+const owner = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
+
 export function usePlan(account?: string) {
   const [status, setStatus] = useState<PlanStatus>()
   const [link, setLink] = useState<string>()
@@ -20,7 +22,8 @@ export function usePlan(account?: string) {
     try {
       const result = await fetch(route + action, {
         method: 'POST', cache: 'no-store', redirect: 'error',
-        headers: { 'X-OpenVulcan': '1', ...(registration ? { 'X-OpenVulcan-Registration': registration } : {}),
+        headers: { 'X-OpenVulcan': '1', 'X-OpenVulcan-Login-Owner': owner,
+          ...(registration ? { 'X-OpenVulcan-Registration': registration } : {}),
           ...(account && { 'X-OpenVulcan-Account': account }) },
       })
       if (!result.ok) throw new Error()
@@ -28,12 +31,12 @@ export function usePlan(account?: string) {
       if (current !== sequence.current) return
       setFailed(false)
       setStatus(next)
-      if (!next.pending) setLink(undefined)
+      if (!next.pending || !authorizationUrl) setLink(undefined)
       if (authorizationUrl) {
         const url = new URL(authorizationUrl)
         if (url.origin !== 'https://auth.openai.com' || url.pathname !== '/api/accounts/authorize') throw new Error()
         setLink(authorizationUrl)
-        window.open(authorizationUrl, '_blank', 'noopener,noreferrer')
+        if (action === 'start') window.open(authorizationUrl, '_blank', 'noopener,noreferrer')
       }
     } catch {
       if (current === sequence.current) setFailed(true)

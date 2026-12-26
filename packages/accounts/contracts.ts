@@ -1,14 +1,31 @@
+import type { UsageSpec } from '../model-catalog/runtime.ts'
+
 export const accountPath = '/api/openvulcan/accounts'
 export const accountPrefix = 'ov-account-'
+export const originalScope = 'openvulcan-account-names'
 export const platformId = 'deepseek-account'
 export const codexId = 'openai-codex'
-export const usagePath = accountPath + '/codex-usage'
+export const usagePath = accountPath + '/usage'
 
 export interface Quota {
   plan?: string
   credits?: string
   observed: number
-  windows: { name: string; slot: 'primary' | 'secondary'; remaining: number; seconds?: number; reset?: number }[]
+  available?: boolean
+  balances?: { amount: string; currency: string }[]
+  windows: {
+    name: string
+    slot: 'primary' | 'secondary' | 'weekly' | 'monthly' | 'billing' | 'rolling'
+    remaining?: number
+    amount?: string
+    total?: string
+    used?: string
+    unit?: 'USD' | 'requests' | 'credits'
+    unlimited?: boolean
+    available?: boolean
+    seconds?: number
+    reset?: number
+  }[]
 }
 export interface AccountRow {
   id: string
@@ -20,12 +37,14 @@ export interface AccountRow {
 export interface AccountSource {
   id: string
   name: string
+  originalLabel?: string
   endpoint?: string
   binding: string
   key: boolean
   oauth: boolean
   interactive: boolean
-  codexUsage?: boolean
+  usage?: UsageSpec
+  usageNamespace?: string
 }
 export interface Challenge {
   id: string

@@ -13,6 +13,8 @@ const callbackPath = '/auth/callback'
 
 type Store = Pick<CredentialProvider, 'readRecord' | 'modifyRecord' | 'deleteRecord'>
 interface Login {
+  owner?: string
+  link?: string
   server: Server
   controller: AbortController
   timer: NodeJS.Timeout
@@ -173,7 +175,7 @@ export class PlanAccount {
     this.problem = reason
   }
 
-  private async start(registration?: string) {
+  private async start(registration?: string, owner?: string) {
     const prior = registration === undefined ? this.grant : this.registrations.find(r => r.id === registration)
     if (registration !== undefined && (this.grant || !prior)) throw new Error('Unknown ChatGPT registration.')
     const signal = this.lifetime.signal
@@ -202,6 +204,8 @@ export class PlanAccount {
         claimed = true
         void this.complete(attempt, () => exchange(proof, url.searchParams, controller.signal, prior), res)
       })
+      attempt.owner = owner
+      attempt.link = proof.url
       return proof.url
     } catch {
       this.cancel('login')
@@ -268,19 +272,22 @@ export class PlanAccount {
     }
   }
 
-  async command(action: Action, registration?: string): Promise<PlanStatus> {
+  async command(action: Action, registration?: string, owner?: string): Promise<PlanStatus> {
     await this.ready
     let authorizationUrl: string | undefined
     if (action !== 'status') {
       if (this.working || (this.login && action !== 'cancel')) throw new Error('Account operation in progress.')
       this.working = true
       try {
-        if (action === 'start') authorizationUrl = await this.start(registration)
+        if (action === 'start') authorizationUrl = await this.start(registration, owner)
         if (action === 'cancel') this.cancel()
         if (action === 'disconnect') await this.disconnect()
         if (action === 'refresh' && this.grant) await this.refreshCatalog()
       } finally { this.working = false }
     }
+    // A remounted page may recover its own pending link, never another client's.
+    // 页面重挂后仅向发起登录的客户端恢复待授权链接。
+    if (action === 'status' && owner && this.login?.owner === owner) authorizationUrl = this.login.link
     return { signedIn: !!this.grant, email: this.grant?.email, pending: !!this.login,
       registrations: this.grant ? [] : this.registrations.map(({ id, email }) => ({ id, email })),
       models: this.models, unavailable: this.hidden + this.discovered.length - this.models.length, problem: this.problem, authorizationUrl }

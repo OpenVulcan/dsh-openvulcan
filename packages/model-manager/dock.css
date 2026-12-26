@@ -1,0 +1,29 @@
+.ov-dock {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  min-width: 0;
+  max-width: min(286px, 42vw);
+  padding: 2px 5px;
+  border-radius: 7px;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  gap: 5px;
+  cursor: pointer;
+}
+.ov-dock, .ov-reading { display: inline-flex; align-items: center; white-space: nowrap; }
+.ov-dock:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+.ov-dock-label, .ov-reading span { overflow: hidden; text-overflow: ellipsis; }
+.ov-reading { min-width: 0; gap: 6px; }
+.ov-reading meter { width: 44px; height: 10px; }
+.ov-reading meter::-webkit-meter-bar { border: none; background: color-mix(in srgb, currentColor 15%, transparent); }
+.ov-reading meter::-webkit-meter-optimum-value { background: var(--dsw-alias-state-business-primary); }
+@media (max-width: 940px) {
+  .ov-dock:has(.ov-reading) .ov-dock-label, .ov-dock svg { display: none; }
+}
+@media (max-width: 700px) {
+  .ov-reading meter { display: none; }
+  [data-composer-dock]:has(.ov-dock) { gap: 4px; flex-wrap: wrap; }
+}

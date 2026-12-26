@@ -101,6 +101,7 @@ export function ModelCatalog({ t, remote, groups, writable, enable, reload }: Pr
         </div>
         {!compatible && <p>{t('incompatible')}</p>}
         {changes && <p>{t('changes')} +{changes.added.length} / −{changes.removed.length} / Δ{changes.changed.length}</p>}
+        {!!installed?.usage?.length && <p>{t('usage')} · {installed.usage.map(u => u.providerId).join(' · ')}</p>}
         {installed?.entries.map(entry => {
           const native = entry.binding.kind === 'native'
           const group = groups.find(item => item.id === entry.binding.providerId)

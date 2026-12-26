@@ -13,6 +13,7 @@ export interface Directory {
   groups: readonly { id: string; name: string; models: readonly NativeModel[] }[]
   failures: readonly { id: string; name: string; message: string }[]
   default: { provider: string; model: string; reasoningEffort?: string }
+  auxiliaryAutomatic?: 'primary' | { provider: string; model: string } | null
 }
 
 type Invalidation = 'llm/models-updated' | 'llm/adapters-updated' | 'credentials/record-updated' | 'credentials/reference-updated'

@@ -4,9 +4,13 @@ import { credentialKey, type CredentialKey, type CredentialProvider, type Creden
 import type { Provider } from '@earendil-works/pi-ai'
 import { localAuth, ProviderLogin } from '../packages/accounts/login.ts'
 import { PlatformLogin, platformKey } from '../packages/accounts/deepseek.ts'
-import { add, isolated, label, profiles, remove, rename } from '../packages/accounts/store.ts'
+import { accountRecords, add, isolated, label, remove, rename, setOriginalName } from '../packages/accounts/store.ts'
 import { codexId } from '../packages/accounts/contracts.ts'
-import { codexUsage, CodexLoginRequired, parseUsage } from '../packages/accounts/usage.ts'
+import { accountUsage, codexUsage as queryCodex, UsageLoginRequired as CodexLoginRequired, parseUsage } from '../packages/accounts/usage.ts'
+import type { Source } from '../packages/accounts/native.ts'
+
+const codexUsage = (...args: [Parameters<typeof queryCodex>[0], Parameters<typeof queryCodex>[1], AbortSignal]) =>
+  queryCodex(...args, '/backend-api/wham/usage')
 
 function memory() {
   const data = new Map<CredentialKey, CredentialRecord>()
@@ -23,6 +27,43 @@ function memory() {
   } satisfies Pick<CredentialProvider, 'listRecords' | 'readRecord' | 'describeRecord' | 'deleteRecord' | 'modifyRecord'>
   return { store, data }
 }
+
+test('usage selects explicit references, native records and isolated accounts without borrowing credentials', async t => {
+  const { store, data } = memory()
+  const record = credentialKey('llm-pi-ai', 'minimax-cn')
+  data.set(record, { kind: 'api-key', key: 'native' })
+  const source: Source = { id: 'minimax-cn', name: 'fixture', binding: 'bound', endpoint: 'https://api.minimaxi.com',
+    config: {}, key: true, interactive: true, oauth: false, environment: 'MINIMAX_CN_API_KEY',
+    usage: { providerId: 'minimax-cn', protocol: 'minimax.v1', path: '/v1/token_plan/remains',
+      card: 'windows', bar: 'model', refreshSeconds: 300 } }
+  const secrets = { ...store, resolve: async (name: string) => name === 'MISSING' ? undefined : { value: 'ref-' + name } } as Parameters<typeof accountUsage>[0]
+  const alias = await add(store, source.id, source.binding, 'Extra', { type: 'api_key', key: 'extra' })
+  const dispatched: string[] = []
+  let changed = false
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    assert.equal(url, 'https://api.minimaxi.com/v1/token_plan/remains')
+    assert.equal(init.redirect, 'error')
+    dispatched.push(new Headers(init.headers).get('authorization')!)
+    if (changed) data.set(record, { kind: 'api-key', key: 'replacement' })
+    return Response.json({ base_resp: { status_code: 0 }, model_remains: [{ model_name: 'general',
+      current_interval_total_count: 2, current_interval_usage_count: 1,
+      current_weekly_total_count: 3, current_weekly_usage_count: 2 }] })
+  })
+  const query = (route: Source, profile?: typeof alias) => accountUsage(secrets, route, profile, new AbortController().signal)
+  await query(source)
+  await query({ ...source, reference: 'NAMED' })
+  await assert.rejects(query({ ...source, reference: 'MISSING' }))
+  await query({ ...source, reference: 'NAMED' }, alias)
+  await assert.rejects(query(source, { ...alias, binding: 'other' }))
+  await remove(store, alias.id)
+  await assert.rejects(query(source, alias))
+  data.delete(record)
+  await query(source)
+  assert.deepEqual(dispatched, ['Bearer native', 'Bearer ref-NAMED', 'Bearer extra', 'Bearer ref-MINIMAX_CN_API_KEY'])
+  data.set(record, { kind: 'api-key', key: 'before' })
+  changed = true
+  await assert.rejects(query(source))
+})
 
 test('Codex usage preserves real windows, optional resets, additional limits and finite credits', () => {
   const quota = parseUsage({
@@ -107,6 +148,30 @@ test('expired Codex grants rotate under the correct record and refuse a change o
   assert.deepEqual(sent, ['extra', 'original', 'original'])
 })
 
+test('naming a native account persists a binding-scoped name, never a second credential or adapter', async () => {
+  const { store, data } = memory()
+  const source = { id: 'vendor', binding: 'trusted', name: 'Vendor', key: true, oauth: false, interactive: false }
+  const hostKey = credentialKey('llm-pi-ai', source.id)
+  const auth = { kind: 'api-key', key: 'native-secret' } as const
+  data.set(hostKey, auth)
+  const other = await add(store, source.id, source.binding, 'Work', { type: 'api_key', key: 'other-secret' })
+  const before = new Map(data)
+  assert.equal(await setOriginalName(store, source, '  个人  '), '个人')
+  const first = await accountRecords(store, [source])
+  assert.deepEqual(first.rows, [other])
+  assert.equal(first.names.get(source.id), '个人')
+  assert.equal((await accountRecords(store, [{ ...source, binding: 'other' }])).names.size, 0)
+  assert.equal((await accountRecords(store, [])).names.size, 0)
+  await assert.rejects(setOriginalName(store, source, ' '))
+  await setOriginalName(store, source, 'Main')
+  assert.equal((await accountRecords(store, [source])).names.get(source.id), 'Main')
+  const added = [...data].filter(([id]) => !before.has(id))
+  assert.equal(added.length, 1)
+  assert(!JSON.stringify(added).includes('secret'))
+  await setOriginalName(store, source, null)
+  assert.deepEqual(data, before)
+})
+
 test('rotating, renaming and removing one account never writes other grants or returns credentials in the directory', async () => {
   const { store, data } = memory()
   const original = credentialKey('openvulcan', 'chatgpt')
@@ -122,11 +187,11 @@ test('rotating, renaming and removing one account never writes other grants or r
   const renamed = await rename(store, a, '  Main  ')
   assert.equal(renamed.label, 'Main')
   await first.modify(a.id, async () => ({ type: 'api_key', key: 'rotated' }))
-  assert.deepEqual(await profiles(store), [renamed, b])
+  assert.deepEqual((await accountRecords(store, [])).rows, [renamed, b])
   assert.deepEqual(await first.read(a.id), { type: 'api_key', key: 'rotated' })
   await remove(store, a.id)
   await assert.rejects(first.modify(a.id, async () => ({ type: 'api_key', key: 'late' })))
-  assert.deepEqual(await profiles(store), [b])
+  assert.deepEqual((await accountRecords(store, [])).rows, [b])
   assert.deepEqual(await second.read(b.id), { type: 'api_key', key: 'second-key' })
   assert.equal(data.get(original), initial)
   assert.equal(await localAuth.env(), undefined)

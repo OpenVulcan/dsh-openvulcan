@@ -22,7 +22,7 @@ export function installPlan(ctx: Context, flags: () => Visibility, windows: () =
     invalidate()
   }, catalog)
   const adapter = new PlanAdapter(ctx, account, flags, windows, threshold)
-  const other = installAccounts(ctx, row => {
+  const other = installAccounts(ctx, catalog, row => {
     let version = 0
     const plan = new PlanAccount(ctx.credentials, supported, () => {
       if (plan.generation !== version) {
@@ -50,7 +50,11 @@ export function installPlan(ctx: Context, flags: () => Visibility, windows: () =
           const id = request.headers.get('x-openvulcan-account')
           const selected = id === null ? account : other.lookup(id)
           if (!selected || (id !== null && action !== 'status' && !ctx.settings.writable)) return new Response(null, { status: 409, headers })
-          try { return Response.json(await selected.command(action, request.headers.get('x-openvulcan-registration') ?? undefined), { headers }) }
+          try {
+            const status = await selected.command(action, request.headers.get('x-openvulcan-registration') ?? undefined,
+              request.headers.get('x-openvulcan-login-owner') ?? undefined)
+            return Response.json(status, { headers })
+          }
           catch { return new Response(null, { status: 409, headers }) }
         },
       }))

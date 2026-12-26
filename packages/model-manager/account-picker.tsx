@@ -1,9 +1,14 @@
 import { useEffect, useState, useSyncExternalStore, type ComponentType } from 'react'
-import type { AccountDirectory } from '../accounts/contracts.ts'
+import { accountPrefix, codexId, type AccountDirectory } from '../accounts/contracts.ts'
+import { planId } from '../provider-chatgpt/contracts.ts'
 import type { Directory } from '../harness/directory.ts'
 import { ProviderIcon } from './icon.tsx'
 import { accounts } from './accounts.tsx'
 import type { Translate } from './locales.ts'
+import { UsageBar } from './usage.tsx'
+import type { ModelWorkspace } from './navigation.ts'
+import { brand } from './brands.ts'
+import dockStyles from './dock.css'
 
 const key = 'openvulcan-accounts'
 type Selection = Directory['default']
@@ -14,7 +19,7 @@ interface ModelDirectory {
   }
   select(input: Selection): Promise<{ ok: boolean }>
 }
-interface Props { modelDirectory: ModelDirectory; translate: Translate }
+interface Props { modelDirectory: ModelDirectory; translate: Translate; workspace: ModelWorkspace }
 interface Controls {
   locked: boolean
   dismiss(): void
@@ -30,7 +35,7 @@ interface Scope {
   }
 }
 
-function useChoices(directory: ModelDirectory, t: Translate) {
+function useChoices(directory: ModelDirectory, t: Translate, revision = 0) {
   const { store } = directory
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot)
   const [info, setInfo] = useState<AccountDirectory | null>()
@@ -38,29 +43,34 @@ function useChoices(directory: ModelDirectory, t: Translate) {
     let active = true
     void accounts().then(data => { if (active) setInfo(data) }, () => { if (active) setInfo(null) })
     return () => { active = false }
-  }, [directory])
+  }, [directory, revision])
   const selected = info?.accounts.find(row => row.id === state.current?.provider)
   const base = selected?.provider ?? state.current?.provider
   const extra = info?.accounts.filter(row => row.provider === base) ?? []
-  const choices = base && extra.length ? [
-    { id: base, label: t('originalAccount'), blocked: false, ready: true }, ...extra,
+  const original = info?.sources.find(s => s.id === base)?.originalLabel
+  const choices = base && (extra.length || original) ? [
+    { id: base, label: original ?? t('originalAccount'), blocked: false, ready: true }, ...extra,
   ] : []
-  return { ...state, info, choices, caption: selected?.label ?? t('originalAccount') }
+  return { ...state, info, choices, caption: selected?.label ?? original ?? t('originalAccount') }
 }
 
 const rowStyle = { display: 'flex', width: '100%', alignItems: 'center', justifyContent: 'space-between',
   padding: '7px 10px', gap: 12, borderRadius: 8, overflowWrap: 'anywhere' } as const
 
-function AccountOption({ modelDirectory, translate: t, locked, openPane }: Props & Options) {
+function AccountOption({ modelDirectory, translate: t, workspace, locked, openPane, dismiss }: Props & Options) {
   const { choices, caption, info, current } = useChoices(modelDirectory, t)
-  if (!choices.length) return null
   const base = info?.accounts.find(a => a.id === current?.provider)?.provider ?? current?.provider
   const source = info?.sources.find(s => s.id === base)
-  return <button type="button" role="menuitem" style={rowStyle} data-model-menu-pane={key} disabled={locked}
+  return <>{!!choices.length && <button type="button" role="menuitem" style={rowStyle} data-model-menu-pane={key} disabled={locked}
     onClick={() => openPane({ key, title: t('accountChoice') })}>
     {source && <ProviderIcon id={source.id} name={source.name} size={18} />}
     <span style={{ marginRight: 'auto' }}>{t('accountChoice')}</span><span>{caption} ›</span>
-  </button>
+  </button>}
+    <button type="button" role="menuitem" style={rowStyle} onClick={() => {
+      dismiss()
+      workspace.open(base, current)
+    }}>{t('openModels')}<span aria-hidden="true">↗</span></button>
+  </>
 }
 
 function AccountPane({ modelDirectory, translate: t, locked, reportFailure, dismiss }: Props & Controls) {
@@ -88,8 +98,38 @@ function AccountPane({ modelDirectory, translate: t, locked, reportFailure, dism
   })}</>
 }
 
-export function installPicker(scope: Scope, translate: Translate) {
-  const inject = (session: string) => ({ modelDirectory: scope.modelDirectories.directoryFor(session), translate })
+function UsageDock({ modelDirectory, translate: t, workspace }: Props) {
+  const store = workspace.usage
+  const revision = useSyncExternalStore(store.subscribe, store.generation)
+  const { current, info, groups } = useChoices(modelDirectory, t, revision)
+  if (!current || !groups.some(g => g.id === current.provider && g.models.some(m => m.id === current.model))) return null
+  const id = current.provider
+  const extra = info?.accounts.find(a => a.id === id)
+  const service = extra?.provider ?? id
+  const source = info?.sources.find(s => s.id === service)
+  const name = source?.name ?? groups.find(g => g.id === id)?.name ?? id
+  const spec = extra && (!extra.ready || extra.blocked) ? undefined : source?.usage
+  if (!extra && id.startsWith(accountPrefix)) return null
+  const label = extra?.label ?? source?.originalLabel ??
+    (service === planId ? 'ChatGPT' : service === codexId ? 'Codex' : brand(service, name).name)
+  return <button type="button" className="ov-dock" data-ov-route={id}
+    title={[t('openModels'), name, ...(label === name ? [] : [label]), current.model].join(' · ')}
+    onMouseDown={e => e.preventDefault()} onClick={() => workspace.open(service, current)}>
+    <style>{dockStyles}</style>
+    <ProviderIcon id={service} name={name} size={18} />
+    <span className="ov-dock-label">{label}</span>
+    {spec && spec.bar !== 'off' && <UsageBar store={store} id={id} spec={spec}
+      namespace={source?.usageNamespace} model={current.model} t={t} />}
+    <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" aria-hidden="true">
+      <path d="M4.5 2.5 8 6l-3.5 3.5" /></svg>
+  </button>
+}
+
+export function installPicker(scope: Scope, translate: Translate, workspace: ModelWorkspace) {
+  const inject = (session: string) => ({ modelDirectory: scope.modelDirectories.directoryFor(session), translate, workspace })
+  for (const name of ['conversation.composer.dock', 'conversation.hero.options']) {
+    scope.slots.inject(name, () => scope.slots.register({ name, id: 'openvulcan-usage', order: -1, inject }, UsageDock))
+  }
   const options = 'conversation.input.model.options'
   const pane = 'conversation.input.model.pane'
   scope.slots.inject(options, () => scope.slots.register<Options>({ name: options, id: key, order: 10, inject }, AccountOption))

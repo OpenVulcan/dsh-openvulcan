@@ -187,11 +187,15 @@ test('signed-out accounts can reuse only their own registration after restart', 
   assert.deepEqual(status.registrations, entries.map(({ id, email }) => ({ id, email })))
   await assert.rejects(account.command('start', 'unknown'))
   for (const entry of entries) {
-    const attempt = await account.command('start', entry.id)
+    const attempt = await account.command('start', entry.id, 'current-page')
+    assert.equal((await account.command('status', undefined, 'current-page')).authorizationUrl, attempt.authorizationUrl)
+    assert.equal((await account.command('status', undefined, 'other-page')).authorizationUrl, undefined)
+    assert.equal((await account.command('status')).authorizationUrl, undefined)
     const params = new URL(attempt.authorizationUrl!).searchParams
     assert.equal(params.get('client_id'), entry.client)
     assert.equal(params.has('agent_name_hint'), false)
     await account.command('cancel')
+    assert.equal((await account.command('status', undefined, 'current-page')).authorizationUrl, undefined)
   }
   const fresh = await account.command('start')
   assert.equal(new URL(fresh.authorizationUrl!).searchParams.get('client_id'), 'dynamic_agent_client')

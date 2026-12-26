@@ -4,12 +4,14 @@ import assert from 'node:assert/strict'
 import { createHash, generateKeyPairSync, sign } from 'node:crypto'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { Catalog, toolVersion } from '../packages/model-catalog/runtime.ts'
+import seed from '../packages/model-catalog/builtin.json' with { type: 'json' }
 import { PlanAccount } from '../packages/provider-chatgpt/account.ts'
 import { PlanAdapter, supported } from '../packages/provider-chatgpt/adapter.ts'
 import { planId } from '../packages/provider-chatgpt/contracts.ts'
 import { api } from '../packages/provider-chatgpt/protocol.ts'
 import { planKey } from '../packages/accounts/store.ts'
 import { nativeAccount, sources } from '../packages/accounts/native.ts'
+import { accountUsage } from '../packages/accounts/usage.ts'
 import { builtinProviders, getBuiltinModels, getAllBuiltinModels } from '@earendil-works/pi-ai/providers/all'
 
 const { privateKey, publicKey } = generateKeyPairSync('ed25519')
@@ -124,6 +126,56 @@ const ctx = {
   get: () => undefined, waterfall: (...args) => args.at(-1)(),
 }
 const directory = sources(ctx)
+const shipped = new Catalog(process.argv[2], seed.publicKey, seed.index, seed.documents)
+const usages = shipped.info().providers.flatMap(p => p.installed.usage ?? [])
+const quotaContext = { ...ctx, llm: { listConfigurableProviders: () => [
+  ...ctx.llm.listConfigurableProviders(),
+  { provider: 'deepseek-official', displayName: 'DeepSeek API', settingsNs: 'pi', settingsPath: ['deepseek-official'] },
+] } }
+settings['deepseek-official'] = { apiKeyEnv: 'DEEPSEEK_API_KEY' }
+const responses = {
+  'codex.v1': { rate_limit: { primary_window: { used_percent: 21 } } },
+  'minimax.v1': { base_resp: { status_code: 0 }, model_remains: [{ model_name: 'general',
+    current_interval_total_count: 10, current_interval_usage_count: 3,
+    current_weekly_total_count: 30, current_weekly_usage_count: 7 }] },
+  'deepseek.v1': { is_available: true, balance_infos: [{ currency: 'CNY', total_balance: '20' }] },
+  'mimo-balance.v1': { object: 'balance', is_available: true, balance_infos: [{ currency: 'USD', total_available: '1' }] },
+  'mimo-plan.v1': { object: 'token_plan', plan_code: 'pro', period: { end_at: '2027-01-01 00:00:00' },
+    quota: { total_credits: 100, remaining_credits: 70, used_credits: 30 } },
+  'go.v1': { product: 'go', access: null },
+  'kimi.v1': { usage: { limit: '100', used: 73 } },
+  'openrouter.v1': { data: { total_credits: 300, total_usage: 10.5 } },
+}
+for (const rule of usages) {
+  const source = () => sources(quotaContext, shipped).find(s => s.id === rule.providerId)
+  assert.deepEqual(source()?.usage, rule)
+  const key = (rule.protocol === 'mimo-plan.v1' ? 'tp-' : 'sk-') + 'fixture-' + rule.providerId
+  const store = {
+    readRecord: async () => rule.protocol === 'codex.v1' ? { kind: 'grant', payload: {
+      type: 'oauth', access: key, refresh: 'fixture-refresh', accountId: 'fixture', expires: Date.now() + 60000,
+    } } : { kind: 'api-key', key },
+    resolve: async ref => { assert.equal(ref, 'DEEPSEEK_API_KEY'); return { value: key } },
+  }
+  globalThis.fetch = async (url, init) => {
+    const request = new Request(url, init)
+    assert.equal(request.method, 'GET')
+    assert.equal(request.redirect, 'error')
+    assert.equal(request.headers.get('authorization'), 'Bearer ' + key)
+    const origin = rule.protocol === 'codex.v1' ? 'https://chatgpt.com'
+      : rule.protocol === 'go.v1' ? 'https://opencode.ai' : source().endpoint
+    assert.equal(url, origin + rule.path)
+    return Response.json(responses[rule.protocol])
+  }
+  const result = await accountUsage(store, source(), undefined, new AbortController().signal)
+  assert(!JSON.stringify(result).includes(key))
+  assert(result.windows.length || result.balances?.length || result.available === false)
+  settings[rule.providerId] = { baseURL: 'https://other.invalid/v1' }
+  assert.equal(source()?.usage, undefined)
+  settings[rule.providerId] = { headers: { 'x-tenant': 'other' } }
+  assert.equal(source()?.usage, undefined)
+  delete settings[rule.providerId]
+}
+console.log('Signed quota routes and credential boundaries checked:', usages.length)
 const routes = new Map()
 globalThis.fetch = async () => { throw new Error('Unexpected network access') }
 for (const vendor of vendors) {

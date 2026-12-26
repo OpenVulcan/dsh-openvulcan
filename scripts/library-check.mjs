@@ -66,7 +66,7 @@ export async function mediaSelection(page, home, action) {
     assert.equal(await media.getByRole('switch', { checked: true }).count(), Number(!initial))
   }
   if (action === 'enable') await page.screenshot({ path: join(home, 'media.png') })
-  await button(library(page), 'Back to models').click()
+  await button(library(page), 'Model library').click()
 }
 
 export async function checkRestoredWindow(page) {
@@ -82,7 +82,7 @@ export async function checkLibrary(page, home) {
   assert.equal(await library(page).count(), 1)
   await button(library(page), 'Model catalog').click()
   const directory = library(page).locator('.ov-directory')
-  const { index, document } = JSON.parse(readFileSync(new URL('../packages/model-catalog/builtin.json', import.meta.url)))
+  const { index, documents: { openai: document } } = JSON.parse(readFileSync(new URL('../packages/model-catalog/builtin.json', import.meta.url)))
   const provider = directory.locator('[data-provider="openai"]')
   await provider.getByText('GPT-6.3 Astra', { exact: true }).waitFor()
   await directory.getByRole('status').filter({ hasText: '404' }).waitFor()
@@ -100,7 +100,7 @@ export async function checkLibrary(page, home) {
   assert.equal(await directory.getByRole('alert').count(), 0)
   assert.equal(await provider.locator('.ov-row').count(), JSON.parse(document).entries.flatMap(e => e.models).length)
   await page.screenshot({ path: join(home, 'catalog.png') })
-  await button(library(page), 'Back to models').click()
+  await button(library(page), 'Model library').click()
   const search = library(page).getByRole('searchbox')
   await search.fill('definitely-not-a-matching-model')
   assert.equal(await library(page).locator('.ov-route').count(), 0)
@@ -127,8 +127,9 @@ export async function checkLibrary(page, home) {
 }
 
 export async function createNativeProvider(page) {
-  await button(page, 'Add model provider').click()
-  await page.getByText('Custom model API', { exact: true }).click()
+  await button(page, 'Add provider').click()
+  const dialog = page.locator('dialog.ov-modal')
+  await dialog.locator('[data-add=custom]').click()
   await button(page, 'Add model').click()
   for (const [label, value] of [
     ['Provider ID', 'ov-fixture'], ['Display name', 'Native Fixture'],
@@ -140,8 +141,25 @@ export async function createNativeProvider(page) {
   ]) {
     await page.getByLabel(label, { exact: true }).filter({ visible: true }).fill(value)
   }
-  await button(page, 'Create provider').click()
-  await page.getByRole('button', { name: /^Edit Native Fixture/ }).waitFor()
+  await button(dialog, 'Add provider').click()
+  await page.locator('[data-brand=ov-fixture]').click()
+  await button(page, 'Provider settings').click()
+  assert.equal(await dialog.getByLabel('API key', { exact: true }).inputValue(), '')
+  assert.equal(await dialog.getByLabel('Model ID 1').inputValue(), 'fixture/doc')
+  await dialog.getByLabel('Display name', { exact: true }).fill('Native Fixture Updated')
+  await button(dialog, 'Save').click()
+  await page.locator('[data-brand=ov-fixture]').filter({ hasText: 'Updated' }).waitFor()
+  const aux = button(page, 'Auxiliary model')
+  if (await aux.count()) {
+    await aux.click()
+    const select = page.getByRole('combobox', { name: 'Auxiliary model' })
+    const value = JSON.stringify(['ov-fixture', 'fixture/doc'])
+    await select.selectOption(value)
+    await page.waitForFunction(key => document.querySelector('.ov-aux select')?.value === key, value)
+    await select.selectOption('')
+    await page.waitForFunction(() => document.querySelector('.ov-aux select')?.value === '')
+    await button(page, 'Model library').click()
+  }
 }
 
 export async function checkNativeProvider(page, home) {
@@ -156,10 +174,24 @@ export async function checkNativeProvider(page, home) {
   assert.equal(await library(page).getByRole('switch').count(), 0)
   await page.screenshot({ path: join(home, 'native.png') })
   await route(page, 'Native Doc').locator('.ov-default').waitFor()
+  const owner = provider.locator('.ov-owner')
+  await button(owner, 'Name account').click()
+  await owner.getByLabel('Account name').fill('Primary')
+  await button(owner, 'Save').click()
+  await owner.getByText('Primary', { exact: true }).waitFor()
+  await page.locator('[data-ov-route=ov-fixture] .ov-dock-label').filter({ hasText: 'Primary' }).first().waitFor({ state: 'attached' })
   await button(library(page), 'Accounts').click()
   const panel = page.locator('.ov-accounts')
   const source = panel.getByLabel('Account provider')
   await source.waitFor()
+  const original = panel.locator('[data-original][data-account=ov-fixture]')
+  await original.getByText('Primary', { exact: true }).waitFor()
+  await button(original, 'Rename').click()
+  await button(original, 'Reset name').click()
+  await button(original, 'Name account').click()
+  await original.getByLabel('Account name').fill('Personal')
+  await button(original, 'Save').click()
+  await original.getByText('Personal', { exact: true }).waitFor()
   const options = await source.locator('option').evaluateAll(items => items.map(item => item.value))
   const builtin = builtinProviders().map(p => p.id).filter(id => getBuiltinModels(id).length || !getAllBuiltinModels(id).length)
   for (const id of [...builtin, 'deepseek-official', 'deepseek-account', 'ov-fixture', 'openvulcan-chatgpt']) {
@@ -197,6 +229,13 @@ export async function checkNativeProvider(page, home) {
   await extra.getByLabel('Account name').fill('Work')
   await button(extra, 'Save').click()
   await panel.getByText('Work', { exact: true }).waitFor()
+  await button(original, 'Rename').click()
+  await original.getByLabel('Account name').fill(' work ')
+  await button(original, 'Save').click()
+  await original.getByRole('alert').waitFor()
+  await button(original, 'Cancel').click()
+  await original.getByText('Personal', { exact: true }).waitFor()
+  assert.equal(await panel.locator('[data-account=ov-fixture]').count(), 1)
   await page.screenshot({ path: join(home, 'accounts.png') })
 }
 
@@ -204,12 +243,13 @@ export async function accountSwitch(page, home, secondary) {
   const trigger = page.getByRole('button', { name: /^Select model, current Native Doc/ })
   await trigger.waitFor({ timeout: 35000 })
   await trigger.click()
-  await page.getByRole('menuitem', { name: secondary ? /Account.*Original account/ : /Account.*Work/ }).click()
-  const target = page.getByRole('menuitemradio', { name: secondary ? 'Work' : 'Original account', exact: true })
+  await page.getByRole('menuitem', { name: secondary ? /Account.*Personal/ : /Account.*Work/ }).click()
+  const target = page.getByRole('menuitemradio', { name: secondary ? 'Work' : 'Personal', exact: true })
   await target.waitFor()
   await page.screenshot({ path: join(home, 'switch-' + secondary + '.png') })
   await target.click()
   await target.waitFor({ state: 'hidden' })
+  await page.locator('.ov-dock-label').filter({ hasText: secondary ? 'Work' : 'Personal' }).first().waitFor({ state: 'attached' })
   await page.locator('[contenteditable=true]').first().fill('Check account ' + secondary)
   await button(page, 'Send message').click()
   const who = secondary ? 'secondary' : 'original'

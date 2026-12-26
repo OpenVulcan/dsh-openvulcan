@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { accountPath, platformId, type AccountDirectory, type AccountRow, type Challenge } from '../accounts/contracts.ts'
+import { accountPath, platformId, type AccountDirectory, type AccountRow, type AccountSource, type Challenge } from '../accounts/contracts.ts'
 import { planId } from '../provider-chatgpt/contracts.ts'
 import type { Translate } from './locales.ts'
 import { ProviderIcon } from './icon.tsx'
@@ -20,6 +20,48 @@ function ChatGPT({ id, t }: { id: string; t: Translate }) {
 }
 
 type Action = (body: Record<string, unknown>) => Promise<boolean>
+
+export function OriginalName({ source, t, disabled, saved }: {
+  source: AccountSource; t: Translate; disabled: boolean; saved(info: AccountDirectory): void
+}) {
+  const [draft, edit] = useState<string>()
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const original = source.originalLabel
+  if (draft === undefined) return <button type="button" disabled={disabled} onClick={() => {
+    setFailed(false)
+    edit(original ?? '')
+  }}>{t(original ? 'renameAccount' : 'nameOriginal')}</button>
+  const save = async (value: string | null) => {
+    if (busy || disabled || (value !== null && !value.trim())) return
+    setBusy(true)
+    try {
+      const result = await accounts({ action: 'name-original', provider: source.id, binding: source.binding,
+        previous: original ?? null, label: value })
+      saved(result)
+      edit(undefined)
+    } catch { setFailed(true) }
+    finally { setBusy(false) }
+  }
+  return <span className="ov-name-editor">
+    <input autoFocus aria-label={t('accountLabel')} placeholder={t('accountLabel')} value={draft}
+      maxLength={48} disabled={busy || disabled} autoComplete="off"
+      onChange={e => { edit(e.target.value); setFailed(false) }}
+      onKeyDown={e => {
+        if (e.nativeEvent.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return
+        e.stopPropagation()
+        e.preventDefault()
+        if (e.key === 'Escape') edit(undefined)
+        else void save(draft)
+      }} />
+    <button type="button" className="ov-primary" disabled={disabled || busy || !draft.trim()}
+      onClick={() => void save(draft)}>{t('accountSave')}</button>
+    {original && <button type="button" disabled={disabled || busy}
+      onClick={() => void save(null)}>{t('resetName')}</button>}
+    <button type="button" disabled={busy} onClick={() => edit(undefined)}>{t('cancel')}</button>
+    {failed && <span role="alert">{t('nameFailed')}</span>}
+  </span>
+}
 
 function Login({ view, t, run }: { view: Challenge; t: Translate; run: Action }) {
   const url = view.url && URL.parse(view.url)
@@ -79,7 +121,9 @@ function Row({ row, info, run, t }: { row: AccountRow; info: AccountDirectory; r
   </article>
 }
 
-export function Accounts({ t, writable, initial }: { t: Translate; writable: boolean; initial?: string }) {
+export function Accounts({ t, writable, initial, configured, saved }: {
+  t: Translate; writable: boolean; initial?: string; configured: Set<string>; saved(info: AccountDirectory): void
+}) {
   const [info, setInfo] = useState<AccountDirectory>()
   const [id, select] = useState<string>(initial ?? planId)
   const [name, setName] = useState('')
@@ -136,6 +180,17 @@ export function Accounts({ t, writable, initial }: { t: Translate; writable: boo
         </div>
         {source?.endpoint && <small>{source.endpoint}</small>}
       </article>
+      {info.sources.filter(s => configured.has(s.id))
+        .sort((a, b) => Number(b.id === id) - Number(a.id === id))
+        .map(s => <article key={s.id} data-account={s.id} data-original>
+          <div className="ov-actions">
+            <ProviderIcon id={s.id} name={s.name} />
+            <strong>{s.originalLabel ?? t('originalAccount')}</strong>
+            <small>{s.name}{s.endpoint && ' · ' + s.endpoint}</small>
+            <OriginalName key={JSON.stringify([s.binding, s.originalLabel])} source={s} t={t} disabled={busy || !writable}
+              saved={next => { setInfo(next); saved(next) }} />
+          </div>
+        </article>)}
       {info.accounts.map(row => <Row key={row.id} row={row} info={info} run={run} t={t} />)}
     </>}
   </fieldset>

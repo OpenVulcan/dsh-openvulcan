@@ -176,6 +176,17 @@ function sse(events) {
 
 globalThis.fetch = async (input, init) => {
   const url = input instanceof Request ? input.url : String(input)
+  if (url === 'https://api.minimaxi.com/v1/token_plan/remains') {
+    const request = new Request(input, init)
+    assert.equal(request.headers.get('authorization'), 'Bearer fixture-mini-cn')
+    assert.equal(request.redirect, 'error')
+    log({ endpoint: 'minimax-usage' })
+    return Response.json({ base_resp: { status_code: 0 }, model_remains: [{
+      model_name: 'MiniMax-M2.7', end_time: Date.now() + 9000000, weekly_end_time: Date.now() + 86400000,
+      current_interval_total_count: 100, current_interval_usage_count: 74,
+      current_weekly_total_count: 2000, current_weekly_usage_count: 1300,
+    }] })
+  }
   if (url === 'https://chatgpt.com/backend-api/wham/usage') {
     const request = new Request(input, init)
     assert.equal(request.headers.get('authorization'), 'Bearer fixture-codex-access')

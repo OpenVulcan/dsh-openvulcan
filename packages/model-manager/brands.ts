@@ -1,5 +1,6 @@
 import type { AccountDirectory, AccountRow } from '../accounts/contracts.ts'
-import { codexId } from '../accounts/contracts.ts'
+import { codexId, platformId } from '../accounts/contracts.ts'
+import { inLibrary, type Profile } from '../harness/providers.ts'
 import type { Group } from '../harness/directory.ts'
 import { planId } from '../provider-chatgpt/contracts.ts'
 
@@ -33,6 +34,20 @@ export interface Brand {
   services: Service[]
 }
 
+export function configuredGroups(groups: Group[], profiles: Map<string, Profile>, hasPlan: boolean) {
+  const result = new Map(groups.map(group => [group.id, group]))
+  if (!hasPlan) result.delete(planId)
+  for (const [id, row] of profiles) {
+    // A built-in catalog and an empty account adapter do not constitute user configuration.
+    // 内置目录和未登录的账号适配器都不能作为已配置的依据。
+    if (id === platformId) {
+      if (!result.get(id)?.models.length) result.delete(id)
+    } else if (!inLibrary(row)) result.delete(id)
+    else if (!result.has(id)) result.set(id, { id, name: row.route.displayName, models: [] })
+  }
+  return [...result.values()]
+}
+
 export function brandsFor(groups: Group[], directory: AccountDirectory | undefined, query: string, label?: (service: Service) => string) {
   const sources = new Map(directory?.sources.map(s => [s.id, s]))
   const routes = new Map(groups.map(g => [g.id, g]))
@@ -47,15 +62,13 @@ export function brandsFor(groups: Group[], directory: AccountDirectory | undefin
   }
   const needle = query.trim().toLowerCase()
   const matches = (...values: string[]) => values.some(v => v.toLowerCase().includes(needle))
-  // Unconfigured services stay discoverable without enumerating their models.
-  // 未配置的服务保留设置入口，不伪造已授权模型。
-  for (const id of new Set([...routes.keys(), ...sources.keys()])) {
+  for (const id of new Set([...routes.keys(), ...byService.keys()])) {
     if (extras.has(id)) continue
     const name = sources.get(id)?.name ?? routes.get(id)?.name ?? id
     const family = brand(id, name)
     const service: Service = { id, name, routes: [] }
     const all = matches(family.name, id, name, label?.(service) ?? '')
-    const candidates = [{ id, label: undefined }, ...(byService.get(id) ?? [])]
+    const candidates = [...(routes.has(id) ? [{ id, label: sources.get(id)?.originalLabel }] : []), ...(byService.get(id) ?? [])]
     for (const account of candidates) {
       const group = routes.get(account.id) ?? { id: account.id, name, models: [] }
       const include = all || (account.label && matches(account.label))
