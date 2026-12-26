@@ -110,8 +110,21 @@ export async function checkDisabled(page, home) {
   await click(page, 'Send message')
   await page.getByText('Disabled model checked', { exact: true }).first().waitFor()
   const trace = events(home)
+  const compact = trace.filter(e => e.endpoint === 'compact')
+  assert.equal(compact.length, 1)
+  const restored = trace.filter(e => e.endpoint === 'restored-window')
+  assert.deepEqual(restored.map(e => e.turn), [null, 'fixture-state', 'fixture-state'])
+  assert(restored.every(e => e.session === compact[0].session))
   assert.deepEqual(trace.filter(e => e.endpoint === 'disabled-result').map(e => e.step), [1, 2])
   assert.equal(trace.filter(e => e.endpoint === 'generate' || e.endpoint === 'edit').length, 4)
+  await page.locator('[contenteditable=true]').first().fill('OpenVulcan overflow')
+  await click(page, 'Send message')
+  await page.getByText('Overflow recovery completed', { exact: true }).first().waitFor()
+  const final = events(home)
+  assert.deepEqual(final.filter(e => e.endpoint === 'compact').map(e => e.n), [1, 2])
+  assert.equal(final.filter(e => e.endpoint === 'overflow').length, 1)
+  assert.equal(final.filter(e => e.endpoint === 'overflow-recovered').length, 1)
+  assert.equal(final.filter(e => e.endpoint === 'generate' || e.endpoint === 'edit').length, 4)
 }
 
 export async function disconnect(page, home) {

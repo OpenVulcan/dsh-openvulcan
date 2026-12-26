@@ -44,11 +44,65 @@ function token(request) {
   return Response.json(result)
 }
 
+function windowFor(n) {
+  return [
+    { type: 'compaction', id: 'cmp_' + n, encrypted_content: 'opaque-fixture-' + n },
+    { type: 'message', id: 'msg_saved_' + n, role: 'assistant', status: 'completed',
+      content: [{ type: 'output_text', text: 'Saved context ' + n, annotations: [] }] },
+  ]
+}
+
+function compact(body, headers) {
+  assert(headers.get('session-id'))
+  assert.equal(body.model, 'gpt-6.3-astra')
+  assert(body.stream && !body.store && !body.max_output_tokens)
+  assert.equal(body.context_management[0].type, 'compaction')
+  assert(body.context_management[0].compact_threshold > 0)
+  const history = JSON.stringify(body.input)
+  assert(!history.includes('openvulcan.chatgpt.compaction'))
+  const prior = body.input.find(item => item.type === 'compaction')
+  if (!prior) assert(history.includes('OpenVulcan integration'))
+  else assert.equal(prior.id, 'cmp_1')
+  assert(body.input.some(item => item.type === 'function_call_output'))
+  const n = prior ? 2 : 1
+  log({ endpoint: 'compact', n, session: headers.get('session-id') })
+  const output = [windowFor(0)[0], ...windowFor(n)]
+  const response = { id: 'resp_compact_' + n, model: body.model, status: 'completed', output,
+    usage: { input_tokens: 12000, input_tokens_details: { cached_tokens: 9000 }, output_tokens: 500, total_tokens: 12500 } }
+  return sse([
+    { type: 'response.created', response: { ...response, status: 'in_progress', output: [] } },
+    ...output.flatMap((item, output_index) => [
+      { type: 'response.output_item.added', output_index, item: { ...item, content: [] } },
+      { type: 'response.output_item.done', output_index, item },
+    ]),
+    { type: 'response.completed', response },
+  ])
+}
+
 function stream(body, headers) {
   const id = 'msg_test'
   const tools = body.tools ?? body.input.find(item => item.type === 'additional_tools')?.tools
   const history = JSON.stringify(body.input)
-  const completion = history.includes('OpenVulcan integration disabled') ? 'Disabled model checked'
+  if (body.context_management) return compact(body, headers)
+  const retry = tools?.length && history.includes('OpenVulcan overflow')
+  if (retry && !history.includes('opaque-fixture-2')) {
+    log({ endpoint: 'overflow' })
+    return Response.json({ error: { code: 'context_length_exceeded', type: 'invalid_request_error',
+      message: 'This model\'s maximum context length is 272000 tokens. However, your messages resulted in 272100 tokens.' } }, { status: 400 })
+  }
+  if (retry) {
+    assert(!history.includes('opaque-fixture-1'))
+    assert(!history.includes('call_disabled_'))
+    log({ endpoint: 'overflow-recovered' })
+  } else if (tools?.length && history.includes('OpenVulcan integration disabled')) {
+    const at = body.input.findIndex(item => item.type === 'compaction')
+    assert(at > 0, 'Missing restored compacted window')
+    assert.deepEqual(body.input.slice(at, at + 2), windowFor(1))
+    assert(!history.includes('opaque-fixture-0'))
+    assert(!history.includes('call_full_'))
+    log({ endpoint: 'restored-window', session: headers.get('session-id'), turn: headers.get('x-codex-turn-state') })
+  }
+  const completion = retry ? 'Overflow recovery completed' : history.includes('OpenVulcan integration disabled') ? 'Disabled model checked'
     : history.includes('OpenVulcan integration full') ? 'Full access completed' : 'Plan stream accepted'
   const text = tools?.length ? completion : 'Fixture title'
   const item = { id, role: 'assistant', type: 'message', status: 'completed',
@@ -81,6 +135,10 @@ function stream(body, headers) {
     { type: 'response.output_item.done', item, output_index: 0 },
     { type: 'response.completed', response },
   ]
+  return sse(events)
+}
+
+function sse(events) {
   return new Response(events.map((e, sequence_number) =>
     'event: ' + e.type + '\ndata: ' + JSON.stringify({ ...e, sequence_number }) + '\n\n').join(''),
     { headers: { 'content-type': 'text/event-stream', 'x-codex-turn-state': 'fixture-state' } })

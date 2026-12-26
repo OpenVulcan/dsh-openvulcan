@@ -1,13 +1,13 @@
 # dsh-openvulcan
 
-DeepSeek Harness 独立插件。0.1.7 增加多模态管理和图片费用明细。插件将 ChatGPT 套餐登录、原生供应商的可用模型和两个本地模拟模型整合到 Harness 的「设置 → 模型」。无需 OpenVulcan 账号。
+DeepSeek Harness 独立插件。0.1.8 支持 ChatGPT 套餐原生远端压缩。插件将 ChatGPT 套餐登录、原生供应商的可用模型和两个本地模拟模型整合到 Harness 的「设置 → 模型」。无需 OpenVulcan 账号。
 
 ## 安装或升级
 
-支持 0.3.0-rc.1 至 0.3.0-rc.5、0.4.0-alpha.1 和 0.4.0-alpha.2 的 Web 配置。先退出当前 Web 实例，使用插件归档的实际路径。0.1.0 至 0.1.6 用户可在原配置上安装新版。
+支持 0.3.0-rc.1 至 0.3.0-rc.5、0.4.0-alpha.1 和 0.4.0-alpha.2 的 Web 配置。先退出当前 Web 实例，使用插件归档的实际路径。0.1.0 至 0.1.7 用户可在原配置上安装新版。
 
 ~~~powershell
-dsh plugin --profile web add "file:D:/openvulcan/dsh-openvulcan/dist/openvulcan-dsh-openvulcan-0.1.7.tgz"
+dsh plugin --profile web add "file:D:/openvulcan/dsh-openvulcan/dist/openvulcan-dsh-openvulcan-0.1.8.tgz"
 dsh web
 ~~~
 
@@ -57,6 +57,14 @@ dsh web
 展开可用的 ChatGPT 模型，在「窗口大小」中选择档位。默认跟随[账号模型目录](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference)的 `context_window`。可选档位包含 272K、375K、500K、1M 和账号声明的上限，高于 `max_context_window` 的选项不可用。1M 表示 1,000,000 tokens。只返回推荐值时不扩大窗口，只返回上限时使用该上限。两者都缺失时使用已验证的套餐清单窗口。
 
 设置按当前 Harness 配置和模型保存。切回「跟随套餐推荐」后，刷新模型将采用最新值。手动选择超过新账号的限制时按新上限运行，并保留原选择供用户调整。窗口值供 Harness 计算请求预算和自动压缩，缩小窗口可能导致下一次请求触发压缩。插件不会额外扣除 Codex 的预留比例，也不会向 Responses 请求添加窗口参数。
+
+## ChatGPT 套餐远端压缩
+
+使用本插件的 ChatGPT 套餐模型时，可在空闲会话输入 `/compact`。自动压缩沿用 Harness 的预算、保留范围和超限恢复策略。若另行指定摘要模型，由实际执行压缩的供应商处理。
+
+- 仅在 Harness 发起压缩时，插件向现有 `/v1/responses` 请求添加 [context_management](https://developers.openai.com/api/docs/guides/compaction/)，保持 `store: false`。压缩请求自身的阈值不改变日常对话的窗口大小。短请求没有返回加密项时，继续用该次响应里的文字摘要。
+- 同一响应可能有多个压缩项。插件把最后一个及其后续内容与文字摘要一起保存在 Harness 会话中。用同一账号继续时，插件会在原位置还原这段上下文。排队输入、子代理回流和保留区内的工具结果仍由宿主按顺序管理。切换账号或使用其他供应商时，只使用宿主可见的文字摘要。
+- 恢复会话需保留完整的 Harness 会话记录。分享或导出日志前请检查其中的用户消息、工具输出和压缩记录。旧版会话仍可使用原摘要，下次压缩时自动采用新流程。
 
 ## ChatGPT 套餐
 

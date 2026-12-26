@@ -8,6 +8,7 @@ import { openaiProvider } from '@earendil-works/pi-ai/providers/openai'
 import { enabled, modelKey, type Visibility } from '../core/catalog.ts'
 import { planId, planName, type PlanModel } from './contracts.ts'
 import { effectiveWindow, type WindowPreferences } from './windows.ts'
+import { contextManagement, prepareHistory, type PreparedHistory } from './checkpoint.ts'
 import { api, object } from './protocol.ts'
 import type { PlanAccount } from './account.ts'
 
@@ -37,7 +38,8 @@ export class TurnState {
   begin(request: GenerateOptions, registration: number) {
     const session = request.sessionId
     if (!session || request.purpose) return
-    const user = request.messages.findLast(msg => msg.role === 'user' && msg.source?.kind === 'user')
+    const user = request.messages.findLast(msg => msg.role === 'user' && msg.source?.kind === 'user') ??
+      request.messages.findLast(msg => msg.role === 'user' && String(msg.source?.kind) === 'compact-checkpoint')
     if (!user?.id) return
     const id = JSON.stringify([registration, request.model, user.id])
     const last = this.sessions.get(session)
@@ -59,7 +61,7 @@ export function planPayload(payload: unknown) {
   for (const key of ['max_output_tokens', 'temperature', 'prompt_cache_options', 'prompt_cache_retention']) {
     delete clean[key]
   }
-  return { ...clean, stream: true, store: false }
+  return { ...clean, input: payload.input, stream: true, store: false }
 }
 
 const defaults = Config({ providers: { [planId]: {} } }).providers.get()[planId]!
@@ -102,7 +104,7 @@ export class PlanAdapter extends LlmAdapter {
     }))
   }
 
-  private adapter(modelId: string, request?: GenerateOptions, preparedWindow?: number) {
+  private adapter(modelId: string, request?: GenerateOptions, preparedWindow?: number, history?: PreparedHistory) {
     const generation = this.account.generation
     const accountSignal = this.account.signal
     const turn = request && this.turns.begin(request, generation)
@@ -134,9 +136,18 @@ export class PlanAdapter extends LlmAdapter {
         if (!active() || model.id !== modelId || model.api !== 'openai-responses' || model.baseUrl !== api || !opts?.apiKey) {
           throw new Error('ChatGPT authorization or model changed.')
         }
+        const signal = opts.signal ? AbortSignal.any([opts.signal, accountSignal]) : accountSignal
         return native.streamSimple(model as ReturnType<typeof native.getModels>[number], context, {
-          ...opts, onPayload: planPayload,
-          signal: opts.signal ? AbortSignal.any([opts.signal, accountSignal]) : accountSignal,
+          ...opts, signal,
+          onPayload(payload) {
+            const body = planPayload(payload)
+            if (history) body.input = history.restore(body.input)
+            return history?.capture ? { ...body, context_management: contextManagement } : body
+          },
+          onProviderStreamEvent(event, used) {
+            history?.capture?.observe(event)
+            return opts.onProviderStreamEvent?.(event, used)
+          },
           headers: { ...opts.headers, ...(turn?.value ? { [stateHeader]: turn.value } : {}) },
           onResponse(response, used) {
             const state = response.headers[stateHeader]
@@ -203,12 +214,28 @@ export class PlanAdapter extends LlmAdapter {
       if (this.account.generation !== generation || options.provider !== provider || options.model !== model) {
         throw new LlmError('ChatGPT registration changed. Select the model again.', 'MISSING_CREDENTIAL')
       }
-      return this.adapter(model, options, info.context?.contextWindow).stream(options)
+      return this.dispatch(options, generation, info.context?.contextWindow)
     } }
+  }
+
+  private async *dispatch(options: GenerateOptions, generation: number, preparedWindow?: number) {
+    if (generation !== this.account.generation || options.provider !== planId) {
+      throw new LlmError('ChatGPT registration changed. Select the model again.', 'MISSING_CREDENTIAL')
+    }
+    const subject = this.account.subject
+    if (!subject) throw new LlmError('Sign in with ChatGPT first.', 'MISSING_CREDENTIAL')
+    const signal = this.account.signal
+    const history = await prepareHistory(this.ctx, options, subject)
+    signal.throwIfAborted()
+    options.signal?.throwIfAborted()
+    const stream = this.adapter(options.model, options, preparedWindow, history).stream({ ...options, messages: history.messages })
+    if (history.capture) yield* history.capture.record(stream, subject,
+      options.signal ? AbortSignal.any([signal, options.signal]) : signal)
+    else yield* stream
   }
 
   override async *stream(options: GenerateOptions) {
     await this.account.initialized()
-    yield* this.adapter(options.model, options).stream(options)
+    yield* this.dispatch(options, this.account.generation)
   }
 }

@@ -284,6 +284,7 @@ export class PlanAccount {
       models: this.models, unavailable: this.hidden + this.discovered.length - this.models.length, problem: this.problem, authorizationUrl }
   }
 
+  get subject() { return this.grant?.subject }
   get generation() { return this.version }
   get signal() { return this.lifetime.signal }
 
