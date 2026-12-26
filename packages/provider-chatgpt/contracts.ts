@@ -1,7 +1,8 @@
+import type { ModelSpec } from '../model-catalog/runtime.ts'
 import type { Model } from '../core/catalog.ts'
 import type { PlanWindow } from './windows.ts'
 
-export interface PlanModel extends Model { window?: PlanWindow }
+export interface PlanModel extends Model { window?: PlanWindow; spec?: ModelSpec }
 
 export const planId = 'openvulcan-chatgpt'
 export const planName = 'ChatGPT'

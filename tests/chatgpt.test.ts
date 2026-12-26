@@ -298,3 +298,43 @@ test('window metadata distinguishes missing limits, invalid values, defaults and
   assert.equal(effectiveWindow(larger, 1000000), 1000000)
   assert.equal(windowOptions(larger).filter(n => n === larger.recommended).length, 1)
 })
+
+test('plan catalog updates reproject the signed-in account without changing the registration', async t => {
+  const store = new MemoryStore()
+  store.rows.set(key, recordFor(example))
+  const [id, hidden] = Array.from(supported)
+  assert(id && hidden)
+  const spec = (id: string): import('../packages/model-catalog/runtime.ts').ModelSpec =>
+    ({ id, name: id, input: ['text'], reasoningEfforts: [], contextWindow: 64000, maxContextWindow: 128000 })
+  const entry: import('../packages/model-catalog/runtime.ts').Entry = {
+    id: 'chatgpt-plan', binding: { kind: 'plugin', providerId: planId }, protocol: 'openai-responses.v1',
+    models: [spec(id), spec('unavailable-model')],
+  }
+  const request = t.mock.method(globalThis, 'fetch', async (url: string) => {
+    assert.equal(url, api + '/models')
+    return Response.json({ models: [
+      { slug: id, display_name: 'From my account', visibility: 'list', context_window: 4096 },
+      { slug: hidden, display_name: hidden, visibility: 'list' },
+      { slug: 'unavailable-model', display_name: 'unknown', visibility: 'list' },
+    ] })
+  })
+  const account = new PlanAccount(store, supported, () => {}, {
+    provider: () => ({ provider: 'openai', version: '1.0.0', schemaVersion: 1, name: 'OpenAI',
+      tool: { min: 1 }, entries: [entry] }),
+  })
+  t.after(() => account.dispose())
+  const adapter = new PlanAdapter({} as Context, account, () => ({}))
+  const models = await adapter.listModels(planId)
+  const generation = account.generation
+  assert.deepEqual(models.map(m => m.id), [id])
+  assert.deepEqual(models.find(m => m.id === id)?.inputModalities, ['text'])
+  assert.equal((await account.command('status')).unavailable, 2)
+  assert.equal(account.models.find(m => m.id === id)?.window?.recommended, 4096)
+  entry.models = [spec(hidden)]
+  assert.deepEqual((await adapter.listModels(planId)).map(m => m.id), [hidden])
+  assert.deepEqual(account.models.find(m => m.id === hidden)?.window, { recommended: 64000, maximum: 128000 })
+  entry.models = []
+  assert.deepEqual(await adapter.listModels(planId), [])
+  assert.equal(account.generation, generation)
+  assert.equal(request.mock.callCount(), 1)
+})

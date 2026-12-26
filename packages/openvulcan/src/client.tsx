@@ -1,12 +1,12 @@
 import type { ComponentType } from 'react'
 import { section } from '../../core/catalog.ts'
-import type { DirectoryRemote } from '../../harness/directory.ts'
+import type { NativeRemote } from '../../harness/native.ts'
 import { en, zh, type Translate } from '../../model-manager/locales.ts'
 import { ModelPage } from '../../model-manager/page.tsx'
 import { providers } from './providers.ts'
 
 interface Client {
-  remote: DirectoryRemote
+  remote: NativeRemote
   effect(setup: () => () => void, label: string): void
   locale: {
     register(namespace: string, locales: Record<string, typeof en>): () => void
@@ -20,7 +20,7 @@ interface Client {
   }
 }
 
-export const inject = ['slots', 'locale', 'remote', 'remote.settings', 'remote.models']
+export const inject = ['slots', 'locale', 'remote', 'remote.settings', 'remote.models', 'remote.llm']
 
 export function apply(ctx: Client) {
   ctx.effect(() => ctx.locale.register(section, { en, zh }), 'OpenVulcan locales')

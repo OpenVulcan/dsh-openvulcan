@@ -3,6 +3,7 @@ import { createServer, type Server, type ServerResponse } from 'node:http'
 import { once } from 'node:events'
 import { credentialKey, type CredentialProvider, type CredentialRecord } from '@deepseek-ai/dsh-credentials'
 import { challenge, discover, exchange, object, readGrant, renew, required, revoke, type Grant, type Identity } from './protocol.ts'
+import type { Catalog } from '../model-catalog/runtime.ts'
 import type { Action, PlanModel, PlanStatus } from './contracts.ts'
 
 const installation = credentialKey('openvulcan', 'installation')
@@ -59,10 +60,23 @@ export class PlanAccount {
   private hidden = 0
   private readonly ready: Promise<void>
   private version = 0
-  models: PlanModel[] = []
+  private discovered: PlanModel[] = []
+
+  get models(): PlanModel[] {
+    if (!this.catalog) return this.discovered
+    const entry = this.catalog.provider('openai')?.entries.find(e => e.id === 'chatgpt-plan')
+    const specs = new Map(entry?.models.map(model => [model.id, model]))
+    return this.discovered.flatMap(model => {
+      const spec = specs.get(model.id)
+      if (!spec) return []
+      return [{ ...model, spec, window: model.window ?? {
+        recommended: spec.contextWindow, maximum: spec.maxContextWindow,
+      } }]
+    })
+  }
 
   constructor(private readonly storage: Store, private readonly supported: ReadonlySet<string>,
-    private readonly notify: () => void) {
+    private readonly notify: () => void, private readonly catalog?: Pick<Catalog, 'provider'>) {
     this.ready = this.load()
   }
 
@@ -71,7 +85,7 @@ export class PlanAccount {
     this.lifetime = new AbortController()
     this.version++
     this.grant = grant
-    this.models = []
+    this.discovered = []
     this.hidden = 0
     this.notify()
   }
@@ -124,12 +138,12 @@ export class PlanAccount {
       const grant = await this.token()
       const { models: listed, invalidWindows } = await discover(grant, signal)
       signal.throwIfAborted()
-      this.models = listed.filter(model => this.supported.has(model.id))
-      this.hidden = invalidWindows + listed.length - this.models.length
+      this.discovered = listed.filter(model => this.supported.has(model.id))
+      this.hidden = invalidWindows + listed.length - this.discovered.length
       this.problem = undefined
     } catch {
       if (signal.aborted) return
-      this.models = []
+      this.discovered = []
       this.hidden = 0
       this.problem = 'catalog'
     }
@@ -267,7 +281,7 @@ export class PlanAccount {
     }
     return { signedIn: !!this.grant, email: this.grant?.email, pending: !!this.login,
       registrations: this.grant ? [] : this.registrations.map(({ id, email }) => ({ id, email })),
-      models: this.models, unavailable: this.hidden, problem: this.problem, authorizationUrl }
+      models: this.models, unavailable: this.hidden + this.discovered.length - this.models.length, problem: this.problem, authorizationUrl }
   }
 
   get generation() { return this.version }
@@ -277,6 +291,6 @@ export class PlanAccount {
     this.cancel()
     this.lifetime.abort()
     this.grant = undefined
-    this.models = []
+    this.discovered = []
   }
 }

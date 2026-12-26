@@ -6,6 +6,7 @@ import z from '@deepseek-ai/schemastery'
 import { enabled, type Visibility } from '../../core/catalog.ts'
 import { MockAdapter } from '../../provider-mock/adapter.ts'
 import { mock } from '../../provider-mock/catalog.ts'
+import { installCatalog } from '../../model-catalog/host.ts'
 import { installDetails } from '../../harness/details.ts'
 import { automaticWindow, type WindowPreferences } from '../../provider-chatgpt/windows.ts'
 import { installPlan } from '../../provider-chatgpt/host.ts'
@@ -25,8 +26,9 @@ export function apply(ctx: Context, config: {
     child.effect(() => child.settings.configure({ auto: false }, ctx.fiber))
   })
   installDetails(ctx)
+  const catalog = installCatalog(ctx)
   const flags = () => config.models.get()
-  ctx.inject(['credentials'], child => installPlan(child, flags, () => config.contextWindows.get()))
+  ctx.inject(['credentials'], child => installPlan(child, flags, () => config.contextWindows.get(), catalog))
   const adapters = new Map<string, LlmAdapter>([[mock.id, new MockAdapter(flags)]])
   for (const provider of providers) {
     const adapter = adapters.get(provider.id)

@@ -132,3 +132,12 @@
 }
 .ov-models .ov-actions button:hover { opacity: .8; }
 .ov-models .ov-actions button:disabled { opacity: .55; cursor: default; }
+.ov-models .ov-browse { margin-right: auto; }
+.ov-models .ov-directory { display: grid; gap: 10px; font-size: 13px; }
+.ov-models .ov-directory .ov-actions { margin-top: 0; }
+.ov-models .ov-directory small { font-size: 12px; color: var(--dsw-alias-label-tertiary); }
+.ov-models .ov-directory .ov-row { padding: 10px 0; justify-content: space-between; flex-wrap: wrap; }
+.ov-models .ov-directory .ov-row + .ov-row { border-top: 1px solid var(--dsw-alias-settings-card-stroke); }
+.ov-models .ov-directory .ov-row small { display: block; overflow-wrap: anywhere; }
+.ov-models .ov-directory article { padding-bottom: 8px; }
+.ov-models .ov-directory input[hidden] { display: none; }

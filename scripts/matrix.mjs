@@ -57,7 +57,7 @@ function harness(version) {
     const page = await context.newPage()
     page.setDefaultTimeout(10000)
     const errors = []
-    page.on('pageerror', e => errors.push(e.message))
+    page.on('pageerror', e => errors.push((e.stack || e.message).replace(/https?:\/\/[^/]+\//g, '/')))
     let log = ''
     try {
       const url = await new Promise((resolve, reject) => {

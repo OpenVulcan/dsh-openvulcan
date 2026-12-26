@@ -83,6 +83,14 @@ function stream(body, headers) {
 
 globalThis.fetch = async (input, init) => {
   const url = input instanceof Request ? input.url : String(input)
+  if (url.startsWith('https://registry.npmjs.org/@openvulcan%2fmodels')) {
+    const { index } = JSON.parse(readFileSync(new URL('../packages/model-catalog/builtin.json', import.meta.url)))
+    assert.equal(new Headers(init?.headers).has('authorization'), false)
+    assert.equal(url, 'https://registry.npmjs.org/@openvulcan%2fmodels/latest')
+    const [year, month, day, rev] = index.version.split('.')
+    return Response.json({ name: '@openvulcan/models', version: [year, Number(month + day), rev].join('.'),
+      openvulcanCatalog: JSON.stringify(index) })
+  }
   if (!/^https?:\/\/([^/]+\.)?(openai\.com|chatgpt\.com)(\/|$)/.test(url)) return native(input, init)
   try {
     if (url === issuer + '/api/accounts/oauth/token') return token(init)

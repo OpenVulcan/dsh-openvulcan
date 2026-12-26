@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const library = page => page.locator('.ov-models')
@@ -36,6 +37,24 @@ export async function checkRestoredWindow(page) {
 
 export async function checkLibrary(page, home) {
   assert.equal(await library(page).count(), 1)
+  await button(library(page), 'Model catalog').click()
+  const directory = library(page).locator('.ov-directory')
+  const { index, document } = JSON.parse(readFileSync(new URL('../packages/model-catalog/builtin.json', import.meta.url)))
+  const provider = directory.locator('[data-provider="openai"]')
+  await provider.getByText('GPT-6.3 Astra', { exact: true }).waitFor()
+  await button(directory, 'Download updates').click()
+  await directory.getByRole('status').waitFor()
+  const upload = doc => directory.locator('input[type=file]').setInputFiles({
+    name: 'openai.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ index, document: doc })),
+  })
+  await upload(document + ' ')
+  await directory.getByRole('alert').waitFor()
+  await upload(document)
+  await directory.getByRole('status').waitFor()
+  assert.equal(await directory.getByRole('alert').count(), 0)
+  assert.equal(await provider.locator('.ov-row').count(), JSON.parse(document).entries.flatMap(e => e.models).length)
+  await page.screenshot({ path: join(home, 'catalog.png') })
+  await button(library(page), 'Back to models').click()
   const search = library(page).getByRole('searchbox')
   await search.fill('definitely-not-a-matching-model')
   assert.equal(await library(page).locator('.ov-route').count(), 0)

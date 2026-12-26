@@ -1,17 +1,26 @@
 # dsh-openvulcan
 
-DeepSeek Harness 独立插件。0.1.3 支持按模型选择 ChatGPT 上下文窗口。插件将 ChatGPT 套餐登录、原生供应商的可用模型和两个本地模拟模型整合到 Harness 的「设置 → 模型」。无需 OpenVulcan 账号。
+DeepSeek Harness 独立插件。0.1.4 支持独立更新供应商清单。插件将 ChatGPT 套餐登录、原生供应商的可用模型和两个本地模拟模型整合到 Harness 的「设置 → 模型」。无需 OpenVulcan 账号。
 
 ## 安装或升级
 
 支持 0.3.0-rc.1 至 0.3.0-rc.5、0.4.0-alpha.1 和 0.4.0-alpha.2 的 Web 配置。先退出当前 Web 实例，使用插件归档的实际路径。0.1.0 至 0.1.2 用户可在原配置上安装新版。
 
 ~~~powershell
-dsh plugin --profile web add "file:D:/openvulcan/dsh-openvulcan/dist/openvulcan-dsh-openvulcan-0.1.3.tgz"
+dsh plugin --profile web add "file:D:/openvulcan/dsh-openvulcan/dist/openvulcan-dsh-openvulcan-0.1.4.tgz"
 dsh web
 ~~~
 
 使用 Windows Desktop 时，请退出应用，用随附的 CLI 执行安装命令，将上面的 `--profile web` 改成 `--profile desktop`，然后重新打开 Desktop。两个配置相互独立。
+
+## 模型目录与更新
+
+在「设置 → 模型 → 模型目录」查看供应商、清单接口版本和每个模型的推荐窗口与上限。清单是 OpenVulcan 的数据插件，DSH 只安装一个主插件。当前随包提供 OpenAI 的 ChatGPT 套餐，清单接口为 1。标为 1+ 的清单支持接口 1 及以上版本。要求更高接口的版本不会覆盖本地兼容版。
+
+- 启动时在后台从 npm 公共仓库检查已安装清单。点击「下载更新」可手动更新，或用「安装清单」获取新增的兼容供应商。网络故障时继续使用已验证的数据。
+- 离线时，使用「导入清单文件」选择发布包中的签名 JSON。程序验证内置公钥、目录、版本和供应商文件摘要后再启用。供应商清单不能引入脚本或更换登录地址。
+- npm 发布后也可运行 `npx @openvulcan/models@latest list`、`check` 或 `update openai`。将 `DSH_HOME` 指向同一配置根目录，默认是 `~/.dsh`。重新进入模型目录即可读取缓存。主插件不运行 npx，也不使用账号凭据请求 npm。
+- 关联到 Harness 自带供应商的清单只在点击添加或补充配置时写入原生模型设置。独立接入的模型须同时满足账号授权和当前宿主适配器支持范围。更新不会主动切换默认模型、登录账号或固定窗口档位。
 
 ## 模型管理
 
@@ -21,14 +30,14 @@ dsh web
 
 ## ChatGPT 上下文窗口
 
-展开可用的 ChatGPT 模型，在「窗口大小」中选择档位。默认跟随[账号模型目录](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference)的 `context_window`。可选档位包含 272K、375K、500K、1M 和账号声明的上限，高于 `max_context_window` 的选项不可用。1M 表示 1,000,000 tokens。只返回推荐值时不扩大窗口，只返回上限时使用该上限。两者都缺失时保留宿主模型目录的窗口，隐藏选择控件。
+展开可用的 ChatGPT 模型，在「窗口大小」中选择档位。默认跟随[账号模型目录](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference)的 `context_window`。可选档位包含 272K、375K、500K、1M 和账号声明的上限，高于 `max_context_window` 的选项不可用。1M 表示 1,000,000 tokens。只返回推荐值时不扩大窗口，只返回上限时使用该上限。两者都缺失时使用已验证的套餐清单窗口。
 
 设置按当前 Harness 配置和模型保存。切回「跟随套餐推荐」后，刷新模型将采用最新值。手动选择超过新账号的限制时按新上限运行，并保留原选择供用户调整。窗口值供 Harness 计算请求预算和自动压缩，缩小窗口可能导致下一次请求触发压缩。插件不会额外扣除 Codex 的预留比例，也不会向 Responses 请求添加窗口参数。
 
 ## ChatGPT 套餐
 
 1. 打开「设置 → 模型」，点击「使用 ChatGPT 登录」。浏览器拦截弹窗时，点击「打开登录页面」。在运行 Harness 的同一台电脑上完成 OpenAI 授权。链接五分钟内有效。
-2. 返回设置页，确认账号和可用模型。模型清单按账号返回的可见顺序排列，只展示宿主 pi-ai 已支持的 Responses 对话模型。开关实时影响模型列表，修改会保留在当前配置中。
+2. 返回设置页，确认账号和可用模型。模型清单按账号返回的可见顺序排列，只展示清单内且宿主 pi-ai 已支持的 Responses 对话模型。开关实时影响模型列表，修改会保留在当前配置中。
 3. 在对话输入框打开原生模型选择器，选择 ChatGPT 下的模型。已选过其他模型时，先展开「模型」子菜单。登录本身不改变当前会话的模型。实际调用消耗该账号的 ChatGPT 套餐额度。
 4. 权限变化后可点击「刷新模型」或「重新授权」。同一时间启用一个账号。断开后会清除令牌，保留本机注册关系。再次登录时选择已保存的账号，或选择「注册其他账号授权」添加新账号。同邮箱的不同注册可通过后缀区分。断开后若无法确认远端撤销，请在 ChatGPT 设置中检查授权。
 

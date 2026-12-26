@@ -1,3 +1,24 @@
+# dsh-openvulcan 0.1.4 模型目录验证
+
+安装包 `openvulcan-dsh-openvulcan-0.1.4.tgz` 的 SHA-256 为 `9c559d091670651aabf458b92f2520f052d20905a5569fba4f3dc8a40e8666c2`。
+
+| DSH 版本 | 独立 Web 配置和 Chromium 测试 |
+| --- | --- |
+| 0.3.0-rc.1、rc.2、rc.3、rc.5 | 通过 |
+| 0.3.0-rc.4 | 首次并行运行时已写入 500K，详情面板收起导致等待超时。独立复测通过 |
+| 0.4.0-alpha.1 | 通过 |
+| 0.4.0-alpha.2 | 首次并行运行时创建原生供应商后报告 settings 上下文已失效。独立复测通过 |
+
+以上复测未更换安装包，首次异常的具体原因仍未确认。矩阵验证安装、模型目录、npm 元数据检查、篡改拒绝和有效 JSON 导入、账号筛选、原生选择器、窗口设置、流式调用、重启和卸载。使用真实 DSH 宿主，授权、模型响应、npm 版本查询使用隔离测试数据。未使用付费推理或向公网发布。
+
+- 通过 Desktop 0.4.0-alpha.2 自带 CLI，在隔离配置将 0.1.3 升级至 0.1.4 并核对安装内容。日常配置未变。
+- 类型检查和 34 项单元测试通过。清单仓库的 12 项测试覆盖签名、独立安装、更新、重启、降级和兼容范围。离线 npx 导入后，在主插件读取器中恢复同一份缓存。
+- 当前仅发行 ChatGPT 套餐。原生关联使用合成清单和七版 DSH 的本地目录解析验证。原生模型按明确配置的协议或宿主同一供应商的统一默认协议匹配。已有单模型覆盖且新增模型需要改为显式全量列表时，拒绝可能丢失覆盖的转换。
+
+## 更新内置清单
+
+`packages/model-catalog/runtime.ts` 从 `openvulcan-models` 的 `6d3bc20` 固定引入。修改读取器后须独立审核并同步，签名数据更新不会执行远端代码。更换内置快照时，运行 `node --import tsx scripts/sync-catalog.mjs <签名快照路径>`。脚本只信任仓库内已固定的 `release.pub`。随后运行 `pnpm check`、`pnpm test`、`pnpm pack:dsh` 和 `pnpm test:matrix`。
+
 # dsh-openvulcan 0.1.3 上下文窗口验证
 
 `openvulcan-dsh-openvulcan-0.1.3.tgz` 的 SHA-256 为 `399ed7977d3f8fa8bddb489a9cacabe234f46cc40216e718e317d8c65851bd0e`。

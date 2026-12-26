@@ -6,7 +6,7 @@ import { LlmAdapter, LlmError, resolveImageAttachmentAccess, resolveRetryPolicy,
 import { PiAiAdapter, Config, type ResolvedPiAiProviderProfile } from '@deepseek-ai/dsh-llm-pi-ai'
 import { openaiProvider } from '@earendil-works/pi-ai/providers/openai'
 import { enabled, modelKey, type Visibility } from '../core/catalog.ts'
-import { planId, planName } from './contracts.ts'
+import { planId, planName, type PlanModel } from './contracts.ts'
 import { effectiveWindow, type WindowPreferences } from './windows.ts'
 import { api, object } from './protocol.ts'
 import type { PlanAccount } from './account.ts'
@@ -16,6 +16,17 @@ const catalog = new Map(native.getModels()
   .filter(model => model.api === 'openai-responses' && model.baseUrl === api)
   .map(model => [model.id, model]))
 export const supported = new Set(catalog.keys())
+
+function capabilities({ id, spec }: PlanModel) {
+  const entry = catalog.get(id)!
+  if (!spec) return entry
+  const thinkingLevelMap = { ...entry.thinkingLevelMap }
+  for (const level of ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const) {
+    if (!spec.reasoningEfforts.includes(level)) thinkingLevelMap[level] = null
+  }
+  return { ...entry, input: entry.input.filter(item => spec.input.includes(item)), thinkingLevelMap,
+    reasoning: entry.reasoning && spec.reasoningEfforts.length > 0 }
+}
 
 const stateHeader = 'x-codex-turn-state'
 interface Turn { id: string; value?: string }
@@ -86,8 +97,8 @@ export class PlanAdapter extends LlmAdapter {
   override async listModels(provider: string) {
     await this.account.initialized()
     if (provider !== planId) return []
-    return this.available().map(({ id, name, description }) => ({
-      id, name, description, provider, inputModalities: catalog.get(id)!.input,
+    return this.available().map(model => ({
+      id: model.id, name: model.name, description: model.description, provider, inputModalities: capabilities(model).input,
     }))
   }
 
@@ -96,8 +107,9 @@ export class PlanAdapter extends LlmAdapter {
     const accountSignal = this.account.signal
     const turn = request && this.turns.begin(request, generation)
     const windows = this.windows()
-    const models = this.available().map(({ id, name, window }) => {
-      const entry = catalog.get(id)!
+    const models = this.available().map(model => {
+      const { id, name, window } = model
+      const entry = capabilities(model)
       const choice = windows[modelKey({ id: planId }, { id })]
       const current = window ? effectiveWindow(window, choice) : entry.contextWindow
       // A change affects the next preparation, not a request already budgeted by Harness.

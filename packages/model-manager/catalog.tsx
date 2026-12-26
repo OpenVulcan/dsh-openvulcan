@@ -1,0 +1,126 @@
+import { useEffect, useRef, useState } from 'react'
+import type { CatalogInfo, Entry, ModelSpec } from '../model-catalog/runtime.ts'
+import { catalogPath, maxImportBytes } from '../model-catalog/routes.ts'
+import { addNative, type NativeRemote } from '../harness/native.ts'
+import type { Group } from '../harness/directory.ts'
+import type { Translate } from './locales.ts'
+
+type DirectoryInfo = CatalogInfo & { nativeResponses: string[] }
+
+interface Props {
+  t: Translate
+  remote: NativeRemote
+  groups: Group[]
+  writable: boolean
+  enable(key: string): Promise<void>
+  reload(): Promise<void>
+}
+
+export function ModelCatalog({ t, remote, groups, writable, enable, reload }: Props) {
+  const [info, setInfo] = useState<DirectoryInfo>()
+  const [pending, setPending] = useState(false)
+  const [notice, setNotice] = useState('')
+  const [error, setError] = useState('')
+  const file = useRef<HTMLInputElement>(null)
+  const sequence = useRef(0)
+
+  async function run(action: 'status' | 'update' | 'install' | 'import', id?: string, source?: File) {
+    const current = ++sequence.current
+    setPending(true)
+    setError('')
+    setNotice('')
+    try {
+      if (source && source.size > maxImportBytes) throw new Error()
+      const snapshot = source && JSON.parse(await source.text())
+      const result = await fetch(catalogPath, {
+        method: 'POST', cache: 'no-store', redirect: 'error',
+        headers: { 'X-OpenVulcan': '1', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, id, snapshot }),
+      })
+      if (!result.ok) throw new Error()
+      const next: DirectoryInfo = await result.json()
+      if (sequence.current !== current) return
+      setInfo(next)
+      if (next.issue) setError(t(next.issue === 'storage' ? 'catalogStorage' : next.issue))
+      else if (action !== 'status') setNotice(t(action === 'import' ? 'imported' : 'updated'))
+    } catch {
+      if (sequence.current === current) setError(t(action === 'import' ? 'invalid' : 'catalogError'))
+    } finally {
+      if (sequence.current === current) setPending(false)
+    }
+  }
+
+  useEffect(() => {
+    void run('status')
+    return () => { sequence.current++ }
+  }, [])
+
+  async function add(entry: Entry, model: ModelSpec) {
+    setPending(true)
+    setError('')
+    setNotice('')
+    try {
+      await addNative(remote, entry, model, info?.nativeResponses)
+      await reload()
+      setNotice(t('savedNative'))
+    } catch (e) { setError(String(e)) }
+    finally { setPending(false) }
+  }
+
+  return <div className="ov-directory" aria-busy={pending}>
+    <div className="ov-heading">
+      <strong>{t('directory')}</strong>
+      {info && <small>v{info.version} · {t('interfaceLevel')} {info.toolVersion}</small>}
+    </div>
+    <div className="ov-actions">
+      <button type="button" className="ov-primary" disabled={pending}
+        onClick={() => void run('update')}>{t('downloadCatalog')}</button>
+      <button type="button" disabled={pending} onClick={() => file.current?.click()}>{t('importCatalog')}</button>
+      <input type="file" hidden ref={file} accept=".json,application/json" onChange={event => {
+        const selected = event.target.files?.[0]
+        event.target.value = ''
+        if (selected) void run('import', undefined, selected)
+      }} />
+    </div>
+    <p>{t('catalogHint')}</p>
+    {pending && <p>{t('loading')}</p>}
+    {notice && <p role="status">{notice}</p>}
+    {error && <p role="alert">{error}</p>}
+    {info?.providers.map(({ id, descriptor, installed, compatible, changes }) => {
+      const range = descriptor.tool
+      return <article key={id} data-provider={id}>
+        <div className="ov-head">
+          <strong>{descriptor.name}</strong>
+          <span className="ov-badge">{t('interfaceLevel')} {range.min}{range.max ? '–' + range.max : '+'}</span>
+          <small className="ov-total">{installed && t('installed') + ' ' + installed.version}
+            {installed?.version !== descriptor.version && ' · ' + t('latest') + ' ' + descriptor.version}</small>
+          {compatible && !installed && <div className="ov-actions"><button type="button" disabled={pending}
+            onClick={() => void run('install', id)}>{t('installProvider')}</button></div>}
+        </div>
+        {!compatible && <p>{t('incompatible')}</p>}
+        {changes && <p>{t('changes')} +{changes.added.length} / −{changes.removed.length} / Δ{changes.changed.length}</p>}
+        {installed?.entries.map(entry => {
+          const native = entry.binding.kind === 'native'
+          const group = groups.find(item => item.id === entry.binding.providerId)
+          return <div key={entry.id}>
+            <p>{group?.name ?? entry.binding.providerId} · {t(native ? 'native' : 'independent')} · {entry.models.length}</p>
+            {native && <p>{t('nativeHint')}</p>}
+            {entry.models.map(model => {
+              const row = group?.models.find(item => item.id === model.id)
+              return <div key={model.id} className="ov-row">
+                <span><strong>{model.name}</strong><small>{model.id} · {model.contextWindow.toLocaleString()} / {model.maxContextWindow.toLocaleString()}</small></span>
+                {native ? <div className="ov-actions">
+                  <button type="button" disabled={pending || !writable}
+                    onClick={() => void add(entry, model)}>{t(row ? 'supplement' : 'addModel')}</button>
+                </div> : row && !row.visible ? <div className="ov-actions">
+                  <button type="button" disabled={pending || !writable}
+                    onClick={() => void enable(row.key)}>{t('addModel')}</button>
+                </div> : <small>{t(row?.available ? 'enabled' : 'inactive')}</small>}
+              </div>
+            })}
+          </div>
+        })}
+      </article>
+    })}
+  </div>
+}

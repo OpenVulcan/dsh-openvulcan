@@ -1,0 +1,19 @@
+{
+  "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA6tv3KZ6Tv7cAvxuIxHW5Zd6WdrndT2Ia0sfOe2K17cA=\n-----END PUBLIC KEY-----\n",
+  "index": {
+    "schemaVersion": 1,
+    "version": "2026.12.26.2",
+    "providers": {
+      "openai": {
+        "name": "OpenAI",
+        "version": "1.0.0",
+        "tool": {
+          "min": 1
+        },
+        "sha256": "f07a28f6309ed8257d1838b1c36ed99669de3936a2a31fcecf4c088032573630"
+      }
+    },
+    "signature": "NOy5co9RW8n4WaoAh/v0bwySvJgVI5zkTG3gCxtuENUASdB058RJYkqN5QUMPQ3edauxHYdztI/1P/0JUijWDA=="
+  },
+  "document": "{\n  \"schemaVersion\": 1,\n  \"provider\": \"openai\",\n  \"name\": \"OpenAI\",\n  \"version\": \"1.0.0\",\n  \"tool\": { \"min\": 1 },\n  \"entries\": [\n    {\n      \"id\": \"chatgpt-plan\",\n      \"binding\": { \"kind\": \"plugin\", \"providerId\": \"openvulcan-chatgpt\" },\n      \"protocol\": \"openai-responses.v1\",\n      \"models\": [\n        {\n          \"id\": \"gpt-6.3-astra\",\n          \"name\": \"GPT-6.3 Astra\",\n          \"contextWindow\": 272000,\n          \"maxContextWindow\": 872000,\n          \"input\": [\"text\", \"image\"],\n          \"reasoningEfforts\": [\"low\", \"medium\", \"high\", \"xhigh\", \"max\"]\n        },\n        {\n          \"id\": \"gpt-6.2-astra\",\n          \"name\": \"GPT-6.2 Astra\",\n          \"contextWindow\": 272000,\n          \"maxContextWindow\": 872000,\n          \"input\": [\"text\", \"image\"],\n          \"reasoningEfforts\": [\"low\", \"medium\", \"high\", \"xhigh\", \"max\"]\n        },\n        {\n          \"id\": \"gpt-6.2-sol\",\n          \"name\": \"GPT-6.2 Sol\",\n          \"contextWindow\": 500000,\n          \"maxContextWindow\": 872000,\n          \"input\": [\"text\", \"image\"],\n          \"reasoningEfforts\": [\"low\", \"medium\", \"high\", \"xhigh\", \"max\"]\n        },\n        {\n          \"id\": \"gpt-6.1-terra\",\n          \"name\": \"GPT-6.1 Terra\",\n          \"contextWindow\": 500000,\n          \"maxContextWindow\": 872000,\n          \"input\": [\"text\", \"image\"],\n          \"reasoningEfforts\": [\"low\", \"medium\", \"high\", \"xhigh\", \"max\"]\n        },\n        {\n          \"id\": \"gpt-6.1-sol\",\n          \"name\": \"GPT-6.1 Sol\",\n          \"contextWindow\": 500000,\n          \"maxContextWindow\": 872000,\n          \"input\": [\"text\", \"image\"],\n          \"reasoningEfforts\": [\"low\", \"medium\", \"high\", \"xhigh\", \"max\"]\n        },\n        {\n          \"id\": \"gpt-6-astra\",\n          \"name\": \"GPT-6 Astra\",\n          \"contextWindow\": 272000,\n          \"maxContextWindow\": 872000,\n          \"input\": [\"text\", \"image\"],\n          \"reasoningEfforts\": [\"low\", \"medium\", \"high\", \"xhigh\", \"max\"]\n        },\n        {\n          \"id\": \"gpt-6-sol\",\n          \"name\": \"GPT-6 Sol\",\n          \"contextWindow\": 272000,\n          \"maxContextWindow\": 872000,\n          \"input\": [\"text\", \"image\"],\n          \"reasoningEfforts\": [\"low\", \"medium\", \"high\", \"xhigh\", \"max\"]\n        },\n        {\n          \"id\": \"gpt-6-luna\",\n          \"name\": \"GPT-6 Luna\",\n          \"contextWindow\": 272000,\n          \"maxContextWindow\": 872000,\n          \"input\": [\"text\", \"image\"],\n          \"reasoningEfforts\": [\"low\", \"medium\", \"high\", \"xhigh\", \"max\"]\n        },\n        {\n          \"id\": \"gpt-5.6-luna\",\n          \"name\": \"GPT-5.6 Luna\",\n          \"contextWindow\": 272000,\n          \"maxContextWindow\": 872000,\n          \"input\": [\"text\", \"image\"],\n          \"reasoningEfforts\": [\"low\", \"medium\", \"high\", \"xhigh\", \"max\"]\n        }\n      ]\n    }\n  ]\n}\n"
+}

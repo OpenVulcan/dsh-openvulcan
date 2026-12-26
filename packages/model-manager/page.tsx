@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { section, type Provider } from '../core/catalog.ts'
-import { filterGroups, groupsFor, type Directory, type DirectoryRemote } from '../harness/directory.ts'
+import { filterGroups, groupsFor, type Directory } from '../harness/directory.ts'
 import { readSettings, setContextWindow, setDefault, setModel, type Snapshot } from '../harness/settings.ts'
 import { modelDescriptions, type Translate } from './locales.ts'
 import { AccountControls, planProvider, usePlan } from './plan.tsx'
 import { planId } from '../provider-chatgpt/contracts.ts'
+import type { NativeRemote } from '../harness/native.ts'
+import { ModelCatalog } from './catalog.tsx'
 import { Details } from './details.tsx'
 import styles from './styles.css'
 
-interface Props { t: Translate; remote: DirectoryRemote; providers: readonly Provider[] }
+interface Props { t: Translate; remote: NativeRemote; providers: readonly Provider[] }
 
 function Chevron({ open }: { open: boolean }) {
   return <svg className="ov-chevron" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
@@ -18,6 +20,7 @@ function Chevron({ open }: { open: boolean }) {
 
 export function ModelPage({ remote, providers, t }: Props) {
   const plan = usePlan()
+  const [browsing, setBrowsing] = useState(false)
   const [view, setView] = useState<Snapshot>()
   const [directory, setDirectory] = useState<Directory>()
   const [error, setError] = useState('')
@@ -101,9 +104,14 @@ export function ModelPage({ remote, providers, t }: Props) {
     <style>{styles}</style>
     <header className="ov-heading">
       <h2>{t('title')}</h2>
+      <button type="button" className="ov-browse" aria-expanded={browsing}
+        onClick={() => setBrowsing(!browsing)}>{t(browsing ? 'backToModels' : 'directory')}</button>
       <button type="button" onClick={() => end.current?.scrollIntoView({ block: 'start' })}>{t('providers')} ↓</button>
     </header>
-    <div className="ov-search">
+    {browsing && <ModelCatalog remote={remote} t={t} groups={groups} reload={reload}
+      writable={!!view?.writable && !busy}
+      enable={key => write(() => setModel(remote, view!, key, true))} />}
+    {!browsing && <div className="ov-search">
       <label>
         <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
           <circle cx="8.5" cy="8.5" r="5.8" /><path d="m13 13 4.5 4.5" />
@@ -116,7 +124,7 @@ export function ModelPage({ remote, providers, t }: Props) {
         <option value="">{t('all')}</option>
         {groups.map(group => <option key={group.id} value={group.id}>{group.name}</option>)}
       </select>
-    </div>
+    </div>}
     {(error || writeError) && <p role="alert">{error || writeError} <button type="button"
       onClick={() => { setWriteError(''); void reload() }}>{t('retry')}</button></p>}
     {directory?.failures.map(failure => <p role="alert" key={failure.id}>{failure.name} · {failure.message}</p>)}
@@ -124,8 +132,8 @@ export function ModelPage({ remote, providers, t }: Props) {
     {view && !view.writable && <p>{t('readonly')}</p>}
     {hiddenDefault && <p role="alert">{t('unavailableDefault')}</p>}
     {saved && !error && !hiddenDefault && <p role="status">{saved}</p>}
-    {view && directory && !shown.length && <p>{t('noResults')} <button type="button" onClick={reset}>{t('reset')}</button></p>}
-    {view && directory && shown.map(group => {
+    {!browsing && view && directory && !shown.length && <p>{t('noResults')} <button type="button" onClick={reset}>{t('reset')}</button></p>}
+    {!browsing && view && directory && shown.map(group => {
       const isPlan = group.id === planId
       const managed = isPlan || providers.some(p => p.id === group.id)
       const active = group.models.filter(model => model.visible && model.available).length

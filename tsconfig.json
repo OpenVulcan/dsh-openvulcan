@@ -4,6 +4,7 @@
     "lib": ["ES2023", "ESNext.Array", "DOM"],
     "module": "NodeNext",
     "strict": true,
+    "resolveJsonModule": true,
     "noUncheckedIndexedAccess": true,
     "skipLibCheck": true,
     "noEmit": true,
