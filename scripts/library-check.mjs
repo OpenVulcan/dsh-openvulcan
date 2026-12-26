@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { selected } from '../tests/images-upstream.mjs'
 
 const library = page => page.locator('.ov-models')
 const route = (page, name) => library(page).locator('.ov-route').filter({ hasText: name })
@@ -31,6 +32,24 @@ async function expectCapacity(page, tokens) {
   await expected.or(closed).first().waitFor()
   if (await closed.isVisible()) await closed.click()
   await expected.waitFor()
+}
+
+export async function mediaSelection(page, home, action) {
+  await button(library(page), 'Multimodal models').click()
+  const media = library(page).locator('.ov-media')
+  const provider = media.locator('[data-provider="openai"]')
+  await provider.locator('.ov-head').click()
+  const toggle = checked => provider.getByRole('switch', { name: selected.name, exact: true, checked })
+  const initial = action !== 'enable'
+  await toggle(initial).waitFor()
+  assert.equal(await media.getByRole('switch', { checked: true }).count(), Number(initial))
+  if (action !== 'check') {
+    await toggle(initial).click()
+    await toggle(!initial).waitFor()
+    assert.equal(await media.getByRole('switch', { checked: true }).count(), Number(!initial))
+  }
+  if (action === 'enable') await page.screenshot({ path: join(home, 'media.png') })
+  await button(library(page), 'Back to models').click()
 }
 
 export async function checkRestoredWindow(page) {

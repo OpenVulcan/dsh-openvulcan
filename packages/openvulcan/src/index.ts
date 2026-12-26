@@ -6,6 +6,7 @@ import z from '@deepseek-ai/schemastery'
 import { enabled, type Visibility } from '../../core/catalog.ts'
 import { MockAdapter } from '../../provider-mock/adapter.ts'
 import { mock } from '../../provider-mock/catalog.ts'
+import { mediaProviders, type MediaProvider } from '../../media/catalog.ts'
 import { imageExtension } from '../../media/index.ts'
 import { installToolbox } from '../../toolbox/index.ts'
 import { installCatalog } from '../../model-catalog/host.ts'
@@ -17,11 +18,13 @@ import { providers } from './providers.ts'
 export const inject = ['llm']
 export const Config = z.object({
   models: z.dict(z.boolean()).default({}).volatile(),
+  mediaModels: z.dict(z.boolean()).default({}).volatile(),
   contextWindows: z.dict(z.number().step(1).min(automaticWindow)).default({}).volatile(),
 })
 
 export function apply(ctx: Context, config: {
   models: { get(): Visibility }
+  mediaModels: { get(): Visibility }
   contextWindows: { get(): WindowPreferences }
 }) {
   ctx.inject(['settings'], child => {
@@ -29,11 +32,18 @@ export function apply(ctx: Context, config: {
   })
   installDetails(ctx)
   let refresh: (() => void) | undefined
-  const catalog = installCatalog(ctx, () => refresh?.())
+  let listMedia: (() => Promise<MediaProvider[]>) | undefined
+  const catalog = installCatalog(ctx, () => refresh?.(), async () => listMedia?.() ?? [])
   ctx.inject(['credentials', 'settings', 'fs', 'workingDirectory', 'sandboxPolicy'], child => {
-    const invalidate = installToolbox(child, [imageExtension(child, catalog)])
+    const invalidate = installToolbox(child, [imageExtension(child, catalog, () => config.mediaModels.get())])
     refresh = invalidate
-    child.effect(() => () => { if (refresh === invalidate) refresh = undefined }, 'OpenVulcan media')
+    listMedia = () => mediaProviders(child, catalog)
+    child.effect(() => () => {
+      if (refresh === invalidate) {
+        refresh = undefined
+        listMedia = undefined
+      }
+    }, 'OpenVulcan media')
   })
   const flags = () => config.models.get()
   ctx.inject(['credentials'], child => installPlan(child, flags, () => config.contextWindows.get(), catalog))

@@ -3,4 +3,5 @@
       name: '@openvulcan/dsh-openvulcan'
       config:
         models: {}
+        mediaModels: {}
         contextWindows: {}

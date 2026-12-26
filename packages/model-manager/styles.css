@@ -40,7 +40,10 @@
   gap: 10px;
   align-items: center;
 }
-.ov-models .ov-heading { justify-content: space-between; }
+.ov-models .ov-heading { justify-content: space-between; flex-wrap: wrap; }
+.ov-models .ov-directory.ov-media .ov-row { flex-wrap: nowrap; }
+.ov-models .ov-media .ov-row > div { min-width: 0; overflow-wrap: anywhere; }
+.ov-models .ov-media .ov-row small { margin-top: 2px; }
 .ov-models .ov-heading button, .ov-models p button { color: var(--dsw-alias-state-business-primary); font-size: 13px; cursor: pointer; }
 .ov-models .ov-search { flex-wrap: wrap; }
 .ov-models .ov-heading button:hover, .ov-models p button:hover { text-decoration: underline; }

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { section, type Provider } from '../core/catalog.ts'
 import { filterGroups, groupsFor, type Directory } from '../harness/directory.ts'
-import { readSettings, setContextWindow, setDefault, setModel, type Snapshot } from '../harness/settings.ts'
+import { MediaManager } from './media.tsx'
+import { readSettings, setContextWindow, setDefault, setMediaModel, setModel, type Snapshot } from '../harness/settings.ts'
 import { modelDescriptions, type Translate } from './locales.ts'
 import { AccountControls, planProvider, usePlan } from './plan.tsx'
 import { planId } from '../provider-chatgpt/contracts.ts'
@@ -20,7 +21,8 @@ function Chevron({ open }: { open: boolean }) {
 
 export function ModelPage({ remote, providers, t, lifetime }: Props) {
   const plan = usePlan()
-  const [browsing, setBrowsing] = useState(false)
+  const [panel, setPanel] = useState<'library' | 'catalog' | 'media'>('library')
+  const browsing = panel !== 'library'
   const [view, setView] = useState<Snapshot>()
   const [directory, setDirectory] = useState<Directory>()
   const [error, setError] = useState('')
@@ -110,12 +112,17 @@ export function ModelPage({ remote, providers, t, lifetime }: Props) {
   return <section className="ov-models" aria-busy={busy} data-openvulcan={section}>
     <style>{styles}</style>
     <header className="ov-heading">
-      <h2>{t('title')}</h2>
-      <button type="button" className="ov-browse" aria-expanded={browsing}
-        onClick={() => setBrowsing(!browsing)}>{t(browsing ? 'backToModels' : 'directory')}</button>
+      <h2>{t(panel === 'media' ? 'mediaManager' : panel === 'catalog' ? 'directory' : 'title')}</h2>
+      {browsing ? <button type="button" className="ov-browse" onClick={() => setPanel('library')}>{t('backToModels')}</button>
+        : <>
+          <button type="button" onClick={() => setPanel('catalog')}>{t('directory')}</button>
+          <button type="button" className="ov-browse" onClick={() => setPanel('media')}>{t('mediaManager')}</button>
+        </>}
       <button type="button" onClick={() => end.current?.scrollIntoView({ block: 'start' })}>{t('providers')} ↓</button>
     </header>
-    {browsing && <ModelCatalog remote={remote} t={t} groups={groups} reload={reload}
+    {panel === 'media' && view && <MediaManager t={t} view={view} busy={busy}
+      toggle={(key, value) => write(() => setMediaModel(remote, view, key, value))} />}
+    {panel === 'catalog' && <ModelCatalog remote={remote} t={t} groups={groups} reload={reload}
       writable={!!view?.writable && !busy}
       enable={key => write(() => setModel(remote, view!, key, true))} />}
     {!browsing && <div className="ov-search">

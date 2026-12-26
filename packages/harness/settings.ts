@@ -19,6 +19,8 @@ export interface Snapshot {
   defaults?: Pick<SettingsNamespaceView, 'revision' | 'base' | 'user'>
   models: Visibility
   inherited: Visibility
+  media: Visibility
+  inheritedMedia: Visibility
   windows: WindowPreferences
   inheritedWindows: WindowPreferences
   revision: number
@@ -29,7 +31,11 @@ function preferences(value: SettingsNamespaceView['value']) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error('OpenVulcan settings unavailable')
   }
-  const { models, contextWindows = {} } = value
+  const { models, contextWindows = {}, mediaModels = {} } = value
+  if (!mediaModels || typeof mediaModels !== 'object' || Array.isArray(mediaModels)
+    || Object.values(mediaModels).some(flag => typeof flag !== 'boolean')) {
+    throw new Error('Invalid OpenVulcan media preferences.')
+  }
   if (!models || typeof models !== 'object' || Array.isArray(models)
     || Object.values(models).some(flag => typeof flag !== 'boolean')) {
     throw new Error('Invalid OpenVulcan model preferences')
@@ -38,7 +44,7 @@ function preferences(value: SettingsNamespaceView['value']) {
     || Object.values(contextWindows).some(n => typeof n !== 'number' || !Number.isSafeInteger(n) || n < automaticWindow)) {
     throw new Error('Invalid OpenVulcan context window preferences.')
   }
-  return { models: models as Visibility, windows: contextWindows as WindowPreferences }
+  return { models: models as Visibility, media: mediaModels as Visibility, windows: contextWindows as WindowPreferences }
 }
 
 function snapshot(view: SettingsNamespaceView | undefined, writable: boolean): Snapshot {
@@ -47,6 +53,7 @@ function snapshot(view: SettingsNamespaceView | undefined, writable: boolean): S
   return {
     ...preferences(view.value),
     inherited: base?.models ?? {},
+    inheritedMedia: base?.media ?? {},
     inheritedWindows: base?.windows ?? {},
     revision: view.revision,
     writable,
@@ -73,6 +80,16 @@ export async function setModel(remote: Remote, current: Snapshot, id: string, va
   const result = await remote.settings.mutate(section, [change], current.revision)
   if (!result.ok) throw new Error(result.error.message)
   return { ...snapshot(result.value, current.writable), defaults: current.defaults }
+}
+
+export async function setMediaModel(remote: Remote, current: Snapshot, key: string, value: boolean) {
+  if (!current.writable) throw new Error('Read-only profile')
+  const path = ['mediaModels', key]
+  const change: SettingsPathOpView = value === (current.inheritedMedia[key] === true)
+    ? { op: 'unset', path }
+    : { op: 'set', path, value }
+  const result = await remote.settings.mutate(section, [change], current.revision)
+  if (!result.ok) throw new Error(result.error.message)
 }
 
 export async function setContextWindow(remote: Remote, current: Snapshot, key: string, bounds: PlanWindow, value: number) {

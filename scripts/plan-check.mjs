@@ -105,6 +105,15 @@ export async function chat(page, home) {
   await page.screenshot({ path: join(home, 'full-access.png') })
 }
 
+export async function checkDisabled(page, home) {
+  await page.locator('[contenteditable=true]').first().fill('OpenVulcan integration disabled')
+  await click(page, 'Send message')
+  await page.getByText('Disabled model checked', { exact: true }).first().waitFor()
+  const trace = events(home)
+  assert.deepEqual(trace.filter(e => e.endpoint === 'disabled-result').map(e => e.step), [1, 2])
+  assert.equal(trace.filter(e => e.endpoint === 'generate' || e.endpoint === 'edit').length, 4)
+}
+
 export async function disconnect(page, home) {
   await click(page, 'Disconnect')
   await click(page, 'Disconnect')

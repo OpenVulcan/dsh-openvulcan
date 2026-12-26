@@ -1,7 +1,8 @@
 import { extname } from 'node:path'
-import type { ImageModel } from '../model-catalog/runtime.ts'
+import type { ImageModel, ImagePrice } from '../model-catalog/runtime.ts'
 
 type Params = Record<string, unknown>
+type Model = ImageModel & { pricing?: ImagePrice }
 export type Format = ImageModel['formats'][number]
 const sizeRules = { multiple: 16, maxEdge: 3840, maxRatio: 3, minPixels: 655360, maxPixels: 8294400 }
 const backgrounds = ['auto', 'opaque', 'transparent']
@@ -38,7 +39,7 @@ function allowedKeys(p: Params, keys: string[]) {
   }
 }
 
-export function imageHelp(p: Params, models: ImageModel[]) {
+export function imageHelp(p: Params, models: Model[]) {
   allowedKeys(p, ['model', 'action'])
   const selected = models.filter(m => (p.model === undefined || m.id === p.model)
     && (p.action === undefined || m.actions.some(a => a === p.action)))
@@ -53,14 +54,14 @@ export function imageHelp(p: Params, models: ImageModel[]) {
       edit: 'images is an ordered array of workspace-relative PNG, JPEG or WebP files. The first is the target. Optional mask or markup must be a matching transparent PNG. Never send URLs or base64 as paths.',
     },
     models: selected.map(m => ({
-      model: m.id, actions: m.actions, quality: m.quality, output_format: m.formats,
+      model: m.id, pricing: m.pricing ?? null, actions: m.actions, quality: m.quality, output_format: m.formats,
       ...(m.complexity && { complexity: m.complexity }),
       ...(m.actions.includes('edit') && { edit: { images: [1, m.maxImages], mask: m.mask, markup: m.markup } }),
     })),
   }
 }
 
-export function imageOptions(p: Params, models: ImageModel[]) {
+export function imageOptions(p: Params, models: Model[]) {
   const spec = models.find(m => m.id === p.model)
   const { action } = p
   if (!spec || (action !== 'generate' && action !== 'edit') || !spec.actions.includes(action)) {
@@ -109,5 +110,5 @@ export function imageOptions(p: Params, models: ImageModel[]) {
   const overlay = p.mask !== undefined ? 'mask' : p.markup !== undefined ? 'markup' : undefined
   const overlayPath = overlay && text(p[overlay], overlay + ' path')
   if (overlayPath && formatOf(overlayPath) !== 'png') throw new Error('An overlay must be PNG.')
-  return { action, output, format, body, sources, overlay, overlayPath }
+  return { action, output, format, body, sources, overlay, overlayPath, pricing: spec.pricing }
 }

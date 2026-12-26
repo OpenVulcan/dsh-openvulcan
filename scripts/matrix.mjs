@@ -6,8 +6,8 @@ import path from 'node:path'
 import { tmpdir } from 'node:os'
 import { stripVTControlCharacters } from 'node:util'
 import { chromium } from 'playwright-core'
-import { login, enable, chat, disconnect, checkPicker } from './plan-check.mjs'
-import { checkNativeProvider, checkRestoredWindow } from './library-check.mjs'
+import { login, enable, chat, disconnect, checkPicker, checkDisabled } from './plan-check.mjs'
+import { checkNativeProvider, checkRestoredWindow, mediaSelection } from './library-check.mjs'
 import { fixtureKey } from '../tests/images-upstream.mjs'
 import { versions } from './versions.mjs'
 
@@ -159,6 +159,7 @@ async function check(version, browser) {
     await page.keyboard.press('Escape')
     await settings(page)
     await page.screenshot({ path: path.join(home, 'settings.png') })
+    await mediaSelection(page, home, 'enable')
     await login(page, home)
     await changeCount(page, false)
     await picker(page, false)
@@ -171,6 +172,7 @@ async function check(version, browser) {
     await button(page, /^Select model, current Mock Echo/).waitFor({ timeout: 35000 })
     await settings(page)
     await page.locator('.ov-route').filter({ hasText: 'Mock Echo' }).locator('.ov-default').waitFor()
+    await mediaSelection(page, home, 'check')
     await enable(page, home)
     await checkRestoredWindow(page)
     await changeCount(page, true)
@@ -178,6 +180,10 @@ async function check(version, browser) {
     await checkPicker(page, true)
     await page.screenshot({ path: path.join(home, 'chatgpt-picker.png') })
     await chat(page, home)
+    await settings(page)
+    await mediaSelection(page, home, 'disable')
+    await page.getByLabel('Settings', { exact: true }).getByRole('button', { name: 'Close', exact: true }).click()
+    await checkDisabled(page, home)
     await settings(page)
     await disconnect(page, home)
     await page.getByLabel('Settings', { exact: true }).getByRole('button', { name: 'Close', exact: true }).click()

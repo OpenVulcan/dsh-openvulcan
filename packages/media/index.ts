@@ -3,11 +3,13 @@ import type { Catalog } from '../model-catalog/runtime.ts'
 import type { Extension } from '../toolbox/index.ts'
 import { hasOpenAIKey, imageFiles, openAIKey } from './access.ts'
 import { fileLimits, requestImage } from './images.ts'
+import { imageModels } from './catalog.ts'
+import type { Visibility } from '../core/catalog.ts'
 import { imageHelp, imageOptions } from './options.ts'
 
-export function imageExtension(ctx: Context, catalog: Pick<Catalog, 'provider'>): Extension {
+export function imageExtension(ctx: Context, catalog: Pick<Catalog, 'provider'>, flags: () => Visibility): Extension {
   const provider = () => catalog.provider('openai')
-  const models = () => provider()?.images?.models ?? []
+  const models = () => imageModels(provider(), flags())
   return {
     name: 'image_gen',
     skill: {
@@ -20,7 +22,8 @@ export function imageExtension(ctx: Context, catalog: Pick<Catalog, 'provider'>)
         'For edits supply images in order, first the target then reference files. An optional matching transparent PNG mask or markup applies to the first image.',
         'Use local filenames, never keys, URLs or encoded data. Each run requests one paid image.',
         'With Full access, run directly even when approval prompts are disabled. Otherwise Harness handles the confirmation. Do not ask separately.',
-        'Report the returned path and usage. If the outcome is uncertain, check the file and billing before considering another run.',
+        'Report the path, usage and cost.total_usd as a USD estimate based on the actual token counts. If cost is null, report it as unknown. Never call an estimate the settled charge.',
+        'If the outcome is uncertain, check the file and billing before considering another run.',
       ].join('\n'),
     },
     async available() { return models().length > 0 && await hasOpenAIKey(ctx) },
@@ -41,14 +44,16 @@ export function imageExtension(ctx: Context, catalog: Pick<Catalog, 'provider'>)
     },
     async run(params, exec, checkApproval) {
       const current = provider()
-      const options = imageOptions(params, current?.images?.models ?? [])
+      const options = imageOptions(params, imageModels(current, flags()))
       const files = await imageFiles(ctx, exec, options.output)
       return requestImage(files, options, async () => {
         // Reading and normalizing inputs can outlive the approved configuration.
         // 读图和转换期间配置仍可能改变，发起付费请求前再次确认。
         const key = await openAIKey(ctx)
         checkApproval()
-        if (current !== provider()) throw new Error('The image manifest changed. Check image_gen help again.')
+        if (current !== provider() || !models().some(model => model.id === options.body.model)) {
+          throw new Error('The image model availability changed. Check image_gen help again.')
+        }
         return key
       }, exec.signal)
     },

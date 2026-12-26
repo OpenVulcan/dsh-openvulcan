@@ -5,7 +5,9 @@ import { readFileSync } from 'node:fs'
 
 export const fixtureKey = 'ov-fixture-images-local-only'
 const seed = JSON.parse(readFileSync(new URL('../packages/model-catalog/builtin.json', import.meta.url)))
-const model = JSON.parse(seed.document).images.models.find(m => m.actions.includes('generate') && m.actions.includes('edit')).id
+const images = JSON.parse(seed.document).images
+export const selected = images.models.find(m => m.actions.includes('generate') && m.actions.includes('edit') && m.price)
+const model = selected.id
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
 const name = 'vulcan_tools_call'
 const steps = [
@@ -28,11 +30,28 @@ export async function imageAPI(request, log) {
   }
   assert.deepEqual(body, wanted)
   log({ endpoint: edit ? 'edit' : 'generate' })
-  return Response.json({ data: [{ b64_json: png }], usage: { input_tokens: 2, output_tokens: 5, total_tokens: 7 } })
+  return Response.json({ data: [{ b64_json: png }], usage: {
+    input_tokens: edit ? 10 : 2, input_tokens_details: { text_tokens: 2, image_tokens: edit ? 8 : 0 },
+    output_tokens: 5, total_tokens: edit ? 15 : 7,
+  } })
 }
 
 export function imageTurn(body, tools, response, log) {
   const history = JSON.stringify(body.input)
+  if (history.includes('OpenVulcan integration disabled')) {
+    const prefix = 'call_disabled_'
+    const outputs = body.input.filter(e => e.type === 'function_call_output' && e.call_id.startsWith(prefix))
+    const step = outputs.length
+    if (step) {
+      const output = outputs.at(-1).output
+      assert(output && !output.includes(model) && !output.includes('stale.png'))
+      log({ endpoint: 'disabled-result', step })
+    }
+    if (step === 2) return
+    const args = step === 0 ? { name: 'image_gen', type: 'help', params: {} }
+      : { name: 'image_gen', type: 'run', params: { model, action: 'generate', output: 'stale.png', prompt: 'Fixture' } }
+    return toolRequest(response, prefix + step, name, JSON.stringify(args))
+  }
   const full = history.includes('OpenVulcan integration full')
   const prefix = full ? 'call_full_' : 'call_ov_'
   const outputs = body.input.filter(e => e.type === 'function_call_output' && e.call_id.startsWith(prefix))
@@ -45,16 +64,30 @@ export function imageTurn(body, tools, response, log) {
   assert(visible && skill)
   if (step === 1) assert(answer.includes('image_gen'))
   if (step === 2) {
-    assert(answer.includes(model))
+    const result = JSON.parse(outputs.at(-1).output)
+    assert.deepEqual(result.models.map(m => m.model), [model])
+    assert.deepEqual(result.models[0].pricing, images.prices[selected.price])
     assert(answer.includes(full ? 'full-access' : 'approval-required'))
+  }
+  if (step === 3 || step === 4) {
+    const { usage, cost } = JSON.parse(outputs.at(-1).output)
+    const price = images.prices[selected.price]
+    const inputs = step === 3 ? 0 : 8
+    assert.equal(usage.input_tokens_details.image_tokens, inputs)
+    assert.equal(cost.total_usd, (2 * price.textInput + inputs * price.imageInput + 5 * price.imageOutput) / 1e6)
+    assert.equal(cost.estimated, true)
+    log({ endpoint: 'image-cost', full, step, usd: cost.total_usd })
   }
   if (step === 3) assert(answer.includes('ov-generated.png'))
   if (step === 4) assert(answer.includes('ov-edited.png'))
   if (!steps[step]) return
   const [tool, args] = steps[step]
   const payload = JSON.stringify(args)
-  const item = { type: 'function_call', id: 'fc_' + prefix + step, call_id: prefix + step, name: tool,
-    arguments: full ? payload.replaceAll('ov-', 'full-ov-') : payload, status: 'completed' }
+  return toolRequest(response, prefix + step, tool, full ? payload.replaceAll('ov-', 'full-ov-') : payload)
+}
+
+function toolRequest(response, id, tool, args) {
+  const item = { type: 'function_call', id: 'fc_' + id, call_id: id, name: tool, arguments: args, status: 'completed' }
   return [
     { type: 'response.created', response: { ...response, status: 'in_progress', output: [] } },
     { type: 'response.output_item.added', output_index: 0, item: { ...item, status: 'in_progress', arguments: '' } },

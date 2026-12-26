@@ -2,6 +2,7 @@ import { DEFAULT_MAX_IMAGE_BYTES, DEFAULT_MAX_IMAGE_DIMENSION, DEFAULT_MAX_IMAGE
   prepareImageFile } from '@deepseek-ai/dsh-attachment-local'
 import type { ImageAttachmentLimits } from '@deepseek-ai/dsh-attachment'
 import { formatOf, type Format, type imageOptions } from './options.ts'
+import { imageUsage } from './cost.ts'
 import { openAIBaseURL, type imageFiles } from './access.ts'
 
 type Options = ReturnType<typeof imageOptions>
@@ -88,9 +89,7 @@ async function result(response: Response, format: Format) {
   const bytes = Buffer.from(encoded, 'base64')
   if (bytes.length > resultLimit || bytes.toString('base64') !== encoded) throw new Error()
   const { ref } = await prepare(bytes, format, true)
-  const tokens = Object.fromEntries(['input_tokens', 'output_tokens', 'total_tokens']
-    .filter(key => Number.isSafeInteger(usage?.[key]) && usage[key] >= 0).map(key => [key, usage[key]]))
-  return { bytes, width: ref.width, height: ref.height, tokens }
+  return { bytes, width: ref.width, height: ref.height, usage }
 }
 
 export async function requestImage(files: Files, options: Options, key: () => Promise<string>, signal: AbortSignal) {
@@ -123,5 +122,5 @@ export async function requestImage(files: Files, options: Options, key: () => Pr
     await files.write(image.bytes)
   } catch { throw new Error('Image generation succeeded but saving the output failed. Inspect the target before retrying the paid request.') }
   return { action: options.action, model: options.body.model, output: options.output, format: options.format,
-    bytes: image.bytes.length, width: image.width, height: image.height, usage: image.tokens }
+    bytes: image.bytes.length, width: image.width, height: image.height, ...imageUsage(image.usage, options.pricing) }
 }

@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import type { SettingsNamespaceView, SettingsPathOpView } from '@deepseek-ai/dsh-settings/types'
 import { section } from '../packages/core/catalog.ts'
-import { readSettings, setContextWindow, setModel, type Remote } from '../packages/harness/settings.ts'
+import { readSettings, setContextWindow, setMediaModel, setModel, type Remote } from '../packages/harness/settings.ts'
 
 function profile(mutate: Remote['settings']['mutate'], writable = true) {
   const view: SettingsNamespaceView = {
@@ -34,6 +34,30 @@ test('only the edited key is submitted with its revision, returning to default r
     { op: 'set', path: ['models', 'test/demo'], value: false },
     { op: 'unset', path: ['models', 'test/other'] },
   ])
+})
+
+test('media is opt-in, scoped to a single model and separate from chat preferences', async () => {
+  const changes: SettingsPathOpView[] = []
+  const { remote, view } = profile(async (ns, ops, revision) => {
+    assert.equal(ns, section)
+    assert.equal(revision, view.revision)
+    changes.push(...ops)
+    return { ok: true, value: view }
+  })
+  const key = 'openai/images/gpt-image-test'
+  const current = await readSettings(remote)
+  assert.deepEqual(current.media, {})
+  await setMediaModel(remote, current, key, true)
+  await setMediaModel(remote, current, key, false)
+  view.base = { models: {}, mediaModels: { [key]: true } }
+  await setMediaModel(remote, await readSettings(remote), key, false)
+  assert.deepEqual(changes, [
+    { op: 'set', path: ['mediaModels', key], value: true },
+    { op: 'unset', path: ['mediaModels', key] },
+    { op: 'set', path: ['mediaModels', key], value: false },
+  ])
+  view.value = { models: {}, mediaModels: { [key]: 'true' } }
+  await assert.rejects(readSettings(remote))
 })
 
 test('revision conflicts never retry an old write', async () => {

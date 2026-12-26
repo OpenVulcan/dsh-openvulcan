@@ -47,7 +47,9 @@ function token(request) {
 function stream(body, headers) {
   const id = 'msg_test'
   const tools = body.tools ?? body.input.find(item => item.type === 'additional_tools')?.tools
-  const completion = JSON.stringify(body.input).includes('OpenVulcan integration full') ? 'Full access completed' : 'Plan stream accepted'
+  const history = JSON.stringify(body.input)
+  const completion = history.includes('OpenVulcan integration disabled') ? 'Disabled model checked'
+    : history.includes('OpenVulcan integration full') ? 'Full access completed' : 'Plan stream accepted'
   const text = tools?.length ? completion : 'Fixture title'
   const item = { id, role: 'assistant', type: 'message', status: 'completed',
     content: [{ type: 'output_text', text, annotations: [] }] }

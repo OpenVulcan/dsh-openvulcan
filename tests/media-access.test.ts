@@ -7,6 +7,9 @@ import { Context } from '@deepseek-ai/cordis'
 import { LocalFileSystem } from '@deepseek-ai/dsh-fs-local'
 import type { LlmConfigurableProvider } from '@deepseek-ai/dsh-llm/types'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
+import { mediaProviders } from '../packages/media/catalog.ts'
+import { imageExtension } from '../packages/media/index.ts'
+import type { ImageModel, Provider } from '../packages/model-catalog/runtime.ts'
 import { hasOpenAIKey, imageFiles, openAIKey } from '../packages/media/access.ts'
 
 function native(profile: object, row = false) {
@@ -31,6 +34,44 @@ function native(profile: object, row = false) {
   } as unknown as Context
   return { ctx, route, routes, records, refs, reads }
 }
+
+test('management, skill, help and paid execution honor credentials, allowlists and catalog changes', async () => {
+  const { ctx, refs, reads } = native({})
+  const first: ImageModel = { id: 'gpt-image-test', name: 'Demo', actions: ['generate'], formats: ['png'],
+    maxImages: 0, quality: ['auto'], markup: false, mask: false }
+  const models = [first]
+  const source: Provider = { schemaVersion: 1, name: 'OpenAI', provider: 'openai', version: '1.0.0', tool: { min: 2 },
+    entries: [], images: { protocol: 'openai-images.v1', binding: { kind: 'native', providerId: 'openai' }, models } }
+  const catalog = { provider: () => source }
+  const flags: Record<string, boolean> = {}
+  const tool = imageExtension(ctx, catalog, () => flags)
+  const candidates = await mediaProviders(ctx, catalog)
+  const key = candidates.flatMap(item => item.models).find(model => model.id === first.id)?.key
+  assert(key)
+  assert.equal(await tool.available(), false)
+  flags[key] = true
+  assert.equal(await tool.available(), true)
+  const added = { ...first, id: 'gpt-image-new' }
+  models.push(added)
+  const help = await tool.help({}, 'full-access') as { models: { model: string }[] }
+  assert.deepEqual(help.models.map(row => row.model), [first.id])
+  await assert.rejects(tool.help({ model: added.id }, 'full-access'))
+  const params = { action: 'generate', prompt: 'x', output: 'out.png', model: first.id }
+  assert(tool.preview!(params))
+  assert.throws(() => tool.preview!({ ...params, model: added.id }))
+  refs.clear()
+  assert.deepEqual(await mediaProviders(ctx, catalog), [])
+  assert.equal(await tool.available(), false)
+  refs.set('OPENAI_API_KEY', 'ambient')
+  flags[key] = false
+  assert.equal(await tool.available(), false)
+  assert.throws(() => tool.preview!(params))
+  await assert.rejects(tool.run(params, {} as ToolRunContext, () => {}), /Unknown image model/)
+  flags[key] = true
+  models.splice(models.indexOf(first), 1)
+  assert.equal(await tool.available(), false)
+  assert.deepEqual(reads, [])
+})
 
 test('explicit references never fall back to stored or ambient accounts, and discovery never reads a key', async () => {
   for (const row of [false, true]) {
