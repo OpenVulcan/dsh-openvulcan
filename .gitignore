@@ -4,3 +4,4 @@ dist/
 packages/openvulcan/lib/
 *.tsbuildinfo
 *.log
+.temp/
