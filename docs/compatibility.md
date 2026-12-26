@@ -1,3 +1,13 @@
+# dsh-openvulcan 0.1.17 · DSH 0.4.0-rc.1
+
+安装包 `openvulcan-dsh-openvulcan-0.1.17.tgz` 的 SHA-256 为 `ee9583a1e8913e0fd9fe03948b52cdc7c7a489a00c7f4d2b708ad10e132fbfb9`。空目录锁定安装、类型检查和 86 项测试均通过。
+
+- 最低宿主为 [DSH 0.4.0-rc.1](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.4.0-rc.1)，对应官方提交 `a27af8b272`。打包时校验 DSH 开发依赖与插件声明的下限一致。当前验证矩阵只运行 RC1，以下各节记录旧插件的历史结果。
+- 根据[官方 LLM 类型迁移说明](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-rc.1/docs/upgrade-guide/v0.4.0-alpha.3/llm-type-map-declarations/guide.zh.md)，通过 `@deepseek-ai/dsh-llm/types` 读取消息来源映射，使用压缩和子代理包的声明。运行时 API 继续从根入口加载。单测覆盖子代理回传、结束通知、仅随请求传递的输入与新用户消息，确认前三者不会重置当前回合，压缩后仍保持消息顺序。
+- 在隔离的 RC1 Web 宿主用 Chromium 验证安装、模型目录和授权、多账号切换、用量、主题、多模态工具、手动及请求内压缩、工具结果回传、重启恢复和卸载。使用模拟上游，未调用付费服务。
+- 在本机 Windows Desktop RC1 使用随附的 CLI 从 0.1.16 升至 0.1.17。重启后检查窗口、宿主、监听端口和安装包内容。配置和身份文件保持一致，宿主启动后凭据文件发生写入，未覆盖或还原该文件。
+- 用 0.3.0-rc.5 和 0.4.0-alpha.2 的 CLI 验证升级拦截。两个宿主均按 `engines.dsh` 拒绝 0.1.17，原插件 0.1.16 的包描述、宿主依赖清单、锁文件和配置文件字节不变。
+
 # dsh-openvulcan 0.1.16 Vulcan 主题
 
 安装包 `openvulcan-dsh-openvulcan-0.1.16.tgz` 的 SHA-256 为 `c0ee1437dc88eb277b62a79c711fa51e1b150203f56b18d60dcb5b826398b0f6`。类型检查及 85 项测试通过。

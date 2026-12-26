@@ -1,12 +1,12 @@
 # dsh-openvulcan
 
-DeepSeek Harness 独立插件。0.1.16 新增可选的 Vulcan 主题。支持为原有账号命名，在会话中查看供应商余量，直接打开当前账号的模型设置。已接入的 ChatGPT Responses 协议可通过更新签名清单添加新型号。插件保留服务端压缩、宿主配置和多账号管理，无需 OpenVulcan 账号。
+DeepSeek Harness 独立插件。0.1.17 起要求 DeepSeek Harness 0.4.0-rc.1 或更高版本。支持为原有账号命名，在会话中查看供应商余量，直接打开当前账号的模型设置。已接入的 ChatGPT Responses 协议可通过更新签名清单添加新型号。插件保留服务端压缩、宿主配置和多账号管理，无需 OpenVulcan 账号。
 
 ## Vulcan 主题
 
 在「设置 → 通用设置 → Vulcan 主题」点选预览卡。亮色和暗色使用固定配色，跟随系统会在这两种配色间自动切换。指挥舱采用深色背景、蓝色网格和橙色强调。主题覆盖会话、侧栏、模型管理和设置页，沿用 Harness 的字体和字号。
 
-首次安装保留原生外观。点击「恢复原生外观」回到原有明暗偏好，也可以直接点上方的原生外观选项。直角界面单独保存，在原生外观下也能使用。主题随主插件提供，无需安装旧版皮肤插件。支持 0.3.0-rc.1 至 rc.5 和 0.4.0-alpha.1、alpha.2，未适配 0.2.x。
+首次安装保留原生外观。点击「恢复原生外观」回到原有明暗偏好，也可以直接点上方的原生外观选项。直角界面单独保存，在原生外观下也能使用。主题随主插件提供，无需安装旧版皮肤插件。
 
 ## 模型管理
 
@@ -31,10 +31,10 @@ DeepSeek Harness 独立插件。0.1.16 新增可选的 Vulcan 主题。支持为
 
 ## 安装或升级
 
-支持 0.3.0-rc.1 至 0.3.0-rc.5、0.4.0-alpha.1 和 0.4.0-alpha.2 的 Web 配置。先退出当前 Web 实例，使用插件归档的实际路径。已有用户可在原配置上安装新版。
+请先核对目标 Web 或 Desktop 随附的 DSH 版本。0.3.x 和 0.4.0-alpha 系列不再支持安装新插件。原先使用 0.1.16 的用户请先升级宿主，再升级插件。先退出当前 Web 实例，使用插件归档的实际路径。已有用户可在原配置上安装新版。
 
 ~~~powershell
-dsh plugin --profile web add "file:D:/openvulcan/dsh-openvulcan/dist/openvulcan-dsh-openvulcan-0.1.16.tgz"
+dsh plugin --profile web add "file:D:/openvulcan/dsh-openvulcan/dist/openvulcan-dsh-openvulcan-0.1.17.tgz"
 dsh web
 ~~~
 
@@ -83,7 +83,7 @@ dsh web
 
 同一 ChatGPT 模型的开关和窗口偏好由多个账号共用，授权列表、实际窗口和压缩记录按所选账号核对。切换对话账号不更改图像工具的独立计费凭据，也不切换 DeepSeek 客户端个人中心的登录身份。
 
-已有对话切换账号时，Harness 会按切换模型的规则检查目标路由的压缩预算。0.3.0-rc.1 至 0.4.0-alpha.1 默认预留 65,536 tokens，另加输出预算。小窗口模型若出现 `MODEL_SWITCH_COMPACTION_FAILED`，请核对当前 Agent 预设的 `headroomTokens` 和模型的输出限制。插件不会自动改动压缩策略或虚报窗口。
+已有对话切换账号时，Harness 会按切换模型的规则检查目标路由的压缩预算。0.4.0-rc.1 默认预留 32,768 tokens，另加输出预算。小窗口模型若出现 `MODEL_SWITCH_COMPACTION_FAILED`，请核对当前 Agent 预设的 `headroomTokens` 和模型的输出限制。插件不会自动改动压缩策略或虚报窗口。
 
 ## 模型配置
 
@@ -146,4 +146,4 @@ pnpm exec playwright-core install chromium
 pnpm test:matrix
 ~~~
 
-产物在 dist。矩阵脚本会将七版 Harness 分别安装到 .matrix，在系统临时目录新建隔离配置，通过 Chromium 测试实际安装包和原生界面。测试进程为 OAuth 和推理提供本地模拟响应，签名、回调、凭据持久化、网络请求组装和流式解析都由真实代码执行。测试服务不进入安装包，不需要真实账号。测试结果、请求结构摘要和截图保存在脚本输出的临时路径。可用 MATRIX_NODE 指向兼容的 Node 可执行文件，或用 node scripts/matrix.mjs 0.3.0-rc.1 测试指定版本。
+产物在 dist。矩阵脚本会将待验证的 Harness 版本安装到 .matrix，在系统临时目录新建隔离配置，通过 Chromium 测试实际安装包和原生界面。测试进程为 OAuth 和推理提供本地模拟响应，签名、回调、凭据持久化、网络请求组装和流式解析都由真实代码执行。测试服务不进入安装包，不需要真实账号。测试结果、请求结构摘要和截图保存在脚本输出的临时路径。可用 MATRIX_NODE 指向兼容的 Node 可执行文件，或用 node scripts/matrix.mjs 0.4.0-rc.1 测试指定版本。

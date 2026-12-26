@@ -1,24 +1,25 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { CompactionId, compactCheckpointSource, toolPairingBalancedAfter, toolPairingBalancedBefore } from '@deepseek-ai/dsh-compaction'
-import { createUserMessage, type GenerateOptions } from '@deepseek-ai/dsh-llm'
+import { createUserMessage } from '@deepseek-ai/dsh-llm'
+import type { Message, MessageSourceMap } from '@deepseek-ai/dsh-llm/types'
+import type {} from '@deepseek-ai/dsh-subagent'
 import type { TokenMeter } from '@deepseek-ai/dsh-token-meter'
 import { inlineFor, prefixKey } from './checkpoint.ts'
 import { planId } from './contracts.ts'
 
 type Session = Parameters<TokenMeter['measure']>[0]
-type Messages = GenerateOptions['messages']
+const excerptSources = new Set<keyof MessageSourceMap>(['user', 'compact-checkpoint', 'agent-message', 'subagent-settled'])
 
 // An inline response contains no portable summary. Keep bounded dialogue excerpts
 // for other accounts and providers. Never expose encrypted output as user text.
 // 普通响应没有单独的文字摘要，跨账号或切换供应商时仅保留有限的对话摘录。
-function excerpts(messages: Messages) {
+function excerpts(messages: readonly Message[]) {
   const lines: string[] = []
   let remaining = 8192
   for (let i = messages.length - 1; i >= 0 && remaining > 0; i--) {
     const message = messages[i]!
     if (message.role !== 'assistant' && message.role !== 'user') continue
-    if (message.role === 'user' && message.source && !['user', 'compact-checkpoint', 'agent-message', 'subagent-settled']
-      .includes(message.source.kind)) continue
+    if (message.role === 'user' && !excerptSources.has(message.source.kind)) continue
     const text = message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n')
     if (!text) continue
     const cap = Math.min(remaining, 2048)

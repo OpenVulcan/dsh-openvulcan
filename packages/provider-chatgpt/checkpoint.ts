@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
-import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
+import type {} from '@deepseek-ai/dsh-compaction'
+import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm/types'
 import { planId } from './contracts.ts'
 import { object } from './protocol.ts'
 
@@ -161,10 +162,10 @@ export async function prepareHistory(ctx: Context, request: GenerateOptions<stri
   let user: string | undefined
   const replacements = new Map<string, { window: Window; through?: string }>()
   for (const [index, message] of messages.entries()) {
-    if (message.role === 'user' && message.source?.kind === 'user') user = message.id
-    const source: unknown = message.source
-    if (message.role !== 'user' || !object(source) || source.kind !== 'compact-checkpoint' ||
-        typeof source.compactionId !== 'string') continue
+    if (message.role !== 'user') continue
+    const { source } = message
+    if (source?.kind === 'user') user = message.id
+    if (source?.kind !== 'compact-checkpoint' || typeof source.compactionId !== 'string') continue
     const assistant = messages[index + 1]
     const inline = inlineFor(assistant, subject, request.provider)
     if (inline && inline.id === source.compactionId && assistant?.role === 'assistant') {

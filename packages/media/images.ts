@@ -1,6 +1,6 @@
 import { DEFAULT_MAX_IMAGE_BYTES, DEFAULT_MAX_IMAGE_DIMENSION, DEFAULT_MAX_IMAGE_PIXELS,
   prepareImageFile } from '@deepseek-ai/dsh-attachment-local'
-import type { ImageAttachmentLimits } from '@deepseek-ai/dsh-attachment'
+import type { ImageAttachmentLimits } from '@deepseek-ai/dsh-attachment/types'
 import { formatOf, type Format, type imageOptions } from './options.ts'
 import { imageUsage } from './cost.ts'
 import { openAIBaseURL, type imageFiles } from './access.ts'

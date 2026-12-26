@@ -97,10 +97,7 @@ export async function imageFiles(ctx: Context, exec: ToolRunContext, output: str
     signal.throwIfAborted()
     const plan = (agent.ctx?.get('planMode') ?? ctx.get('planMode'))?.get(agent)
     if (plan?.active || plan?.pending) throw new Error('Image operations are unavailable in plan mode.')
-    // Alpha hosts carry parent sandbox grants. The RC policy reads only the session.
-    // Alpha 宿主会继承父调用的沙箱授权，RC 仅使用会话。
-    const request = { session, parent: exec.parent?.token }
-    const current = ctx.sandboxPolicy.resolve(request)
+    const current = ctx.sandboxPolicy.resolve({ session, parent: exec.parent?.token })
     if (current.mode !== 'workspace-write' && current.mode !== 'danger-full-access') {
       throw new Error('The file sandbox does not allow image output.')
     }

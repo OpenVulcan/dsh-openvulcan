@@ -19,7 +19,7 @@ interface Client extends Navigation {
     register(namespace: string, locales: Record<string, typeof en>): () => void
     bind(namespace: string): Translate
   }
-  slots: Navigation['slots'] & {
+  slots: {
     inject(name: string, setup: () => () => void): void
     register<T, Owner = unknown>(slot: {
       name: string; id: string; order: number; priority?: number; label?: () => string; inject(): T

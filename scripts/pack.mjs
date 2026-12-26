@@ -1,6 +1,7 @@
 import { copyFile, mkdir, readFile } from 'node:fs/promises'
 import { execSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import './versions.mjs'
 
 const stage = 'dist/package'
 await mkdir(stage + '/lib', { recursive: true })

@@ -1,9 +1,9 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { isDeepStrictEqual } from 'node:util'
 import type {} from '@deepseek-ai/dsh-fs'
-import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
-import { LlmAdapter, LlmError, resolveImageAttachmentAccess, resolveRetryPolicy,
-  type GenerateOptions } from '@deepseek-ai/dsh-llm'
+import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment/types'
+import { LlmAdapter, LlmError, resolveImageAttachmentAccess, resolveRetryPolicy } from '@deepseek-ai/dsh-llm'
+import type { GenerateOptions } from '@deepseek-ai/dsh-llm/types'
 import { PiAiAdapter, Config, type ResolvedPiAiProviderProfile } from '@deepseek-ai/dsh-llm-pi-ai'
 import { openaiProvider } from '@earendil-works/pi-ai/providers/openai'
 import { enabled, modelKey, type Visibility } from '../core/catalog.ts'

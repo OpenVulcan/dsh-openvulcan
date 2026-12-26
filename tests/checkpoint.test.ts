@@ -1,23 +1,32 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { Context } from '@deepseek-ai/cordis'
-import { BlockAssembler, createAssistantMessage, createUserMessage, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
+import { CompactionId, compactCheckpointSource } from '@deepseek-ai/dsh-compaction'
+import { BlockAssembler, createAssistantMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
+import type { GenerateOptions, MessageSource, StreamChunk } from '@deepseek-ai/dsh-llm/types'
+import { SessionId } from '@deepseek-ai/dsh-session/types'
+import type {} from '@deepseek-ai/dsh-subagent'
 import { CompactCapture, management, prepareHistory } from '../packages/provider-chatgpt/checkpoint.ts'
 import { publishInline } from '../packages/provider-chatgpt/inline.ts'
 import { TurnState } from '../packages/provider-chatgpt/adapter.ts'
 import { planId } from '../packages/provider-chatgpt/contracts.ts'
 
 const model = 'gpt-6.3-astra'
-const id = 'transaction'
+const id = CompactionId('transaction')
 const account = 'owner'
 const saved = { type: 'compaction', id: 'cmp_current', encrypted_content: 'opaque' }
 const reply = { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'summary' }] }
 const completed = (output: unknown[]) => ({ type: 'response.completed', response: { output } })
 const text = (text: string) => [{ type: 'text' as const, text }]
-const user = (label: string, source: unknown = { kind: 'user' }) =>
-  createUserMessage({ content: text(label), source: source as { kind: 'user' } })
-const checkpoint = user('portable summary', { kind: 'compact-checkpoint', compactionId: id })
-const sessionId = 'test' as GenerateOptions['sessionId']
+const user = (label: string, source: MessageSource = { kind: 'user' }) =>
+  createUserMessage({ content: text(label), source })
+const relayFromChild = (label: string) =>
+  user(label, { kind: 'agent-message', form: 'relay', senderSessionId: SessionId('child') })
+const childFinished = () => user('child finished', {
+  kind: 'subagent-settled', form: 'notice', summary: 'done', senderSessionId: SessionId('child'),
+})
+const checkpoint = user('portable summary', compactCheckpointSource(id))
+const sessionId = SessionId('test')
 const request = (messages: GenerateOptions['messages']) => ({ provider: planId, model, sessionId, messages })
 const wire = (label: string) => ({ role: 'user', content: [{ type: 'input_text', text: label }] })
 
@@ -52,8 +61,8 @@ test('inline checkpoints survive serialization, preserve tool/relay order and ca
   const suffix = [saved, { type: 'configuration_update', reasoning: { effort: 'high' } }, call]
   const answer = await inlineAnswer(input, [reply, { ...saved, id: 'old' }, ...suffix])
   const state = (answer.source.replayState as { response: { openvulcanCompaction: { id: string } } }).response.openvulcanCompaction
-  const cp = user('excerpt', { kind: 'compact-checkpoint', compactionId: state.id })
-  const child = user('child result', { kind: 'agent-message', form: 'relay', senderSessionId: 'child' })
+  const cp = user('excerpt', compactCheckpointSource(CompactionId(state.id)))
+  const child = relayFromChild('child result')
   const resumed = request(JSON.parse(JSON.stringify([cp, answer, child])))
   const history = await prepareHistory(host([]), resumed, account)
   const marker = history.messages[0]!.content[0]
@@ -80,7 +89,7 @@ test('inline checkpoints survive serialization, preserve tool/relay order and ca
 test('inline replacement prices only the submitted prefix once, even when a relay or new user input follows', async () => {
   const prompt = user('original')
   const assistant = await inlineAnswer(request([prompt]), [saved, reply])
-  const relay = user('later', { kind: 'agent-message', form: 'relay', senderSessionId: 'child' })
+  const relay = relayFromChild('later')
   const messages = [prompt, assistant, relay, user('new')]
   const events = messages.map((m, seq) => ({ seq, type: m.role + '/message', data: { message: m } }))
   const emitted: Array<{ type: string; data: unknown }> = []
@@ -157,20 +166,32 @@ function host(rawOutput: unknown[], provider = planId) {
   return { get: () => ({ get: () => session }) } as unknown as Context
 }
 
+test('relay, settlement and request-only input preserve the current user turn', async () => {
+  const first = user('start')
+  const messages: GenerateOptions['messages'] = [
+    first, relayFromChild('child result'), childFinished(), { role: 'user', content: text('request-only') },
+  ]
+  const history = await prepareHistory(host([]), request(messages), account)
+  assert.equal(history.user, first.id)
+  assert.deepEqual(history.messages, messages)
+})
+
 test('only the most recent compacted window replaces a typed node after restart, preserving interleaved returns', async () => {
   const output = await recordCheckpoint([{ ...saved, id: 'cmp_old' }, reply, saved, reply])
   assert.deepEqual(output.filter(b => b.type === 'text'), text('portable summary'))
   const ctx = host(JSON.parse(JSON.stringify(output)))
   const human = user('new message')
-  const child = user('child result', { kind: 'agent-message', form: 'relay', senderSessionId: 'child' })
-  const prompt = request([checkpoint, child, human])
+  const child = relayFromChild('child result')
+  const settled = childFinished()
+  const prompt = request([checkpoint, child, settled, human])
   const history = await prepareHistory(ctx, prompt, account)
   assert(!history.capture)
-  assert.deepEqual(history.messages.slice(1), [child, human])
+  assert.deepEqual(history.messages.slice(1), [child, settled, human])
+  assert.equal(history.user, human.id)
   const marker = history.messages[0]?.content[0]
   assert(marker?.type === 'text')
   const before = { role: 'developer', content: 'system' }
-  const tail = [wire('child result'), wire('new message'), { type: 'function_call', call_id: 'a' },
+  const tail = [wire('child result'), wire('child finished'), wire('new message'), { type: 'function_call', call_id: 'a' },
     { type: 'function_call_output', call_id: 'a', output: 'done' }]
   const items = [before, wire(marker.text), ...tail]
   assert.deepEqual(history.restore(items), [before, saved, reply, ...tail])
@@ -180,7 +201,7 @@ test('only the most recent compacted window replaces a typed node after restart,
   const again = await prepareHistory(ctx, prompt, account)
   assert.notEqual(again.messages[0]?.content[0], checkpoint.content[0])
   assert.throws(() => history.restore(tail))
-  assert.deepEqual(prompt.messages, [checkpoint, child, human])
+  assert.deepEqual(prompt.messages, [checkpoint, child, settled, human])
 })
 
 test('subsequent compaction can replay a final compaction item without repeating an older answer', async () => {

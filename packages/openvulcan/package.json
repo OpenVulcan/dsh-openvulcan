@@ -1,6 +1,6 @@
 {
   "name": "@openvulcan/dsh-openvulcan",
-  "version": "0.1.16",
+  "version": "0.1.17",
   "description": "Signed model catalogs, per-session account selection, ChatGPT plan sign-in and remote compaction, and OpenAI image tools for DeepSeek Harness.",
   "license": "MIT",
   "type": "module",
@@ -12,7 +12,7 @@
     "./cordis.patch.yml": "./cordis.patch.yml"
   },
   "engines": {
-    "dsh": ">=0.3.0-rc.1 <=0.3.0-rc.5 || >=0.4.0-alpha.1 <=0.4.0-alpha.2"
+    "dsh": ">=0.4.0-rc.1"
   },
   "dsh": {
     "bundle": {

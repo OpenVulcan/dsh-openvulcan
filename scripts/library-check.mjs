@@ -135,8 +135,6 @@ export async function createNativeProvider(page) {
     ['Provider ID', 'ov-fixture'], ['Display name', 'Native Fixture'],
     ['Base URL', 'https://native-fixture.invalid/v1'], ['API key', 'local-test-only'],
     ['Model ID 1', 'fixture/doc'], ['Display name 1', 'Native Doc'],
-    // Earlier hosts reserve 65,536 headroom tokens in addition to output when switching routes.
-    // 旧宿主跨路由时除输出外另留 65,536，测试模型须有正的上下文预算。
     ['Context window 1', '131072'], ['Max output tokens 1', '8192'],
   ]) {
     await page.getByLabel(label, { exact: true }).filter({ visible: true }).fill(value)
