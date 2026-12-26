@@ -1,0 +1,81 @@
+.ov-appearance {
+  container: ov-skin / inline-size;
+  padding: 16px 0;
+  margin: 0;
+  min-width: 0;
+  border: 0;
+  border-bottom: 1px solid var(--dsw-alias-border-l2);
+  color: var(--dsw-alias-label-primary);
+  font-size: 14px;
+}
+.ov-appearance button { font: inherit; cursor: pointer; color: inherit; border: 0; background: transparent; padding: 0; }
+.ov-appearance button:disabled { cursor: default; }
+.ov-appearance button:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
+.ov-skin-title, .ov-appearance [role="switch"] {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 22px;
+}
+.ov-skin-title button { font-size: 13px; color: var(--dsw-alias-link); }
+.ov-skin-title button:hover { text-decoration: underline; }
+.ov-swatches { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 10px 0 16px; }
+.ov-swatches button {
+  display: grid; gap: 6px; background: var(--dsw-alias-card-fill);
+  border-radius: var(--dsw-radius-md); padding: 5px 5px 7px; font-size: 13px;
+  border: 1px solid var(--dsw-alias-border-l2);
+}
+.ov-swatches button:enabled:hover { background: var(--dsw-alias-card-fill-hover); }
+.ov-swatches button[aria-pressed="true"] {
+  border-color: var(--dsw-alias-appearance-selected-border);
+  background: var(--dsw-alias-appearance-selected-fill);
+  font-weight: 600;
+}
+.ov-swatches button > span {
+  display: grid; min-width: 0; overflow: hidden; border-radius: var(--dsw-radius-sm);
+  border: 1px solid var(--dsw-alias-border-l1);
+}
+.ov-swatches svg { grid-area: 1 / 1; width: 100%; height: auto; aspect-ratio: 2.1; }
+.ov-swatches svg + svg { clip-path: polygon(63% 0, 100% 0, 100% 100%, 37% 100%); }
+.ov-appearance [role="switch"] span {
+  display: flex; align-items: center; width: 34px; height: 20px; padding: 3px; box-sizing: border-box;
+  background: var(--dsw-alias-label-tertiary); border-radius: var(--dsw-radius-xl);
+}
+.ov-appearance [role="switch"] span::after { content: ""; width: 14px; height: 14px; border-radius: inherit; background: white; }
+.ov-appearance [aria-checked="true"] span { background: var(--dsw-alias-state-business-primary); justify-content: flex-end; }
+.ov-appearance [role="alert"] { color: var(--dsw-alias-state-error-primary); }
+@container ov-skin (max-width: 440px) {
+  .ov-swatches { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* Only decorate the active skin. Use public slots and semantic markers.
+   只装饰选中的皮肤，使用宿主插槽与语义标识。 */
+html[data-ov-skin] [data-slot="sidebar.brand.name"]::after {
+  content: var(--ov-sidebar-mark) / ""; display: inline-flex; flex: none; align-items: center;
+}
+html[data-ov-skin] [data-slot="conversation.hero.brand.mark"]::after {
+  content: var(--ov-hero-mark) / ""; display: inline-flex; flex: none; align-items: center; margin-left: 8px;
+}
+html[data-ov-skin] [data-conversation-scroll] { background-image: var(--ov-ambient); }
+html[data-ov-skin] .ov-dock { color: var(--dsw-alias-label-primary); }
+html[data-ov-skin] [data-composer-card] {
+  box-shadow: 0 0 0 1px var(--dsw-alias-border-l3), var(--dsw-shadow-lv1);
+}
+html[data-ov-skin] [data-composer-card]:focus-within {
+  box-shadow: 0 0 0 1px var(--dsw-alias-label-tertiary), var(--dsw-shadow-lv3);
+}
+html[data-ov-skin] [data-slot="sidebar"] [role="treeitem"][aria-selected="true"],
+html[data-ov-skin] [data-shortcut-modal="settings"] > nav button[aria-current="true"],
+html[data-ov-skin] .ov-models [data-brand][aria-pressed="true"] {
+  background: var(--dsw-alias-bg-layer-1);
+  box-shadow: inset 2px 0 var(--ov-flame), inset 0 0 0 1px var(--dsw-alias-border-l2);
+}
+html[data-ov-skin] [data-shortcut-modal="settings"] > nav {
+  background: var(--dsw-specific-sidebar-fill);
+  box-shadow: inset -1px 0 var(--dsw-alias-border-l2);
+}
+html[data-ov-skin] [data-shortcut-modal="settings"] > nav button[aria-current="true"] svg { color: var(--ov-flame); }
+html[data-ov-skin] .md-code-block { border: 1px solid var(--dsw-alias-border-l2); }
+html[data-ov-skin] [role="menu"][data-menu-material] { box-shadow: 0 0 0 1px var(--dsw-alias-border-l3), var(--dsw-shadow-lv3); }
+html[data-ov-square] [data-composer-card],
+html[data-ov-square] .ov-models :is(button, input, select, dialog, article, .ov-toolbar, .ov-badge),
+html[data-ov-square] .ov-models [role="switch"]::before,
+html[data-ov-square] .ov-dock { border-radius: 0; }
+html[data-ov-square][data-windows-titlebar] :has(> [data-shell-overlay]) { --dsh-windows-content-radius: 0px; }

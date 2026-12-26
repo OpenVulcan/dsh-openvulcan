@@ -6,9 +6,11 @@ import { ModelPage } from '../../model-manager/page.tsx'
 import { installPicker } from '../../model-manager/account-picker.tsx'
 import { ModelWorkspace } from '../../model-manager/navigation.ts'
 import layout from '../../model-manager/fullscreen.css'
+import { installAppearance, type AppearanceContext } from '../../theme/appearance.tsx'
 
 type Navigation = ConstructorParameters<typeof ModelWorkspace>[0]
 interface Client extends Navigation {
+  inject(names: ['theme', 'configForms'], setup: (scope: AppearanceContext) => void): void
   inject(names: string[], setup: (scope: Parameters<typeof installPicker>[0]) => void): void
   remote: ModelRemote
   settingsSchema: SettingsSchema
@@ -30,6 +32,7 @@ export const inject = ['slots', 'locale', 'remote', 'remote.settings', 'remote.m
 export function apply(ctx: Client) {
   ctx.effect(() => ctx.locale.register(section, { en, zh }), 'OpenVulcan locales')
   const t = ctx.locale.bind(section)
+  ctx.inject(['theme', 'configForms'], scope => installAppearance(scope, t))
   const workspace = new ModelWorkspace(ctx)
   ctx.effect(() => workspace.usage.attach(ctx.remote), 'OpenVulcan usage')
   ctx.inject(['slots', 'modelDirectories'], scope => installPicker(scope, t, workspace))

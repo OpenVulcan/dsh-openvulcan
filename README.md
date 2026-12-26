@@ -1,6 +1,12 @@
 # dsh-openvulcan
 
-DeepSeek Harness 独立插件。0.1.15 支持为原有账号命名，在会话中查看供应商余量，直接打开当前账号的模型设置。已接入的 ChatGPT Responses 协议可通过更新签名清单添加新型号。插件保留服务端压缩、宿主配置和多账号管理，无需 OpenVulcan 账号。
+DeepSeek Harness 独立插件。0.1.16 新增可选的 Vulcan 主题。支持为原有账号命名，在会话中查看供应商余量，直接打开当前账号的模型设置。已接入的 ChatGPT Responses 协议可通过更新签名清单添加新型号。插件保留服务端压缩、宿主配置和多账号管理，无需 OpenVulcan 账号。
+
+## Vulcan 主题
+
+在「设置 → 通用设置 → Vulcan 主题」点选预览卡。亮色和暗色使用固定配色，跟随系统会在这两种配色间自动切换。指挥舱采用深色背景、蓝色网格和橙色强调。主题覆盖会话、侧栏、模型管理和设置页，沿用 Harness 的字体和字号。
+
+首次安装保留原生外观。点击「恢复原生外观」回到原有明暗偏好，也可以直接点上方的原生外观选项。直角界面单独保存，在原生外观下也能使用。主题随主插件提供，无需安装旧版皮肤插件。支持 0.3.0-rc.1 至 rc.5 和 0.4.0-alpha.1、alpha.2，未适配 0.2.x。
 
 ## 模型管理
 
@@ -28,7 +34,7 @@ DeepSeek Harness 独立插件。0.1.15 支持为原有账号命名，在会话�
 支持 0.3.0-rc.1 至 0.3.0-rc.5、0.4.0-alpha.1 和 0.4.0-alpha.2 的 Web 配置。先退出当前 Web 实例，使用插件归档的实际路径。已有用户可在原配置上安装新版。
 
 ~~~powershell
-dsh plugin --profile web add "file:D:/openvulcan/dsh-openvulcan/dist/openvulcan-dsh-openvulcan-0.1.15.tgz"
+dsh plugin --profile web add "file:D:/openvulcan/dsh-openvulcan/dist/openvulcan-dsh-openvulcan-0.1.16.tgz"
 dsh web
 ~~~
 
@@ -127,6 +133,7 @@ dsh plugin --profile web remove @openvulcan/dsh-openvulcan
 
 - packages/core 和 packages/harness 负责模型标识、可见性和配置版本冲突。
 - packages/provider-chatgpt 实现授权、凭据轮换和目录发现，复用 Harness 的 PiAiAdapter。
+- packages/theme 通过 Harness 主题服务注册配色，并在通用设置中提供主题预览和直角开关。
 - packages/model-manager 提供原生模型页的中英文模型库。packages/openvulcan 将宿主和 Web 模块装配为一个 Cordis bundle。
 
 开发环境使用 Harness 支持的 Node.js（本次 24.22.3）、pnpm 12.16.1 和 npm。在仓库根目录执行以下命令。

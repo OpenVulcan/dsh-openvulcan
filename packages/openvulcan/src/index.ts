@@ -10,6 +10,7 @@ import { installCatalog } from '../../model-catalog/host.ts'
 import { installDetails } from '../../harness/details.ts'
 import { automaticWindow, type WindowPreferences } from '../../provider-chatgpt/windows.ts'
 import { installPlan } from '../../provider-chatgpt/host.ts'
+import { appearanceDefaults, skinChoices } from '../../theme/options.ts'
 
 export const inject = ['llm']
 export const Config = z.object({
@@ -17,6 +18,8 @@ export const Config = z.object({
   mediaModels: z.dict(z.boolean()).default({}).volatile(),
   contextWindows: z.dict(z.number().step(1).min(automaticWindow)).default({}).volatile(),
   compactThreshold: z.number().step(1).min(0).default(0).volatile(),
+  skin: z.union(skinChoices).default(appearanceDefaults.skin).volatile(),
+  squareCorners: z.boolean().default(appearanceDefaults.squareCorners).volatile(),
 })
 
 export function apply(ctx: Context, config: {

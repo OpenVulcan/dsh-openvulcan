@@ -11,6 +11,7 @@ import { accountSwitch, createNativeProvider, checkNativeProvider, checkRestored
 import { fixtureKey } from '../tests/images-upstream.mjs'
 import { versions } from './versions.mjs'
 import { dynamic } from './dynamic-check.mjs'
+import { checkTheme, restoreTheme } from './theme-check.mjs'
 
 const selected = process.argv.slice(2)
 const targets = selected.length ? selected : versions
@@ -55,7 +56,10 @@ function harness(version) {
   mkdirSync(dir, { recursive: true })
   const pkg = path.join(dir, 'node_modules/@deepseek-ai/dsh')
   const bin = path.join(pkg, 'lib/bin.js')
-  const options = { env: environment(home), cwd: home, windowsHide: true }
+  // A second install changes the ctime of a shared hard link. DSH watches
+  // that timestamp and would reload another profile mid-interaction.
+  // 并行安装会改变硬链接的 ctime，触发其他宿主在操作途中热重载。
+  const options = { env: { ...environment(home), pnpm_config_package_import_method: 'copy' }, cwd: home, windowsHide: true }
   if (!existsSync(bin)) {
     execSync('npm install --prefer-online --no-audit --no-fund --prefix . @deepseek-ai/dsh@' + version,
       { ...options, cwd: dir, stdio: 'inherit' })
@@ -235,6 +239,7 @@ async function check(version, browser) {
   await web(browser, async page => {
     await button(page, 'Continue').click({ timeout: 35000 })
     await settings(page)
+    await checkTheme(page, home, path.join(base, version))
     await checkUsage(page, home)
     await createNativeProvider(page)
     await page.locator('[data-brand=openai]').click()
@@ -252,6 +257,7 @@ async function check(version, browser) {
   await web(browser, async page => {
     await button(page, /^Select model, current Native Doc/).waitFor({ timeout: 35000 })
     await settings(page)
+    await restoreTheme(page)
     await mediaSelection(page, home, 'check')
     await enable(page, home)
     await checkRestoredWindow(page)
@@ -321,6 +327,7 @@ async function check(version, browser) {
     await button(page, 'Account menu').click()
     await page.getByText('Settings', { exact: true }).click()
     await button(page, 'General').waitFor()
+    assert.equal(await page.locator('.ov-appearance, html:is([data-ov-skin],[data-ov-square])').count(), 0)
     assert.equal(await button(page, 'OpenVulcan').count(), 0)
     await button(page, 'Models').click()
     await button(page, 'Add model provider').waitFor()

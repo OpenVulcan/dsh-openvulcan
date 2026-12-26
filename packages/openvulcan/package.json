@@ -1,6 +1,6 @@
 {
   "name": "@openvulcan/dsh-openvulcan",
-  "version": "0.1.15",
+  "version": "0.1.16",
   "description": "Signed model catalogs, per-session account selection, ChatGPT plan sign-in and remote compaction, and OpenAI image tools for DeepSeek Harness.",
   "license": "MIT",
   "type": "module",
@@ -25,7 +25,9 @@
         "@deepseek-ai/dsh-client-locale",
         "@deepseek-ai/dsh-client-ui-settings",
         "@deepseek-ai/dsh-client-ui-model-selection",
-        "@deepseek-ai/dsh-client-ui-settings-models"
+        "@deepseek-ai/dsh-client-ui-settings-models",
+        "@deepseek-ai/dsh-client-ui-settings-general",
+        "@deepseek-ai/dsh-client-ui-theme"
       ]
     }
   },
