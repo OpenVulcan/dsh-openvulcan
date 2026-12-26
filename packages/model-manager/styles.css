@@ -23,6 +23,12 @@
 .ov-models h2 { margin: 0; font-size: 16px; font-weight: 550; }
 .ov-models p { margin: 0; color: var(--dsw-alias-label-tertiary); }
 .ov-models strong { font-weight: 550; }
+.ov-models .ov-accounts { min-width: 0; display: grid; gap: 12px; padding: 0; margin: 0; border: none; }
+.ov-models .ov-accounts article { padding: 14px; }
+.ov-models .ov-accounts article > .ov-actions:first-child { margin-top: 0; }
+.ov-models .ov-accounts input { min-width: 120px; flex: 1; border: 1px solid var(--dsw-alias-settings-card-stroke); border-radius: 8px; padding: 6px 10px; }
+.ov-models .ov-accounts small { display: block; color: var(--dsw-alias-label-tertiary); }
+.ov-models .ov-accounts .ov-account { padding: 8px 0 0; }
 .ov-models article {
   padding: 0 18px;
   border-radius: var(--dsw-radius-xl);

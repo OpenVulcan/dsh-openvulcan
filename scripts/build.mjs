@@ -1,13 +1,18 @@
 import { build } from 'esbuild'
 import { readFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
 
 const root = 'packages/openvulcan'
 const { name } = JSON.parse(await readFile(root + '/package.json', 'utf8'))
+const sdk = new URL(import.meta.resolve('@deepseek-ai/dsh-llm-pi-ai/src/config.ts'))
+const license = await readFile(new URL('../LICENSE', sdk), 'utf8')
 
 await build({
   entryPoints: [root + '/src/index.ts'],
   outfile: root + '/lib/index.js',
   target: 'node24', bundle: true, platform: 'node', format: 'esm', packages: 'external',
+  alias: { '@deepseek-ai/dsh-llm-pi-ai/src/config.ts': fileURLToPath(sdk) },
+  banner: { js: '/*! @deepseek-ai/dsh-llm-pi-ai profile compiler\n' + license + '\n*/' },
 })
 
 // The Harness page owns React and resolves its own module table.

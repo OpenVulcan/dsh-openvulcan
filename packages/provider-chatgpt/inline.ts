@@ -30,12 +30,12 @@ function excerpts(messages: Messages) {
   return 'Earlier context was compacted by ChatGPT. Recent dialogue excerpts (incomplete):\n' + lines.join('\n')
 }
 
-export function publishInline(session: Session, meter: TokenMeter, subject: string, turn: number) {
+export function publishInline(session: Session, meter: TokenMeter, subject: string, turn: number, provider: string = planId) {
   const messages = session.deriveMessages()
   const index = messages.findLastIndex(m => m.role === 'assistant')
   const assistant = messages[index]
   if (assistant?.role !== 'assistant') return
-  const state = inlineFor(assistant, subject)
+  const state = inlineFor(assistant, subject, provider)
   if (!state || index < 1 || prefixKey(messages.slice(0, index)) !== state.prefix) return
   const first = messages[0]?.role === 'system' ? 1 : 0
   const { nodes } = meter.measure(session)
@@ -60,7 +60,7 @@ export function publishInline(session: Session, meter: TokenMeter, subject: stri
   try {
     const priced = session.append('compaction/summary', {
       compactionId, summary, shadowedRange: { start, end }, shadowedSeqs, shadowedTokenCount,
-      provider: planId, model: assistant.source.model,
+      provider, model: assistant.source.model,
     })
     session.append('user/message', checkpoint, {
       surfaceOp: { op: 'replace', startSeq: start, endSeq: end },
@@ -73,19 +73,20 @@ export function publishInline(session: Session, meter: TokenMeter, subject: stri
   session.append('compaction/end', lifecycle)
 }
 
-export function installInline(ctx: Context, subject: () => string | undefined) {
+export function installInline(ctx: Context, subject: (route: string) => string | undefined) {
   ctx.inject(['tokenMeter'], child => {
     const settle = (session: Session, turn: number, signal: AbortSignal) => {
-      const account = subject()
-      if (!signal.aborted && account && session.requestHeader()?.config.provider === planId) {
-        publishInline(session, child.tokenMeter, account, turn)
+      const provider = session.requestHeader()?.config.provider
+      const account = provider && subject(provider)
+      if (!signal.aborted && provider && account) {
+        publishInline(session, child.tokenMeter, account, turn, provider)
       }
     }
     // Only settled assistant messages own a checkpoint. Run before DSH evaluates
     // pressure and also when the final reply has no subsequent tool step.
     // 只处理已提交的回复。在宿主判断压力前执行，并覆盖没有后续工具步骤的最终回复。
     child.on('agent/pre-step', async ({ agent, turn, signal, modelSelection }, next) => {
-      if (modelSelection.provider === planId) settle(agent.session, turn, signal)
+      if (subject(modelSelection.provider)) settle(agent.session, turn, signal)
       return next()
     }, { prepend: true })
     child.on('agent/turn-stopping', ({ agent, turn, signal }) => settle(agent.session, turn, signal))

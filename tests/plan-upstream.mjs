@@ -176,6 +176,50 @@ function sse(events) {
 
 globalThis.fetch = async (input, init) => {
   const url = input instanceof Request ? input.url : String(input)
+  if (url.startsWith('https://platform.deepseek.com/')) {
+    const reply = biz_data => Response.json({ code: 0, data: { biz_code: 0, biz_data } })
+    if (url.endsWith('/auth_init')) {
+      const { redirect_uri, state } = JSON.parse(init.body)
+      assert.match(redirect_uri, /^http:\/\/127\.0\.0\.1:\d+\/oauth\/callback$/)
+      log({ endpoint: 'platform-login', callback: redirect_uri + '?code=test&state=' + state })
+      return reply({ authorize_url: 'https://platform.deepseek.com/dsh/authorize', authorize_id: 'demo', expires_in: 120 })
+    }
+    if (url.endsWith('/auth_exchange')) {
+      assert.equal(JSON.parse(init.body).code, 'test')
+      return reply({ token: 'test-account-only', authorized_url: 'https://platform.deepseek.com/dsh/authorized' })
+    }
+    if (url.endsWith('/logout')) return reply({})
+    return new Response(null, { status: 404 })
+  }
+  if (url.startsWith('https://api.deepseek.com/')) {
+    const request = new Request(input, init)
+    assert.equal(url, 'https://api.deepseek.com/models')
+    const account = request.headers.get('x-dsh-auth-token') === 'test-account-only'
+    const key = request.headers.get('x-api-key') === 'test-api-only'
+    assert.notEqual(account, key)
+    log({ endpoint: account ? 'platform-models' : 'api-models' })
+    return Response.json({ data: [{ id: 'deepseek-v4-flash' }] })
+  }
+  if (url.startsWith('https://native-fixture.invalid/')) {
+    const request = new Request(input, init)
+    const body = await request.json()
+    assert.equal(body.model, 'fixture/doc')
+    const token = request.headers.get('authorization')
+    const who = token === 'Bearer fixture-second' ? 'secondary' : token === 'Bearer local-test-only' ? 'original' : undefined
+    assert(who, 'Wrong account credential')
+    assert.equal(url, 'https://native-fixture.invalid/v1/chat/completions')
+    log({ endpoint: 'native', who })
+    const text = 'Reply via ' + who
+    const response = { id: 'chatcmpl-test', created: 1000, model: body.model }
+    const usage = { prompt_tokens: 30, completion_tokens: 5, total_tokens: 35 }
+    const message = { role: 'assistant', content: text }
+    if (!body.stream) return Response.json({ ...response, object: 'chat.completion', usage,
+      choices: [{ index: 0, finish_reason: 'stop', message }] })
+    const chunks = [ { delta: message, finish_reason: null }, { delta: {}, finish_reason: 'stop' } ]
+    return new Response(chunks.map(chunk => 'data: ' + JSON.stringify({ ...response, object: 'chat.completion.chunk',
+      choices: [{ index: 0, ...chunk }], ...(chunk.finish_reason && { usage }) }) + '\n\n').join('') + 'data: [DONE]\n\n',
+    { headers: { 'Content-Type': 'text/event-stream' } })
+  }
   if (url.startsWith('https://registry.npmjs.org/@openvulcan%2fmodels')) {
     const { index } = JSON.parse(readFileSync(new URL('../packages/model-catalog/builtin.json', import.meta.url)))
     assert.equal(new Headers(init?.headers).has('authorization'), false)

@@ -85,8 +85,8 @@ export function prefixKey(messages: Messages) {
   return digest(JSON.stringify(messages.map(message => message.id)))
 }
 
-export function inlineFor(message: Message | undefined, subject: string) {
-  if (message?.role !== 'assistant' || message.source.provider !== planId) return
+export function inlineFor(message: Message | undefined, subject: string, provider: string = planId) {
+  if (message?.role !== 'assistant' || message.source.provider !== provider) return
   const replay = message.source.replayState
   if (!object(replay) || !object(replay.response)) return
   const state = replay.response.openvulcanCompaction
@@ -134,9 +134,10 @@ export class InlineCapture {
 const latest = new WeakMap<Session, { id: string; raw?: string }>()
 const batchSize = 64
 
-async function readCheckpoint(session: Session, id: string, signal?: AbortSignal) {
+async function readCheckpoint(session: Session, id: string, provider: string, signal?: AbortSignal) {
+  const route = provider + '/' + id
   const cached = latest.get(session)
-  if (cached?.id === id) return cached.raw
+  if (cached?.id === route) return cached.raw
   // Look up the committed transaction, including inherited events after a fork, once per session.
   // 按事务 ID 定位已提交的原始输出，包含分支继承的历史。缓存随会话释放。
   for (let end = Number(session.seq); end > 0; end -= batchSize) {
@@ -145,10 +146,10 @@ async function readCheckpoint(session: Session, id: string, signal?: AbortSignal
     for (const event of events) {
       const data: unknown = event.data
       if (String(event.type) !== 'compaction/summary' || !object(data) || data.compactionId !== id) continue
-      const block = data.provider === planId && Array.isArray(data.rawOutput) && data.rawOutput.findLast(
+      const block = data.provider === provider && Array.isArray(data.rawOutput) && data.rawOutput.findLast(
         b => object(b) && b.type === 'reasoning' && typeof b.text === 'string' && b.text.startsWith(tag))
       const raw: string | undefined = block ? block.text.slice(tag.length) : undefined
-      latest.set(session, { id, raw })
+      latest.set(session, { id: route, raw })
       return raw
     }
   }
@@ -165,7 +166,7 @@ export async function prepareHistory(ctx: Context, request: GenerateOptions<stri
     if (message.role !== 'user' || !object(source) || source.kind !== 'compact-checkpoint' ||
         typeof source.compactionId !== 'string') continue
     const assistant = messages[index + 1]
-    const inline = inlineFor(assistant, subject)
+    const inline = inlineFor(assistant, subject, request.provider)
     if (inline && inline.id === source.compactionId && assistant?.role === 'assistant') {
       user = inline.user ?? message.id
       priorInput = inline.input
@@ -185,7 +186,7 @@ export async function prepareHistory(ctx: Context, request: GenerateOptions<stri
     }
     user = message.id
     const session = request.sessionId && ctx.get('sessions')?.get(request.sessionId)
-    const raw = session && await readCheckpoint(session, source.compactionId, request.signal)
+    const raw = session && await readCheckpoint(session, source.compactionId, request.provider, request.signal)
     // Text remains portable across accounts, detached requests, older checkpoints and providers.
     // 跨账号、离线请求和旧检查点使用宿主已有的文字摘要，不发送其他账号的加密状态。
     if (!raw) continue

@@ -3,7 +3,7 @@ import { planId, planName, route, type Action, type PlanStatus } from '../provid
 import type { Provider } from '../core/catalog.ts'
 import type { Translate } from './locales.ts'
 
-export function usePlan() {
+export function usePlan(account?: string) {
   const [status, setStatus] = useState<PlanStatus>()
   const [link, setLink] = useState<string>()
   const [busy, setBusy] = useState(false)
@@ -20,7 +20,8 @@ export function usePlan() {
     try {
       const result = await fetch(route + action, {
         method: 'POST', cache: 'no-store', redirect: 'error',
-        headers: { 'X-OpenVulcan': '1', ...(registration ? { 'X-OpenVulcan-Registration': registration } : {}) },
+        headers: { 'X-OpenVulcan': '1', ...(registration ? { 'X-OpenVulcan-Registration': registration } : {}),
+          ...(account && { 'X-OpenVulcan-Account': account }) },
       })
       if (!result.ok) throw new Error()
       const { authorizationUrl, ...next }: PlanStatus = await result.json()
@@ -42,7 +43,7 @@ export function usePlan() {
         setBusy(false)
       }
     }
-  }, [])
+  }, [account])
 
   useEffect(() => {
     const refresh = () => void run('status')

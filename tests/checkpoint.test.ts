@@ -73,6 +73,8 @@ test('inline checkpoints survive serialization, preserve tool/relay order and ca
   assert.equal(turns.begin(resumed, 1, fresh.user)?.value, undefined)
   const foreign = await prepareHistory(host([]), resumed, 'someone else')
   assert.deepEqual(foreign.restore([wire('excerpt')]), [wire('excerpt')])
+  const separate = await prepareHistory(host([]), { ...resumed, provider: 'ov-account-test' }, account)
+  assert.deepEqual(separate.restore([wire('excerpt')]), [wire('excerpt')])
 })
 
 test('inline replacement prices only the submitted prefix once, even when a relay or new user input follows', async () => {
@@ -173,6 +175,10 @@ test('only the most recent compacted window replaces a typed node after restart,
   const items = [before, wire(marker.text), ...tail]
   assert.deepEqual(history.restore(items), [before, saved, reply, ...tail])
   assert.deepEqual(history.restore(items), [before, saved, reply, ...tail])
+  const alternate = await prepareHistory(ctx, { ...prompt, provider: 'ov-account-test' }, account)
+  assert.deepEqual(alternate.restore([wire('portable summary')]), [wire('portable summary')])
+  const again = await prepareHistory(ctx, prompt, account)
+  assert.notEqual(again.messages[0]?.content[0], checkpoint.content[0])
   assert.throws(() => history.restore(tail))
   assert.deepEqual(prompt.messages, [checkpoint, child, human])
 })

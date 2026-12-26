@@ -1,0 +1,162 @@
+import { createHash } from 'node:crypto'
+import type { Context } from '@deepseek-ai/cordis'
+import type { CredentialStore, Provider } from '@earendil-works/pi-ai'
+import { builtinProviders } from '@earendil-works/pi-ai/providers/all'
+import { PiAiAdapter, type PiAiProviderProfile } from '@deepseek-ai/dsh-llm-pi-ai'
+import { APP_IDENTITY, LlmError, resolveImageAttachmentAccess } from '@deepseek-ai/dsh-llm'
+import { getOrCreateAnonymousUserId } from '@deepseek-ai/dsh-anonymous-user-id'
+import { launchEnvironmentOf } from '@deepseek-ai/dsh-launch-environment'
+import { DeepSeekAdapter, catalogModelInfo, isBuiltInCatalog, modelListingURL, PUBLIC_BASE_URL,
+  refuseListedModel, requestModelListing, resolveAdapterOptions, resolveListedCatalog, ModelListingCache,
+  resolveListingTiming, type ModelOverride, type ModelListingOptions, type Options, type ListingView } from '@deepseek-ai/dsh-llm-deepseek'
+import { object } from '../provider-chatgpt/protocol.ts'
+import { planId, planName } from '../provider-chatgpt/contracts.ts'
+import type { AccountSource } from './contracts.ts'
+import type { Profile } from './store.ts'
+import { localAuth } from './login.ts'
+import { resolveProfiles } from './resolver.mjs'
+import { officialId, platformId, PlatformLogin } from './deepseek.ts'
+
+const builtins = new Map(builtinProviders().map(provider => [provider.id as string, provider]))
+export interface Source extends AccountSource { config: PiAiProviderProfile }
+function fingerprint(value: unknown) {
+  return createHash('sha256').update(JSON.stringify(value)).digest('hex')
+}
+
+export function sources(ctx: Context): Source[] {
+  const rows = ctx.llm.listConfigurableProviders()
+  const settings = new Map(ctx.settings.describe().map(s => [String(s.ns), s.value]))
+  const result: Source[] = [{ id: planId, name: planName, binding: planId,
+    config: {}, key: false, oauth: false, interactive: false }]
+  for (const route of rows) {
+    const id = route.provider
+    const deepseek = id === officialId || id === platformId
+    if (route.error || (route.declared === undefined && !deepseek)) continue
+    let value = settings.get(route.settingsNs)
+    for (const segment of route.settingsPath) {
+      value = object(value) && Object.hasOwn(value, segment) ? value[segment] : undefined
+    }
+    if (value === undefined && route.declared !== false) continue
+    if (value !== undefined && !object(value)) continue
+    const config = { ...value } as PiAiProviderProfile
+    delete config.apiKeyEnv
+    if (config.headers && Object.keys(config.headers).some(key => /authorization|cookie|api[-_]?key|token|secret/i.test(key))) continue
+    const native = builtins.get(id)
+    if (route.declared === false && !native) continue
+    if (route.declared && (!config.api || !config.baseURL)) continue
+    if (deepseek) config.baseURL ??= launchEnvironmentOf(ctx)?.get('DEEPSEEK_BASE_URL')?.value ?? PUBLIC_BASE_URL
+    const url = config.baseURL ?? route.defaultBaseURL ?? native?.baseUrl
+    let endpoint: string | undefined
+    if (url) {
+      const target = URL.parse(url)
+      if (!target || target.username || target.password || !['https:', 'http:'].includes(target.protocol)) continue
+      endpoint = target.origin
+      if (id === platformId && endpoint !== new URL(PUBLIC_BASE_URL).origin) continue
+    }
+    const binding = fingerprint([id, route.declared, url, config.api, config.headers])
+    const auth = native?.auth
+    result.push({ id, name: route.displayName, endpoint, binding, config,
+      key: id !== platformId && (!!auth?.apiKey || !native), interactive: id === platformId || !!auth?.apiKey?.login,
+      oauth: !!auth?.oauth && id !== 'openai' && !config.baseURL && !config.api })
+  }
+  return result
+}
+
+function attachmentOptions(ctx: Context) {
+  type ImageResolver = NonNullable<ConstructorParameters<typeof PiAiAdapter>[0]['resolveImageAccess']>
+  const resolveImageAccess: ImageResolver = (store, ref) => resolveImageAttachmentAccess(store,
+    path => ctx.get('fs')?.processPathFromHostPath(path), ref)
+  return { resolveAttachments: () => ctx.get('attachments'), resolveImageAccess }
+}
+
+export function nativeAccount(ctx: Context, row: Profile, source: Source, store: CredentialStore, signal: AbortSignal) {
+  const { id } = row
+  const displayName = source.name + ' · ' + row.label
+  async function requireCredential() {
+    signal.throwIfAborted()
+    const auth = await store.read(id)
+    signal.throwIfAborted()
+    if (!auth) throw new LlmError('Sign in to the selected account.', 'MISSING_CREDENTIAL')
+    return auth
+  }
+  if (row.provider === officialId || row.provider === platformId) {
+    const config = source.config as Options & ModelListingOptions & { modelOverrides?: Record<string, ModelOverride> }
+    const connection = resolveAdapterOptions(config)
+    const origin = new URL(connection.baseURL).origin
+    const changed = () => { if (!signal.aborted) ctx.emit('llm/models-updated', id) }
+    const platform = row.provider === platformId ? new PlatformLogin(ctx.credentials, id, signal, changed) : undefined
+    const credential = async (url: string) => {
+      signal.throwIfAborted()
+      if (new URL(url).origin !== origin) throw new Error('DeepSeek account destination changed.')
+      if (platform) {
+        const auth = await platform.credential(url)
+        if (!auth) return
+        return { ...auth, revoked: AbortSignal.any([auth.revoked, signal]),
+          async onRequestError(error: unknown) {
+            if (error instanceof LlmError && error.failure.status === 401) await auth.reject?.()
+            return error
+          } }
+      }
+      const auth = await requireCredential()
+      if (auth.type !== 'api_key' || !auth.key) throw new Error('Expected DeepSeek API key.')
+      return { headers: { 'x-api-key': auth.key }, revoked: signal }
+    }
+    const follow = origin === new URL(PUBLIC_BASE_URL).origin && isBuiltInCatalog(connection.models)
+    const settings = follow ? { url: modelListingURL(connection.baseURL), ...resolveListingTiming(config, id) } : undefined
+    const cache = new ModelListingCache({ settings: () => settings, credential, changed, now: Date.now,
+      load: requestModelListing, info() {}, warn() { ctx.logger.warn('Cannot refresh DeepSeek model catalog.') } })
+    signal.addEventListener('abort', () => { void cache.dispose() }, { once: true })
+    const overrides = Object.fromEntries(Object.entries(config.modelOverrides ?? {}).map(([key, override]) =>
+      [key, Object.fromEntries(Object.entries(override).filter(([, value]) => value !== undefined &&
+        (!Array.isArray(value) || value.length)))]))
+    function resolve(view?: ListingView) {
+      const catalog = view && resolveListedCatalog({ listing: view.listing?.entries, supported: connection.models,
+        overrides, routeMaxTokens: connection.maxTokens, clientVersion: APP_IDENTITY.version })
+      return { ...connection, models: catalog?.resolution ?? connection.models, catalog }
+    }
+    const adapter = new DeepSeekAdapter({
+      providerName: displayName,
+      options: () => resolve(settings ? cache.current() : undefined),
+      connect: async request => resolve(settings && await cache.view(settings, request)),
+      admit: (active, model) => refuseListedModel(model, active.catalog?.refusals.get(model)),
+      discoverModels: async provider => {
+        const view = settings && await cache.view(settings)
+        if (view && !view.authenticated) return []
+        const { catalog } = resolve(view)
+        return (catalog?.offered ?? connection.models).map(model => catalogModelInfo(provider, model, catalog?.badges.get(model.id)))
+      },
+      resolveAuth: (_, url) => credential(url),
+      missingCredential: () => new LlmError('Sign in to the selected DeepSeek account.', 'MISSING_CREDENTIAL'),
+      resolveUserId: () => getOrCreateAnonymousUserId(),
+      ...attachmentOptions(ctx),
+      prepareExtensions: async () => ({ fields: {}, accept: async () => {} }),
+    })
+    return { adapter, provider: undefined, platform }
+  }
+
+  // Compile under the original id to retain the exact protocol, model overrides
+  // and limits. Only the registration and credential address belong to the alias.
+  // 按原供应商编译协议、模型覆盖和限制，仅路由与凭据使用账号独立标识。
+  const resolved = resolveProfiles({ [row.provider]: source.config }).get(row.provider)
+  const base = resolved?.piProvider
+  if (!base || !resolved) throw new Error('Unavailable account profile.')
+  const models = base.getModels().map(m => ({ ...m, provider: id }))
+  const provider: Provider = {
+    id, name: displayName, baseUrl: base.baseUrl, getModels: () => models, auth: base.auth,
+    stream: (model, context, options) => base.stream({ ...model, provider: row.provider }, context, options),
+    streamSimple: (model, context, options) => {
+      signal.throwIfAborted()
+      return base.streamSimple({ ...model, provider: row.provider }, context, { ...options,
+        signal: options?.signal ? AbortSignal.any([options.signal, signal]) : signal })
+    },
+  }
+  const routes = new Map([[id, { ...resolved, provider: id, displayName, piProvider: provider }]])
+  const adapter = new PiAiAdapter({
+    profiles: () => routes,
+    resolveApiKey: async () => { await requireCredential(); return undefined },
+    auth: { credentials: { ...store, read: async () => requireCredential() }, authContext: localAuth },
+    prepareHeaders: (request, headers) => ctx.waterfall('llm-pi-ai/request-headers', request, headers, () => headers),
+    ...attachmentOptions(ctx),
+  })
+  return { adapter, provider }
+}

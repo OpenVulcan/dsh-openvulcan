@@ -7,6 +7,8 @@ import { PlanAccount } from './account.ts'
 import { PlanAdapter, supported } from './adapter.ts'
 import { installInline } from './inline.ts'
 import { actions, planId, route } from './contracts.ts'
+import { installAccounts } from '../accounts/host.ts'
+import { planKey } from '../accounts/store.ts'
 
 export function installPlan(ctx: Context, flags: () => Visibility, windows: () => WindowPreferences, catalog: Catalog,
   threshold: () => number) {
@@ -20,7 +22,21 @@ export function installPlan(ctx: Context, flags: () => Visibility, windows: () =
     invalidate()
   }, catalog)
   const adapter = new PlanAdapter(ctx, account, flags, windows, threshold)
-  installInline(ctx, () => account.subject)
+  const other = installAccounts(ctx, row => {
+    let version = 0
+    const plan = new PlanAccount(ctx.credentials, supported, () => {
+      if (plan.generation !== version) {
+        version = plan.generation
+        secondary.turns.clear()
+      }
+      ctx.emit('llm/models-updated', row.id)
+    }, catalog, planKey(row.id))
+    const secondary = new PlanAdapter(ctx, plan, flags, windows, threshold, row.id, 'ChatGPT · ' + row.label)
+    secondary.providerInfo = () => ({ id: row.id, name: 'ChatGPT · ' + row.label })
+    const unregister = ctx.llm.registerAdapter([row.id], secondary)
+    return { plan, dispose() { plan.dispose(); unregister() } }
+  })
+  installInline(ctx, id => (id === planId ? account : other.lookup(id))?.subject)
   ctx.llm.registerAdapter([planId], adapter)
   ctx.effect(() => () => account.dispose(), 'OpenVulcan ChatGPT')
   ctx.on('loader/volatile-update', invalidate)
@@ -31,10 +47,18 @@ export function installPlan(ctx: Context, flags: () => Visibility, windows: () =
         async fetch(request) {
           if (request.headers.get('x-openvulcan') !== '1') return new Response(null, { status: 403 })
           const headers = { 'Cache-Control': 'no-store' }
-          try { return Response.json(await account.command(action, request.headers.get('x-openvulcan-registration') ?? undefined), { headers }) }
+          const id = request.headers.get('x-openvulcan-account')
+          const selected = id === null ? account : other.lookup(id)
+          if (!selected || (id !== null && action !== 'status' && !ctx.settings.writable)) return new Response(null, { status: 409, headers })
+          try { return Response.json(await selected.command(action, request.headers.get('x-openvulcan-registration') ?? undefined), { headers }) }
           catch { return new Response(null, { status: 409, headers }) }
         },
       }))
     }
   })
+  return () => {
+    for (const plan of [account, ...other.plans()]) {
+      if (plan.subject) void plan.command('refresh').catch(() => ctx.logger.warn('ChatGPT catalog refresh unavailable.'))
+    }
+  }
 }

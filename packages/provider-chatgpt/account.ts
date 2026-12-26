@@ -7,7 +7,6 @@ import type { Catalog } from '../model-catalog/runtime.ts'
 import type { Action, PlanModel, PlanStatus } from './contracts.ts'
 
 const installation = credentialKey('openvulcan', 'installation')
-const account = credentialKey('openvulcan', 'chatgpt')
 const loginLifetime = 5 * 60_000
 const refreshMargin = 3 * 60_000
 const callbackPath = '/auth/callback'
@@ -63,12 +62,12 @@ export class PlanAccount {
   private discovered: PlanModel[] = []
 
   get models(): PlanModel[] {
-    if (!this.catalog) return this.discovered
+    if (!this.catalog) return this.discovered.filter(model => this.supported.has(model.id))
     const entry = this.catalog.provider('openai')?.entries.find(e => e.id === 'chatgpt-plan')
     const specs = new Map(entry?.models.map(model => [model.id, model]))
     return this.discovered.flatMap(model => {
       const spec = specs.get(model.id)
-      if (!spec) return []
+      if (!spec || (spec.maxOutputTokens === undefined && !this.supported.has(model.id))) return []
       return [{ ...model, spec, window: model.window ?? {
         recommended: spec.contextWindow, maximum: spec.maxContextWindow,
       } }]
@@ -76,7 +75,8 @@ export class PlanAccount {
   }
 
   constructor(private readonly storage: Store, private readonly supported: ReadonlySet<string>,
-    private readonly notify: () => void, private readonly catalog?: Pick<Catalog, 'provider'>) {
+    private readonly notify: () => void, private readonly catalog?: Pick<Catalog, 'provider'>,
+    private readonly account = credentialKey('openvulcan', 'chatgpt')) {
     this.ready = this.load()
   }
 
@@ -93,7 +93,7 @@ export class PlanAccount {
   private async load() {
     const signal = this.lifetime.signal
     try {
-      const { registrations, grant } = saved(await this.storage.readRecord(account))
+      const { registrations, grant } = saved(await this.storage.readRecord(this.account))
       if (signal.aborted) return
       this.registrations = registrations
       if (!grant) return
@@ -114,10 +114,10 @@ export class PlanAccount {
     if (!prior || signal.aborted) throw new Error('Sign in with ChatGPT first.')
     const fresh = (grant: Grant) => grant.expires > Date.now() + refreshMargin
     const matches = (grant?: Grant) => grant && grant.client === prior.client && grant.subject === prior.subject
-    let stored = saved(await this.storage.readRecord(account)).grant
+    let stored = saved(await this.storage.readRecord(this.account)).grant
     if (!stored || !matches(stored)) throw new Error('ChatGPT registration changed.')
     if (!fresh(stored)) {
-      stored = saved(await this.storage.modifyRecord(account, async record => {
+      stored = saved(await this.storage.modifyRecord(this.account, async record => {
         const { grant: current, registrations } = saved(record)
         if (!current || !matches(current)) throw new Error('ChatGPT registration changed.')
         if (fresh(current)) return
@@ -138,8 +138,10 @@ export class PlanAccount {
       const grant = await this.token()
       const { models: listed, invalidWindows } = await discover(grant, signal)
       signal.throwIfAborted()
-      this.discovered = listed.filter(model => this.supported.has(model.id))
-      this.hidden = invalidWindows + listed.length - this.discovered.length
+      // Keep authorized slugs so a later signed update takes effect without signing in again.
+      // 保留账号可见的全部 ID，签名清单更新后无需重新授权。
+      this.discovered = listed
+      this.hidden = invalidWindows
       this.problem = undefined
     } catch {
       if (signal.aborted) return
@@ -212,7 +214,7 @@ export class PlanAccount {
       const grant = await exchangeCode()
       if (attempt !== this.login) return
       attempt.committing = true
-      const updated = await this.storage.modifyRecord(account, async record => {
+      const updated = await this.storage.modifyRecord(this.account, async record => {
         const { grant: current, registrations } = saved(record)
         const existing = registrations.find(r => r.client === grant.client)
         if (current?.client !== this.grant?.client || current?.subject !== this.grant?.subject ||
@@ -242,7 +244,7 @@ export class PlanAccount {
     const active = this.grant
     if (!active) {
       if (this.problem !== 'storage') return
-      await this.storage.deleteRecord(account)
+      await this.storage.deleteRecord(this.account)
       this.registrations = []
       this.problem = undefined
       return
@@ -250,7 +252,7 @@ export class PlanAccount {
     // Take the latest rotated token under the credential lock. Retain only registration identities on disk.
     // 在凭据锁内取到最后一次轮换的令牌，磁盘只保留注册映射。
     let latest: Grant | undefined
-    const updated = await this.storage.modifyRecord(account, async record => {
+    const updated = await this.storage.modifyRecord(this.account, async record => {
       const { grant, registrations } = saved(record)
       if (!grant || grant.client !== active.client || grant.subject !== active.subject) {
         throw new Error('ChatGPT registration changed.')

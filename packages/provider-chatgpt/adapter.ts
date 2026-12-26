@@ -1,4 +1,5 @@
 import type { Context } from '@deepseek-ai/cordis'
+import { isDeepStrictEqual } from 'node:util'
 import type {} from '@deepseek-ai/dsh-fs'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { LlmAdapter, LlmError, resolveImageAttachmentAccess, resolveRetryPolicy,
@@ -18,7 +19,28 @@ const catalog = new Map(native.getModels()
   .map(model => [model.id, model]))
 export const supported = new Set(catalog.keys())
 
-function capabilities({ id, spec }: PlanModel) {
+type ChatModel = ReturnType<typeof native.getModels>[number]
+
+function capabilities({ id, name, spec }: PlanModel): ChatModel {
+  if (spec?.maxOutputTokens !== undefined && spec.responsesFeatures) {
+    const existing = catalog.get(id)
+    const efforts = spec.reasoningEfforts
+    const levels = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
+    // Keep optional native accounting and image metadata only for an exact match.
+    // 同名内置条目只补充计价和图片限制，不能扩大签名清单声明的能力。
+    return {
+      id, name, api: 'openai-responses', provider: planId, baseUrl: api,
+      cost: existing?.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      inputLimits: existing?.inputLimits, input: [...spec.input],
+      contextWindow: spec.contextWindow, maxTokens: spec.maxOutputTokens,
+      reasoning: efforts.length > 0,
+      thinkingLevelMap: Object.fromEntries(levels.map(level => {
+        const wire = level === 'off' ? 'none' : level
+        return [level, efforts.includes(wire) ? wire : null]
+      })),
+      compat: Object.fromEntries(spec.responsesFeatures.map(key => [key, true])),
+    }
+  }
   const entry = catalog.get(id)!
   if (!spec) return entry
   const thinkingLevelMap = { ...entry.thinkingLevelMap }
@@ -67,7 +89,7 @@ type PiProvider = NonNullable<ResolvedPiAiProviderProfile['piProvider']>
 
 function profile(piProvider: PiProvider): ResolvedPiAiProviderProfile {
   return {
-    provider: planId, displayName: planName, piProvider, transport: 'sse', cacheRetention: 'short',
+    provider: piProvider.id, displayName: piProvider.name, piProvider, transport: 'sse', cacheRetention: 'short',
     streamIdleTimeoutMs: defaults.streamIdleTimeoutMs,
     maxRequestImageBytes: defaults.maxRequestImageBytes,
     maxRequestImages: defaults.maxRequestImages,
@@ -85,9 +107,10 @@ export class PlanAdapter extends LlmAdapter {
   constructor(private readonly ctx: Context, private readonly account: PlanAccount,
     private readonly flags: () => Visibility,
     private readonly windows: () => WindowPreferences = () => ({}),
-    private readonly threshold: () => number = () => 0) { super() }
+    private readonly threshold: () => number = () => 0,
+    private readonly routeId: string = planId, private readonly label: string = planName) { super() }
 
-  override providerInfo() { return { id: planId, name: planName } }
+  override providerInfo() { return { id: this.routeId, name: this.label } }
 
   private available() {
     const flags = this.flags()
@@ -97,7 +120,7 @@ export class PlanAdapter extends LlmAdapter {
 
   override async listModels(provider: string) {
     await this.account.initialized()
-    if (provider !== planId) return []
+    if (provider !== this.routeId) return []
     return this.available().map(model => ({
       id: model.id, name: model.name, description: model.description, provider, inputModalities: capabilities(model).input,
     }))
@@ -108,7 +131,9 @@ export class PlanAdapter extends LlmAdapter {
     const accountSignal = this.account.signal
     const turn = request && this.turns.begin(request, generation, history?.user)
     const windows = this.windows()
-    const models = this.available().map(model => {
+    const offered = this.available()
+    const declared = offered.find(item => item.id === modelId)?.spec
+    const models = offered.map(model => {
       const { id, name, window } = model
       const entry = capabilities(model)
       const choice = windows[modelKey({ id: planId }, { id })]
@@ -116,14 +141,14 @@ export class PlanAdapter extends LlmAdapter {
       // A change affects the next preparation, not a request already budgeted by Harness.
       // 当前请求沿用 Harness 准备阶段的预算，改动从下次准备开始生效。
       const contextWindow = id === modelId ? preparedWindow ?? current : current
-      return { ...entry, name, provider: planId, contextWindow,
+      return { ...entry, name, provider: this.routeId, contextWindow,
         compat: { ...entry.compat, supportsMidConvoEffort: false, supportsMaxOutputTokens: false } }
     })
     const limit = this.threshold()
     const active = () => !accountSignal.aborted && this.account.generation === generation &&
-      this.available().some(model => model.id === modelId)
+      this.available().some(model => model.id === modelId && isDeepStrictEqual(model.spec, declared))
     const provider: PiProvider = {
-      id: planId, name: planName, baseUrl: api, getModels: () => models,
+      id: this.routeId, name: this.label, baseUrl: api, getModels: () => models,
       auth: { apiKey: {
         name: planName,
         async resolve({ credential }) {
@@ -171,7 +196,7 @@ export class PlanAdapter extends LlmAdapter {
         })
       },
     }
-    const profiles = new Map([[planId, profile(provider)]])
+    const profiles = new Map([[this.routeId, profile(provider)]])
     return new PiAiAdapter({
       profiles: () => profiles,
       resolveApiKey: async () => {
@@ -210,9 +235,11 @@ export class PlanAdapter extends LlmAdapter {
   override async prepareCall(provider: string, model: string, signal?: AbortSignal) {
     await this.account.initialized()
     const generation = this.account.generation
+    const spec = this.available().find(entry => entry.id === model)?.spec
     const info = await this.resolveModel(provider, model, signal)
     return { model: info, stream: (options: GenerateOptions) => {
-      if (this.account.generation !== generation || options.provider !== provider || options.model !== model) {
+      if (this.account.generation !== generation || options.provider !== provider || options.model !== model ||
+        !this.available().some(entry => entry.id === model && isDeepStrictEqual(entry.spec, spec))) {
         throw new LlmError('ChatGPT registration changed. Select the model again.', 'MISSING_CREDENTIAL')
       }
       return this.dispatch(options, generation, info.context?.contextWindow)
@@ -220,7 +247,7 @@ export class PlanAdapter extends LlmAdapter {
   }
 
   private async *dispatch(options: GenerateOptions, generation: number, preparedWindow?: number) {
-    if (generation !== this.account.generation || options.provider !== planId) {
+    if (generation !== this.account.generation || options.provider !== this.routeId) {
       throw new LlmError('ChatGPT registration changed. Select the model again.', 'MISSING_CREDENTIAL')
     }
     const subject = this.account.subject

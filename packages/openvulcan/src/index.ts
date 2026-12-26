@@ -35,7 +35,8 @@ export function apply(ctx: Context, config: {
   installDetails(ctx)
   let refresh: (() => void) | undefined
   let listMedia: (() => Promise<MediaProvider[]>) | undefined
-  const catalog = installCatalog(ctx, () => refresh?.(), async () => listMedia?.() ?? [])
+  let refreshPlans: (() => void) | undefined
+  const catalog = installCatalog(ctx, () => { refresh?.(); refreshPlans?.() }, async () => listMedia?.() ?? [])
   ctx.inject(['credentials', 'settings', 'fs', 'workingDirectory', 'sandboxPolicy'], child => {
     const invalidate = installToolbox(child, [imageExtension(child, catalog, () => config.mediaModels.get())])
     refresh = invalidate
@@ -48,8 +49,11 @@ export function apply(ctx: Context, config: {
     }, 'OpenVulcan media')
   })
   const flags = () => config.models.get()
-  ctx.inject(['credentials'], child => installPlan(child, flags, () => config.contextWindows.get(), catalog,
-    () => config.compactThreshold.get()))
+  ctx.inject(['credentials', 'settings'], child => {
+    const update = installPlan(child, flags, () => config.contextWindows.get(), catalog, () => config.compactThreshold.get())
+    refreshPlans = update
+    child.effect(() => () => { if (refreshPlans === update) refreshPlans = undefined }, 'OpenVulcan plan refresh')
+  })
   const adapters = new Map<string, LlmAdapter>([[mock.id, new MockAdapter(flags)]])
   for (const provider of providers) {
     const adapter = adapters.get(provider.id)

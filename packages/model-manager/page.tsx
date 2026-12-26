@@ -9,9 +9,22 @@ import { planId } from '../provider-chatgpt/contracts.ts'
 import type { NativeRemote } from '../harness/native.ts'
 import { ModelCatalog } from './catalog.tsx'
 import { Details } from './details.tsx'
+import { Accounts } from './accounts.tsx'
 import styles from './styles.css'
 
-interface Props { t: Translate; remote: NativeRemote; providers: readonly Provider[]; lifetime: AbortSignal }
+type Panel = 'library' | 'catalog' | 'media' | 'accounts'
+interface Props {
+  t: Translate
+  remote: NativeRemote
+  providers: readonly Provider[]
+  lifetime: AbortSignal
+}
+
+const accountPage = section + '/accounts'
+function initialPanel(): Panel {
+  try { return sessionStorage.getItem(accountPage) === '1' ? 'accounts' : 'library' }
+  catch { return 'library' }
+}
 
 function Chevron({ open }: { open: boolean }) {
   return <svg className="ov-chevron" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
@@ -21,7 +34,17 @@ function Chevron({ open }: { open: boolean }) {
 
 export function ModelPage({ remote, providers, t, lifetime }: Props) {
   const plan = usePlan()
-  const [panel, setPanel] = useState<'library' | 'catalog' | 'media'>('library')
+  // A host provider refresh can remount this slot during browser authorization.
+  // 宿主刷新供应商时可能重挂设置页。只保留账号页导航，不在组件外保存密钥或表单。
+  const [panel, show] = useState<Panel>(initialPanel)
+  function setPanel(next: Panel) {
+    try {
+      if (next === 'accounts') sessionStorage.setItem(accountPage, '1')
+      else sessionStorage.removeItem(accountPage)
+    } catch { /* The panel also works with browser storage disabled. */ }
+    show(next)
+    setSaved('')
+  }
   const browsing = panel !== 'library'
   const [view, setView] = useState<Snapshot>()
   const [directory, setDirectory] = useState<Directory>()
@@ -112,14 +135,16 @@ export function ModelPage({ remote, providers, t, lifetime }: Props) {
   return <section className="ov-models" aria-busy={busy} data-openvulcan={section}>
     <style>{styles}</style>
     <header className="ov-heading">
-      <h2>{t(panel === 'media' ? 'mediaManager' : panel === 'catalog' ? 'directory' : 'title')}</h2>
+      <h2>{t(panel === 'accounts' ? 'accounts' : panel === 'media' ? 'mediaManager' : panel === 'catalog' ? 'directory' : 'title')}</h2>
       {browsing ? <button type="button" className="ov-browse" onClick={() => setPanel('library')}>{t('backToModels')}</button>
         : <>
+          <button type="button" onClick={() => setPanel('accounts')}>{t('accounts')}</button>
           <button type="button" onClick={() => setPanel('catalog')}>{t('directory')}</button>
           <button type="button" className="ov-browse" onClick={() => setPanel('media')}>{t('mediaManager')}</button>
         </>}
       <button type="button" onClick={() => end.current?.scrollIntoView({ block: 'start' })}>{t('providers')} ↓</button>
     </header>
+    {panel === 'accounts' && view && <Accounts t={t} writable={view.writable} />}
     {panel === 'media' && view && <MediaManager t={t} view={view} busy={busy}
       toggle={(key, value) => write(() => setMediaModel(remote, view, key, value))} />}
     {panel === 'catalog' && <ModelCatalog remote={remote} t={t} groups={groups} reload={reload}

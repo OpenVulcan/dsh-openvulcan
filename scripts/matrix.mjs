@@ -7,9 +7,10 @@ import { tmpdir } from 'node:os'
 import { stripVTControlCharacters } from 'node:util'
 import { chromium } from 'playwright-core'
 import { login, enable, chat, disconnect, checkPicker, checkDisabled } from './plan-check.mjs'
-import { checkNativeProvider, checkRestoredWindow, mediaSelection } from './library-check.mjs'
+import { accountSwitch, checkNativeProvider, checkRestoredWindow, mediaSelection } from './library-check.mjs'
 import { fixtureKey } from '../tests/images-upstream.mjs'
 import { versions } from './versions.mjs'
+import { dynamic } from './dynamic-check.mjs'
 
 const selected = process.argv.slice(2)
 const targets = selected.length ? selected : versions
@@ -140,6 +141,7 @@ async function send(page, model, prompt, expected) {
 async function check(version, browser) {
   assert.equal(createHash('sha256').update(readFileSync(archive)).digest('hex'), sha256)
   const { cli, web, home } = harness(version)
+  await dynamic(path.join(base, version), path.join(home, 'test-catalog'), node)
   const config = () => cli('web', '--dump-config')
   assert(!config().includes(manifest.name))
   cli('plugin', '--profile', 'web', 'add', 'file:' + archive.replaceAll('\\', '/'))
@@ -222,6 +224,11 @@ async function check(version, browser) {
     await checkNativeProvider(page, home)
   })
   console.log(version, 'restart and Count passed')
+  await web(browser, async page => {
+    await accountSwitch(page, home, true)
+    await accountSwitch(page, home, false)
+  })
+  console.log(version, 'account registration, restart, selection and credentials passed')
   cli('plugin', '--profile', 'web', 'remove', manifest.name)
   assert(!config().includes(manifest.name))
   assert(!readFileSync(path.join(home, 'profiles/web/cordis.patch.yml'), 'utf8').includes(manifest.name))

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { selected } from '../tests/images-upstream.mjs'
+import { builtinProviders, getAllBuiltinModels, getBuiltinModels } from '@earendil-works/pi-ai/providers/all'
 
 const library = page => page.locator('.ov-models')
 const route = (page, name) => library(page).locator('.ov-route').filter({ hasText: name })
@@ -14,7 +15,16 @@ async function selectDefault(page, name, effort) {
   await details.locator('dl').waitFor()
   const reasoning = details.getByRole('combobox', { name: 'Reasoning' })
   if (effort) await reasoning.selectOption(effort)
-  await button(details, 'Set as default').click()
+  const save = button(details, 'Set as default')
+  // Reloading a just-saved host preference can collapse the row before the next click.
+  // 宿主写配置后可能重挂设置页，仅在点击前重新打开收起的详情。
+  const closed = row.and(library(page).locator('[aria-expanded=false]'))
+  await save.or(closed).first().waitFor()
+  if (await closed.isVisible()) {
+    await row.click()
+    if (effort) await reasoning.selectOption(effort)
+  }
+  await save.click()
   await row.locator('.ov-default').waitFor()
   // A remount drops transient saved notices. Check the persisted model and effort,
   // reopening the row without issuing a second settings write.
@@ -123,7 +133,9 @@ export async function checkNativeProvider(page, home) {
     ['Provider ID', 'ov-fixture'], ['Display name', 'Native Fixture'],
     ['Base URL', 'https://native-fixture.invalid/v1'], ['API key', 'local-test-only'],
     ['Model ID 1', 'fixture/doc'], ['Display name 1', 'Native Doc'],
-    ['Context window 1', '65536'], ['Max output tokens 1', '8192'],
+    // Earlier hosts reserve 65,536 headroom tokens in addition to output when switching routes.
+    // 旧宿主跨路由时除输出外另留 65,536，测试模型须有正的上下文预算。
+    ['Context window 1', '131072'], ['Max output tokens 1', '8192'],
   ]) {
     await page.getByLabel(label, { exact: true }).filter({ visible: true }).fill(value)
   }
@@ -135,7 +147,7 @@ export async function checkNativeProvider(page, home) {
   await route(page, 'Native Doc').click()
   await provider.locator('.ov-details dl').waitFor()
   const text = await library(page).innerText()
-  assert.match(text, /65,536/)
+  assert.match(text, /131,072/)
   assert.match(text, /8,192/)
   assert(!text.includes('local-test-only'))
   assert.equal(await library(page).getByRole('switch').count(), 0)
@@ -153,4 +165,65 @@ export async function checkNativeProvider(page, home) {
   await provider.locator('.ov-default').waitFor()
   await filter.selectOption('ov-fixture')
   await route(page, 'Native Doc').locator('.ov-default').waitFor()
+  await button(library(page), 'Accounts').click()
+  const panel = page.locator('.ov-accounts')
+  const source = panel.getByLabel('Account provider')
+  await source.waitFor()
+  const options = await source.locator('option').evaluateAll(items => items.map(item => item.value))
+  const builtin = builtinProviders().map(p => p.id).filter(id => getBuiltinModels(id).length || !getAllBuiltinModels(id).length)
+  for (const id of [...builtin, 'deepseek-official', 'deepseek-account', 'ov-fixture', 'openvulcan-chatgpt']) {
+    assert(options.includes(id), 'Missing account provider: ' + id + ' from ' + options.join(' '))
+  }
+  const add = async (id, label, key) => {
+    await source.selectOption(id)
+    await panel.getByLabel('Account name').fill(label)
+    if (key) await panel.getByLabel('API key').fill(key)
+    const [result] = await Promise.all([
+      page.waitForResponse(response => response.url().endsWith('/api/openvulcan/accounts') &&
+        response.request().postDataJSON()?.action === 'add'),
+      button(panel, 'Add account').click(),
+    ])
+    assert(result.ok(), 'Failed to register ' + id)
+    assert(!key || !(await result.text()).includes(key))
+    const entry = panel.locator('[data-account]').filter({ hasText: label })
+    await entry.waitFor()
+    return entry
+  }
+  const spare = await add('openai', 'Secondary API', 'fixture-spare')
+  await button(spare, 'Remove account').click()
+  await button(spare, 'Remove account').click()
+  await spare.waitFor({ state: 'detached' })
+  await add('deepseek-official', 'API 2', 'test-api-only')
+  const platform = await add('deepseek-account', 'DeepSeek 2')
+  await button(platform, 'Provider sign-in').click()
+  await platform.getByRole('link', { name: 'Open sign-in page' }).waitFor()
+  const events = () => readFileSync(join(home, 'events.jsonl'), 'utf8').trim().split('\n').map(s => JSON.parse(s))
+  const { callback } = events().find(e => e.endpoint === 'platform-login')
+  assert.equal((await fetch(callback, { redirect: 'manual' })).status, 302)
+  await platform.getByText(/Connected/).waitFor()
+  const extra = await add('ov-fixture', 'Second key', 'fixture-second')
+  await button(extra, 'Rename').click()
+  await extra.getByLabel('Account name').fill('Work')
+  await button(extra, 'Save').click()
+  await panel.getByText('Work', { exact: true }).waitFor()
+  await page.screenshot({ path: join(home, 'accounts.png') })
+}
+
+export async function accountSwitch(page, home, secondary) {
+  const trigger = page.getByRole('button', { name: /^Select model, current Native Doc/ })
+  await trigger.waitFor({ timeout: 35000 })
+  await trigger.click()
+  await page.getByRole('menuitem', { name: secondary ? /Account.*Original account/ : /Account.*Work/ }).click()
+  const target = page.getByRole('menuitemradio', { name: secondary ? 'Work' : 'Original account', exact: true })
+  await target.waitFor()
+  await page.screenshot({ path: join(home, 'switch-' + secondary + '.png') })
+  await target.click()
+  await target.waitFor({ state: 'hidden' })
+  await page.locator('[contenteditable=true]').first().fill('Check account ' + secondary)
+  await button(page, 'Send message').click()
+  const who = secondary ? 'secondary' : 'original'
+  await page.getByText('Reply via ' + who, { exact: true }).first().waitFor()
+  const trace = readFileSync(join(home, 'events.jsonl'), 'utf8').trim().split('\n').map(s => JSON.parse(s))
+  assert(trace.some(e => e.endpoint === 'native' && e.who === who))
+  for (const endpoint of ['api-models', 'platform-models']) assert(trace.some(e => e.endpoint === endpoint), endpoint)
 }

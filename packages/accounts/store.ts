@@ -1,0 +1,97 @@
+import type { Credential, CredentialStore } from '@earendil-works/pi-ai'
+import { credentialKey, credentialKeyId, credentialKeyScope, type CredentialProvider, type CredentialRecord } from '@deepseek-ai/dsh-credentials'
+import { randomUUID } from 'node:crypto'
+import { object } from '../provider-chatgpt/protocol.ts'
+import { accountPrefix } from './contracts.ts'
+
+type Store = Pick<CredentialProvider, 'listRecords' | 'readRecord' | 'deleteRecord' | 'modifyRecord'>
+
+export interface Profile {
+  id: string
+  provider: string
+  label: string
+  binding: string
+}
+
+const scope = 'openvulcan-accounts'
+const key = (id: string) => credentialKey(scope, id)
+export const planKey = (id: string) => credentialKey('openvulcan-chatgpt', id)
+
+export function label(value: unknown) {
+  if (typeof value !== 'string' || !value.trim() || value.length > 48 || /[\u0000-\u001f\u007f]/.test(value)) {
+    throw new Error('Invalid account name.')
+  }
+  return value.trim()
+}
+
+function saved(id: string, record: CredentialRecord | undefined) {
+  if (!id.startsWith(accountPrefix) || record?.kind !== 'grant' || !object(record.payload)) throw new Error('Missing account.')
+  const { version, provider, binding, name, auth } = record.payload
+  if (version !== 1 || typeof provider !== 'string' || !provider || typeof binding !== 'string' ||
+    (auth !== undefined && (!object(auth) || (auth.type !== 'api_key' && auth.type !== 'oauth')))) throw new Error('Invalid account.')
+  return { profile: { id, provider, binding, label: label(name) }, auth: auth as Credential | undefined }
+}
+
+function pack(row: Profile, auth?: Credential): CredentialRecord {
+  return { kind: 'grant', payload: { version: 1, name: row.label, provider: row.provider, binding: row.binding,
+    ...(auth && { auth: JSON.parse(JSON.stringify(auth)) }) } }
+}
+
+export async function profiles(store: Store) {
+  const rows: Profile[] = []
+  for (const item of await store.listRecords()) {
+    if (credentialKeyScope(item.key) !== scope) continue
+    const id = credentialKeyId(item.key)
+    const record = await store.readRecord(item.key)
+    if (record) rows.push(saved(id, record).profile)
+  }
+  return rows
+}
+
+export async function add(store: Store, provider: string, binding: string, name: unknown, auth?: Credential) {
+  const row = { id: accountPrefix + randomUUID(), provider, binding, label: label(name) }
+  await store.modifyRecord(key(row.id), async prior => {
+    if (prior) throw new Error('Account already exists.')
+    return pack(row, auth)
+  })
+  return row
+}
+
+export async function rename(store: Store, row: Profile, name: unknown) {
+  const next = { ...row, label: label(name) }
+  await store.modifyRecord(key(row.id), async prior => pack(next, saved(row.id, prior).auth))
+  return next
+}
+
+export async function remove(store: Store, id: string) {
+  await store.deleteRecord(key(id))
+}
+
+// Each grant has a dedicated credential record. Login and token rotation share
+// its lock, and a late refresh cannot recreate an account that was removed.
+// 每个账号独立持有凭据。登录与刷新共用凭据锁，删除后迟到的刷新不可重建记录。
+export function isolated(store: Store, row: Profile): CredentialStore {
+  function check(id: string) {
+    if (id !== row.id) throw new Error('Account route mismatch.')
+  }
+  return {
+    list: async () => [],
+    async read(id) {
+      check(id)
+      return saved(id, await store.readRecord(key(id))).auth
+    },
+    async modify(id, mutate) {
+      check(id)
+      const record = await store.modifyRecord(key(id), async prior => {
+        const { auth, profile } = saved(id, prior)
+        const next = await mutate(auth)
+        return next ? pack(profile, next) : undefined
+      })
+      return saved(id, record).auth
+    },
+    async delete(id) {
+      check(id)
+      await store.modifyRecord(key(id), async prior => pack(saved(id, prior).profile))
+    },
+  }
+}

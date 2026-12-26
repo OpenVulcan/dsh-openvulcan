@@ -30,8 +30,9 @@ function profileAt(value: Value | undefined, path: readonly string[]) {
 function fields(model: ModelSpec) {
   return {
     name: model.name, contextWindow: model.contextWindow, input: model.input,
+    ...(model.maxOutputTokens === undefined ? {} : { maxTokens: model.maxOutputTokens }),
     reasoningEfforts: model.reasoningEfforts.length
-      ? Object.fromEntries(model.reasoningEfforts.map(level => [level, level])) : false,
+      ? Object.fromEntries(model.reasoningEfforts.map(level => [level === 'none' ? 'off' : level, level])) : false,
   } satisfies PiAiModelOverride
 }
 

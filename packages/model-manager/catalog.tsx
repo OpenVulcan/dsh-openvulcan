@@ -109,7 +109,8 @@ export function ModelCatalog({ t, remote, groups, writable, enable, reload }: Pr
             {entry.models.map(model => {
               const row = group?.models.find(item => item.id === model.id)
               return <div key={model.id} className="ov-row">
-                <span><strong>{model.name}</strong><small>{model.id} · {model.contextWindow.toLocaleString()} / {model.maxContextWindow.toLocaleString()}</small></span>
+                <span><strong>{model.name}</strong><small>{model.id} · {model.contextWindow.toLocaleString()} / {model.maxContextWindow.toLocaleString()}
+                  {model.maxOutputTokens && ' · ' + t('output') + ' ' + model.maxOutputTokens.toLocaleString()}</small></span>
                 {native ? <div className="ov-actions">
                   <button type="button" disabled={pending || !writable}
                     onClick={() => void add(entry, model)}>{t(row ? 'supplement' : 'addModel')}</button>
