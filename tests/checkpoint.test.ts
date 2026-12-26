@@ -1,8 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { Context } from '@deepseek-ai/cordis'
-import { BlockAssembler, createUserMessage, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
-import { CompactCapture, prepareHistory } from '../packages/provider-chatgpt/checkpoint.ts'
+import { BlockAssembler, createAssistantMessage, createUserMessage, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
+import { CompactCapture, management, prepareHistory } from '../packages/provider-chatgpt/checkpoint.ts'
+import { publishInline } from '../packages/provider-chatgpt/inline.ts'
+import { TurnState } from '../packages/provider-chatgpt/adapter.ts'
 import { planId } from '../packages/provider-chatgpt/contracts.ts'
 
 const model = 'gpt-6.3-astra'
@@ -18,6 +20,115 @@ const checkpoint = user('portable summary', { kind: 'compact-checkpoint', compac
 const sessionId = 'test' as GenerateOptions['sessionId']
 const request = (messages: GenerateOptions['messages']) => ({ provider: planId, model, sessionId, messages })
 const wire = (label: string) => ({ role: 'user', content: [{ type: 'input_text', text: label }] })
+
+test('normal calls use the selected window, retaining headroom and avoiding immediate recompression', () => {
+  for (const size of [272000, 375000, 500000, 872000]) {
+    const threshold = (prior = 0, limit = 0) => management(size, undefined, limit, prior)[0]!.compact_threshold
+    assert(threshold() > 0 && threshold() < Math.min(size * 0.9, size - 32768))
+    assert(threshold(threshold()) > threshold())
+    assert(threshold(size) < Math.min(size * 0.9, size - 32768))
+    assert.equal(threshold(0, size * 2), threshold())
+    assert(threshold(44000, 32000) > 44000)
+    assert(management(size, 'compaction', 32000, 44000)[0]!.compact_threshold < threshold(0, 32000))
+  }
+})
+
+async function inlineAnswer(input: ReturnType<typeof request>, output: unknown[]) {
+  const history = await prepareHistory(host([]), input, account)
+  const capture = history.inline!
+  capture.observe({ type: 'response.completed', response: { output, usage: { input_tokens: 44000 } } })
+  const stream = async function* (): AsyncGenerator<StreamChunk> {
+    yield { type: 'finish', reason: { kind: 'stop' }, replayState: { response: { kind: 'pi-ai' }, blocks: [{ type: 'text' }] } }
+  }
+  const end = (await Array.fromAsync(capture.record(stream(), account, input))).at(-1)
+  assert(end?.type === 'finish' && end.replayState)
+  return createAssistantMessage({ content: text('assistant text'), source: { provider: planId, model, replayState: end.replayState } })
+}
+
+test('inline checkpoints survive serialization, preserve tool/relay order and carry same-turn routing only', async () => {
+  const first = user('start')
+  const input = request([first])
+  const call = { type: 'function_call', call_id: 'c', name: 'read', arguments: '{}' }
+  const suffix = [saved, { type: 'configuration_update', reasoning: { effort: 'high' } }, call]
+  const answer = await inlineAnswer(input, [reply, { ...saved, id: 'old' }, ...suffix])
+  const state = (answer.source.replayState as { response: { openvulcanCompaction: { id: string } } }).response.openvulcanCompaction
+  const cp = user('excerpt', { kind: 'compact-checkpoint', compactionId: state.id })
+  const child = user('child result', { kind: 'agent-message', form: 'relay', senderSessionId: 'child' })
+  const resumed = request(JSON.parse(JSON.stringify([cp, answer, child])))
+  const history = await prepareHistory(host([]), resumed, account)
+  const marker = history.messages[0]!.content[0]
+  const end = history.messages[1]!.content.at(-1)
+  assert(marker?.type === 'text' && end?.type === 'text')
+  const result = { type: 'function_call_output', call_id: 'c', output: 'ok' }
+  const tail = [result, wire('child result')]
+  const original = [wire(marker.text), reply, call, { ...reply, content: [{ type: 'output_text', text: end.text }] }, ...tail]
+  assert.deepEqual(history.restore(original), [...suffix, ...tail])
+  assert.throws(() => history.restore([wire(marker.text), result]))
+  assert.equal(history.priorInput, 44000)
+  const turns = new TurnState()
+  const prior = turns.begin(input, 1, first.id)!
+  prior.value = 'prior'
+  assert.equal(turns.begin(resumed, 1, history.user)?.value, 'prior')
+  const fresh = await prepareHistory(host([]), request([...resumed.messages, user('next')]), account)
+  assert.equal(turns.begin(resumed, 1, fresh.user)?.value, undefined)
+  const foreign = await prepareHistory(host([]), resumed, 'someone else')
+  assert.deepEqual(foreign.restore([wire('excerpt')]), [wire('excerpt')])
+})
+
+test('inline replacement prices only the submitted prefix once, even when a relay or new user input follows', async () => {
+  const prompt = user('original')
+  const assistant = await inlineAnswer(request([prompt]), [saved, reply])
+  const relay = user('later', { kind: 'agent-message', form: 'relay', senderSessionId: 'child' })
+  const messages = [prompt, assistant, relay, user('new')]
+  const events = messages.map((m, seq) => ({ seq, type: m.role + '/message', data: { message: m } }))
+  const emitted: Array<{ type: string; data: unknown }> = []
+  const session = {
+    surface: { nodes: events.map(e => e.seq), replaceGeneration: 0 },
+    deriveMessages: () => messages, eventAt: (seq: number) => events[seq],
+    append(type: string, data: unknown) {
+      emitted.push({ type, data })
+      if (type === 'user/message') messages[0] = data as ReturnType<typeof user>
+      return { seq: events.length + emitted.length }
+    },
+  } as unknown as Parameters<typeof publishInline>[0]
+  const meter = { measure: () => ({ nodes: events.map(({ seq }) => ({ seq, heuristicTokens: 140, tokens: 803 })) }) } as unknown as Parameters<typeof publishInline>[1]
+  const publish = (subject = account) => publishInline(session, meter, subject, 2)
+  publish('another account')
+  messages[0] = user('edited')
+  publish()
+  assert.equal(emitted.length, 0)
+  messages[0] = prompt
+  publish()
+  publish()
+  assert.deepEqual(emitted.map(e => e.type), ['compaction/start', 'compaction/summary', 'user/message', 'compaction/end'])
+  const summary = emitted.find(e => e.type === 'compaction/summary')!.data
+  assert(summary && typeof summary === 'object')
+  assert('shadowedSeqs' in summary && 'shadowedTokenCount' in summary)
+  assert.deepEqual(summary.shadowedSeqs, [0])
+  assert.equal(summary.shadowedTokenCount, 140)
+  assert(!('usage' in summary) && !('llmStreamCall' in summary) && !JSON.stringify(summary).includes('opaque'))
+  assert.equal(messages.at(-2), relay)
+})
+
+test('inline replay is absent on incomplete attempts, cancelled work and unrelated auxiliary calls', async () => {
+  const input = request([user('request')])
+  const plan = await prepareHistory(host([]), input, account)
+  assert(plan.inline)
+  const finish = async function* (truncated = false): AsyncGenerator<StreamChunk> {
+    yield { type: 'finish', reason: { kind: truncated ? 'max-tokens' : 'stop' }, replayState: { response: { kind: 'pi-ai' } } }
+  }
+  const collect = (truncated = false, signal?: AbortSignal) =>
+    Array.fromAsync(plan.inline!.record(finish(truncated), account, { ...input, signal }))
+  plan.inline.observe({ type: 'response.output_item.done', item: saved })
+  assert(!JSON.stringify(await collect()).includes('opaque'))
+  plan.inline.observe(completed([saved]))
+  assert(!JSON.stringify(await collect(true)).includes('opaque'))
+  await assert.rejects(collect(false, AbortSignal.abort()))
+  plan.inline.observe({ type: 'response.created' })
+  assert(!JSON.stringify(await collect()).includes('opaque'))
+  assert.equal((await prepareHistory(host([]), { ...input, purpose: 'title' }, account)).inline, undefined)
+  assert.equal((await prepareHistory(host([]), { ...input, sessionId: undefined }, account)).inline, undefined)
+})
 
 async function* chunks(stop: 'stop' | 'max-tokens' = 'stop'): AsyncGenerator<StreamChunk> {
   yield { type: 'block-start', index: 3, blockType: 'text' }

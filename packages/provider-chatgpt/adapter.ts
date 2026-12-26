@@ -8,7 +8,7 @@ import { openaiProvider } from '@earendil-works/pi-ai/providers/openai'
 import { enabled, modelKey, type Visibility } from '../core/catalog.ts'
 import { planId, planName, type PlanModel } from './contracts.ts'
 import { effectiveWindow, type WindowPreferences } from './windows.ts'
-import { contextManagement, prepareHistory, type PreparedHistory } from './checkpoint.ts'
+import { management, prepareHistory, type PreparedHistory } from './checkpoint.ts'
 import { api, object } from './protocol.ts'
 import type { PlanAccount } from './account.ts'
 
@@ -35,13 +35,11 @@ interface Turn { id: string; value?: string }
 export class TurnState {
   private readonly sessions = new Map<string, Turn>()
 
-  begin(request: GenerateOptions, registration: number) {
+  begin(request: GenerateOptions, registration: number, user?: string) {
     const session = request.sessionId
     if (!session || request.purpose) return
-    const user = request.messages.findLast(msg => msg.role === 'user' && msg.source?.kind === 'user') ??
-      request.messages.findLast(msg => msg.role === 'user' && String(msg.source?.kind) === 'compact-checkpoint')
-    if (!user?.id) return
-    const id = JSON.stringify([registration, request.model, user.id])
+    if (!user) return
+    const id = JSON.stringify([registration, request.model, user])
     const last = this.sessions.get(session)
     const turn: Turn = last?.id === id ? last : { id }
     this.sessions.delete(session)
@@ -86,7 +84,8 @@ export class PlanAdapter extends LlmAdapter {
 
   constructor(private readonly ctx: Context, private readonly account: PlanAccount,
     private readonly flags: () => Visibility,
-    private readonly windows: () => WindowPreferences = () => ({})) { super() }
+    private readonly windows: () => WindowPreferences = () => ({}),
+    private readonly threshold: () => number = () => 0) { super() }
 
   override providerInfo() { return { id: planId, name: planName } }
 
@@ -107,7 +106,7 @@ export class PlanAdapter extends LlmAdapter {
   private adapter(modelId: string, request?: GenerateOptions, preparedWindow?: number, history?: PreparedHistory) {
     const generation = this.account.generation
     const accountSignal = this.account.signal
-    const turn = request && this.turns.begin(request, generation)
+    const turn = request && this.turns.begin(request, generation, history?.user)
     const windows = this.windows()
     const models = this.available().map(model => {
       const { id, name, window } = model
@@ -120,6 +119,7 @@ export class PlanAdapter extends LlmAdapter {
       return { ...entry, name, provider: planId, contextWindow,
         compat: { ...entry.compat, supportsMidConvoEffort: false, supportsMaxOutputTokens: false } }
     })
+    const limit = this.threshold()
     const active = () => !accountSignal.aborted && this.account.generation === generation &&
       this.available().some(model => model.id === modelId)
     const provider: PiProvider = {
@@ -142,10 +142,11 @@ export class PlanAdapter extends LlmAdapter {
           onPayload(payload) {
             const body = planPayload(payload)
             if (history) body.input = history.restore(body.input)
-            return history?.capture ? { ...body, context_management: contextManagement } : body
+            return { ...body, context_management: management(model.contextWindow, request?.purpose, limit, history?.priorInput) }
           },
           onProviderStreamEvent(event, used) {
             history?.capture?.observe(event)
+            history?.inline?.observe(event)
             return opts.onProviderStreamEvent?.(event, used)
           },
           headers: { ...opts.headers, ...(turn?.value ? { [stateHeader]: turn.value } : {}) },
@@ -231,6 +232,7 @@ export class PlanAdapter extends LlmAdapter {
     const stream = this.adapter(options.model, options, preparedWindow, history).stream({ ...options, messages: history.messages })
     if (history.capture) yield* history.capture.record(stream, subject,
       options.signal ? AbortSignal.any([signal, options.signal]) : signal)
+    else if (history.inline) yield* history.inline.record(stream, subject, options)
     else yield* stream
   }
 

@@ -1,13 +1,13 @@
 # dsh-openvulcan
 
-DeepSeek Harness 独立插件。0.1.9 区分 npm 清单缺失、访问被拒和网络故障。支持 ChatGPT 套餐原生远端压缩。插件将 ChatGPT 套餐登录、原生供应商的可用模型和两个本地模拟模型整合到 Harness 的「设置 → 模型」。无需 OpenVulcan 账号。
+DeepSeek Harness 独立插件。0.1.10 支持 ChatGPT 套餐在推理和工具调用过程中进行服务端压缩。插件将 ChatGPT 套餐登录、原生供应商的可用模型和两个本地模拟模型整合到 Harness 的「设置 → 模型」。无需 OpenVulcan 账号。
 
 ## 安装或升级
 
-支持 0.3.0-rc.1 至 0.3.0-rc.5、0.4.0-alpha.1 和 0.4.0-alpha.2 的 Web 配置。先退出当前 Web 实例，使用插件归档的实际路径。0.1.0 至 0.1.8 用户可在原配置上安装新版。
+支持 0.3.0-rc.1 至 0.3.0-rc.5、0.4.0-alpha.1 和 0.4.0-alpha.2 的 Web 配置。先退出当前 Web 实例，使用插件归档的实际路径。0.1.0 至 0.1.9 用户可在原配置上安装新版。
 
 ~~~powershell
-dsh plugin --profile web add "file:D:/openvulcan/dsh-openvulcan/dist/openvulcan-dsh-openvulcan-0.1.9.tgz"
+dsh plugin --profile web add "file:D:/openvulcan/dsh-openvulcan/dist/openvulcan-dsh-openvulcan-0.1.10.tgz"
 dsh web
 ~~~
 
@@ -60,10 +60,12 @@ dsh web
 
 ## ChatGPT 套餐远端压缩
 
-使用本插件的 ChatGPT 套餐模型时，可在空闲会话输入 `/compact`。自动压缩沿用 Harness 的预算、保留范围和超限恢复策略。若另行指定摘要模型，由实际执行压缩的供应商处理。
+ChatGPT 套餐的每个 `/v1/responses` 请求都启用 [context_management](https://developers.openai.com/api/docs/guides/compaction/)，保持流式响应和 `store: false`。工具回传和使用该套餐的子代理都适用。其他供应商沿用原有策略。
 
-- 仅在 Harness 发起压缩时，插件向现有 `/v1/responses` 请求添加 [context_management](https://developers.openai.com/api/docs/guides/compaction/)，保持 `store: false`。压缩请求自身的阈值不改变日常对话的窗口大小。短请求没有返回加密项时，继续用该次响应里的文字摘要。
-- 同一响应可能有多个压缩项。插件把最后一个及其后续内容与文字摘要一起保存在 Harness 会话中。用同一账号继续时，插件会在原位置还原这段上下文。排队输入、子代理回流和保留区内的工具结果仍由宿主按顺序管理。切换账号或使用其他供应商时，只使用宿主可见的文字摘要。
+- 初始阈值在宿主默认压力线前留出窗口的 10%。例如 272K 窗口下为 212,032。高级配置可在 `openvulcan-models` 的 `config.compactThreshold` 设置较低的初始 token 数，默认 0 表示自动。长用户消息可能在压缩后仍占用大量上下文。收到压缩项后，插件会根据该次输入用量适当提高后续阈值，保留宿主的安全余量。
+- 只采用已提交回复中的最后一个压缩项及其后续输出。插件在下一步预算检查前或本轮结束时，通过宿主压缩事务替换已覆盖的输入，保留其后的工具结果、插队消息和子代理回流。界面先按历史变化估算，下一次实际用量返回后校准。累计消耗不扣减，也不重复计入摘要调用。
+- 原始历史保留在会话日志。加密项只在同一 ChatGPT 账号下回放。普通回复没有单独的文字摘要，切换账号或供应商时只能使用有限的对话摘录及其后续消息，重要信息建议另行保留。
+- 可以在空闲时输入 `/compact`。宿主的预算保护、模型切换和超限恢复仍有效。宿主发起的摘要请求继续保存文字摘要，配置了独立摘要模型时由该模型处理。
 - 恢复会话需保留完整的 Harness 会话记录。分享或导出日志前请检查其中的用户消息、工具输出和压缩记录。旧版会话仍可使用原摘要，下次压缩时自动采用新流程。
 
 ## ChatGPT 套餐

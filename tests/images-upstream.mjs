@@ -86,7 +86,7 @@ export function imageTurn(body, tools, response, log) {
   return toolRequest(response, prefix + step, tool, full ? payload.replaceAll('ov-', 'full-ov-') : payload)
 }
 
-function toolRequest(response, id, tool, args) {
+export function toolRequest(response, id, tool, args) {
   const item = { type: 'function_call', id: 'fc_' + id, call_id: id, name: tool, arguments: args, status: 'completed' }
   return [
     { type: 'response.created', response: { ...response, status: 'in_progress', output: [] } },

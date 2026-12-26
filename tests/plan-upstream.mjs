@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { createHash, generateKeyPairSync, sign } from 'node:crypto'
 import assert from 'node:assert/strict'
 
-import { imageAPI, imageTurn } from './images-upstream.mjs'
+import { imageAPI, imageTurn, toolRequest } from './images-upstream.mjs'
 
 const home = process.env.DSH_HOME
 const plan = 'https://api.openai.com/v1'
@@ -84,7 +84,30 @@ function stream(body, headers) {
   const id = 'msg_test'
   const tools = body.tools ?? body.input.find(item => item.type === 'additional_tools')?.tools
   const history = JSON.stringify(body.input)
-  if (body.context_management) return compact(body, headers)
+  const [policy] = body.context_management
+  assert.equal(policy.type, 'compaction')
+  if (policy.compact_threshold === 1024) return compact(body, headers)
+  assert(policy.compact_threshold > 1024 && policy.compact_threshold < 239232)
+  if (tools?.length && history.includes('Inline remote probe')) {
+    assert(!history.includes('cmp_inline'), 'Stale input resent with compacted history')
+    const events = toolRequest({ id: 'resp_inline', model: body.model, status: 'completed',
+      usage: { input_tokens: 240000, output_tokens: 12, total_tokens: 240012 } },
+    'call_after_compact', 'vulcan_tools_call', JSON.stringify({ name: 'image_gen', type: 'help', params: {} }))
+    const marker = { type: 'compaction', id: 'cmp_inline', encrypted_content: 'sealed-inline' }
+    for (const item of events) if ('output_index' in item) item.output_index++
+    events.splice(1, 0, { type: 'response.output_item.done', output_index: 0, item: marker })
+    events.at(-1).response.output.unshift(marker)
+    log({ endpoint: 'inline', threshold: policy.compact_threshold })
+    return sse(events)
+  }
+  const recovered = tools?.length && history.includes('cmp_inline')
+  if (recovered) {
+    assert.equal(headers.get('x-codex-turn-state'), history.includes('Probe after restart') ? null : 'fixture-state')
+    assert(!history.includes('OpenVulcan overflow') && !history.includes('cmp_2'))
+    assert.deepEqual(body.input.filter(i => i.call_id === 'call_after_compact').map(i => i.type),
+      ['function_call', 'function_call_output'])
+    log({ endpoint: 'inline-result', restart: history.includes('Probe after restart') })
+  }
   const retry = tools?.length && history.includes('OpenVulcan overflow')
   if (retry && !history.includes('opaque-fixture-2')) {
     log({ endpoint: 'overflow' })
@@ -103,7 +126,8 @@ function stream(body, headers) {
     assert(!history.includes('call_full_'))
     log({ endpoint: 'restored-window', session: headers.get('session-id'), turn: headers.get('x-codex-turn-state') })
   }
-  const completion = retry ? 'Overflow recovery completed' : history.includes('OpenVulcan integration disabled') ? 'Disabled model checked'
+  const completion = recovered ? (history.includes('Probe after restart') ? 'Inline restart verified' : 'Inline verified')
+    : retry ? 'Overflow recovery completed' : history.includes('OpenVulcan integration disabled') ? 'Disabled model checked'
     : history.includes('OpenVulcan integration full') ? 'Full access completed' : 'Plan stream accepted'
   const text = tools?.length ? completion : 'Fixture title'
   const item = { id, role: 'assistant', type: 'message', status: 'completed',
@@ -136,6 +160,11 @@ function stream(body, headers) {
     { type: 'response.output_item.done', item, output_index: 0 },
     { type: 'response.completed', response },
   ]
+  if (recovered && history.includes('Probe after restart')) {
+    const marker = { type: 'compaction', id: 'cmp_final', encrypted_content: 'sealed-final' }
+    events.splice(-1, 0, { type: 'response.output_item.done', output_index: 1, item: marker })
+    events.at(-1).response.output.push(marker)
+  }
   return sse(events)
 }
 

@@ -20,12 +20,14 @@ export const Config = z.object({
   models: z.dict(z.boolean()).default({}).volatile(),
   mediaModels: z.dict(z.boolean()).default({}).volatile(),
   contextWindows: z.dict(z.number().step(1).min(automaticWindow)).default({}).volatile(),
+  compactThreshold: z.number().step(1).min(0).default(0).volatile(),
 })
 
 export function apply(ctx: Context, config: {
   models: { get(): Visibility }
   mediaModels: { get(): Visibility }
   contextWindows: { get(): WindowPreferences }
+  compactThreshold: { get(): number }
 }) {
   ctx.inject(['settings'], child => {
     child.effect(() => child.settings.configure({ auto: false }, ctx.fiber))
@@ -46,7 +48,8 @@ export function apply(ctx: Context, config: {
     }, 'OpenVulcan media')
   })
   const flags = () => config.models.get()
-  ctx.inject(['credentials'], child => installPlan(child, flags, () => config.contextWindows.get(), catalog))
+  ctx.inject(['credentials'], child => installPlan(child, flags, () => config.contextWindows.get(), catalog,
+    () => config.compactThreshold.get()))
   const adapters = new Map<string, LlmAdapter>([[mock.id, new MockAdapter(flags)]])
   for (const provider of providers) {
     const adapter = adapters.get(provider.id)

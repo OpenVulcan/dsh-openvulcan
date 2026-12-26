@@ -5,9 +5,11 @@ import type { Visibility } from '../core/catalog.ts'
 import type { WindowPreferences } from './windows.ts'
 import { PlanAccount } from './account.ts'
 import { PlanAdapter, supported } from './adapter.ts'
+import { installInline } from './inline.ts'
 import { actions, planId, route } from './contracts.ts'
 
-export function installPlan(ctx: Context, flags: () => Visibility, windows: () => WindowPreferences, catalog: Catalog) {
+export function installPlan(ctx: Context, flags: () => Visibility, windows: () => WindowPreferences, catalog: Catalog,
+  threshold: () => number) {
   const invalidate = () => ctx.emit('llm/models-updated', planId)
   let generation = 0
   const account = new PlanAccount(ctx.credentials, supported, () => {
@@ -17,7 +19,8 @@ export function installPlan(ctx: Context, flags: () => Visibility, windows: () =
     }
     invalidate()
   }, catalog)
-  const adapter = new PlanAdapter(ctx, account, flags, windows)
+  const adapter = new PlanAdapter(ctx, account, flags, windows, threshold)
+  installInline(ctx, () => account.subject)
   ctx.llm.registerAdapter([planId], adapter)
   ctx.effect(() => () => account.dispose(), 'OpenVulcan ChatGPT')
   ctx.on('loader/volatile-update', invalidate)

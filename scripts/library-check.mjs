@@ -16,7 +16,11 @@ async function selectDefault(page, name, effort) {
   if (effort) await reasoning.selectOption(effort)
   await button(details, 'Set as default').click()
   await row.locator('.ov-default').waitFor()
-  await library(page).getByRole('status').waitFor()
+  // A remount drops transient saved notices. Check the persisted model and effort,
+  // reopening the row without issuing a second settings write.
+  // 重挂载会清空临时提示。只展开检查已保存的模型和强度，不重复写入。
+  if (await row.getAttribute('aria-expanded') !== 'true') await row.click()
+  await details.locator('dl').waitFor()
   if (effort) assert.equal(await reasoning.inputValue(), effort)
 }
 
@@ -29,8 +33,11 @@ const capacity = page => library(page).locator('.ov-details dl div').filter({ ha
 async function expectCapacity(page, tokens) {
   const expected = capacity(page).filter({ hasText: tokens.toLocaleString('en-US') })
   const closed = library(page).locator('.ov-route[aria-expanded=false]:enabled').filter({ hasText: 'GPT-6.3 Astra' })
-  await expected.or(closed).first().waitFor()
-  if (await closed.isVisible()) await closed.click()
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await expected.or(closed).first().waitFor()
+    if (await expected.isVisible()) return
+    if (await closed.isVisible()) await closed.click()
+  }
   await expected.waitFor()
 }
 
