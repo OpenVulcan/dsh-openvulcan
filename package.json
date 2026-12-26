@@ -1,0 +1,27 @@
+{
+  "name": "dsh-openvulcan",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.16.1",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "check": "tsc --noEmit",
+    "test": "node --import tsx --test tests/*.test.ts",
+    "pack:dsh": "pnpm check && pnpm build && node scripts/pack.mjs",
+    "test:matrix": "node scripts/matrix.mjs"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "4.2.1",
+    "@deepseek-ai/cordis-plugin-loader": "1.2.1",
+    "@deepseek-ai/dsh-error": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-llm": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-settings": "0.3.0-rc.1",
+    "@deepseek-ai/schemastery": "~3.20.0",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.2.0",
+    "esbuild": "^0.27.0",
+    "playwright-core": "1.61.1",
+    "tsx": "^4.21.0",
+    "typescript": "~5.9.3"
+  }
+}

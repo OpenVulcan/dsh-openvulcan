@@ -1,0 +1,193 @@
+import assert from 'node:assert/strict'
+import { spawn, execFileSync, execSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+import { stripVTControlCharacters } from 'node:util'
+import { chromium } from 'playwright-core'
+import { versions } from './versions.mjs'
+
+const selected = process.argv.slice(2)
+const targets = selected.length ? selected : versions
+assert(targets.every(v => versions.includes(v)), 'Unsupported matrix version')
+const manifest = JSON.parse(readFileSync('packages/openvulcan/package.json'))
+const filename = manifest.name.slice(1).replace('/', '-') + '-' + manifest.version + '.tgz'
+const archive = path.resolve('dist', filename)
+const sha256 = createHash('sha256').update(readFileSync(archive)).digest('hex')
+const base = path.resolve('.matrix')
+mkdirSync(base, { recursive: true })
+const run = mkdtempSync(path.join(base, 'run-'))
+const node = process.env.MATRIX_NODE || process.execPath
+console.log('Run:', run, '\nSHA256:', sha256)
+
+function environment(home) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
+    !/^DSH_|^DEEPSEEK_|^npm_|(?:KEY|SECRET|TOKEN|PASSWORD)$/i.test(key)))
+  const pathKey = Object.keys(env).find(k => k.toLowerCase() === 'path') ?? 'PATH'
+  env[pathKey] = path.dirname(node) + path.delimiter + env[pathKey]
+  return { ...env, DSH_HOME: home, DSH_AGENTS_HOME: path.join(home, 'agents'), DSH_TELEMETRY_MODE: 'DISABLED' }
+}
+
+function harness(version) {
+  const home = path.join(run, version)
+  mkdirSync(home)
+  const dir = path.join(base, version)
+  mkdirSync(dir, { recursive: true })
+  const pkg = path.join(dir, 'node_modules/@deepseek-ai/dsh')
+  const bin = path.join(pkg, 'lib/bin.js')
+  const options = { env: environment(home), cwd: home, windowsHide: true }
+  if (!existsSync(bin)) {
+    execSync('npm install --prefer-online --no-audit --no-fund --prefix . @deepseek-ai/dsh@' + version,
+      { ...options, cwd: dir, stdio: 'inherit' })
+  }
+  assert.equal(JSON.parse(readFileSync(path.join(pkg, 'package.json'))).version, version)
+  function cli(...args) {
+    return execFileSync(node, [bin, ...args], { ...options, encoding: 'utf8', timeout: 90000 })
+  }
+
+  async function web(browser, test) {
+    const host = spawn(node, [bin, 'web', '--host', '127.0.0.1', '--port', '0', '--no-open'], options)
+    const exited = new Promise(resolve => host.once('exit', resolve))
+    const context = await browser.newContext({ locale: 'en-US', viewport: { width: 1260, height: 800 } })
+    const page = await context.newPage()
+    page.setDefaultTimeout(10000)
+    const errors = []
+    page.on('pageerror', e => errors.push(e.message))
+    let log = ''
+    try {
+      const url = await new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => reject(new Error('Web startup timed out')), 35000)
+        timeout.unref()
+        host.on('error', reject)
+        host.once('exit', code => reject(new Error('Web exited: ' + code)))
+        for (const pipe of [host.stdout, host.stderr]) pipe.on('data', chunk => {
+          log += stripVTControlCharacters(chunk.toString())
+          const url = log.match(/http:\/\/127\.0\.0\.1:\d+\S*(?=\r?\n)/)?.[0]
+          if (url) { clearTimeout(timeout); resolve(url) }
+        })
+      })
+      await page.goto(url)
+      await test(page, home)
+      assert.deepEqual(errors, [])
+    } catch (err) {
+      await page.screenshot({ path: path.join(home, 'failure.png') }).catch(() => {})
+      const summary = [log.slice(-900), (await page.locator('body').innerText().catch(() => '')).slice(-600),
+        ...errors, err.message].join('\n').replace(/http\S+|[\w-]{40,}/g, '[redacted]')
+      throw new Error(summary)
+    } finally {
+      await context.close()
+      host.kill()
+      await exited
+    }
+  }
+  return { cli, web, home }
+}
+
+function button(page, name) {
+  if (name === 'OpenVulcan') return page.getByText(name, { exact: true })
+  if (name === 'Mock Echo' || name === 'Mock Count') return page.getByRole('menuitemradio', { name, exact: true })
+  return page.getByRole('button', { name, exact: typeof name === 'string' })
+}
+const modelButton = page => button(page, /^Select model/)
+const countToggle = page => page.getByRole('switch', { name: 'Mock Count' })
+
+async function settings(page) {
+  await button(page, 'Account menu').click()
+  await page.getByText('Settings', { exact: true }).click()
+  await button(page, 'OpenVulcan').click()
+  await countToggle(page).waitFor()
+}
+
+async function changeCount(page, value) {
+  const toggle = countToggle(page)
+  assert.equal(await toggle.getAttribute('aria-checked'), String(!value))
+  await toggle.click()
+  await page.getByRole('switch', { name: 'Mock Count', checked: value }).waitFor()
+  await page.getByLabel('Settings', { exact: true }).getByRole('button', { name: 'Close', exact: true }).click()
+}
+
+async function picker(page, count) {
+  await modelButton(page).click()
+  const submenu = page.getByText('Model', { exact: true })
+  await submenu.or(button(page, 'Mock Echo')).first().waitFor()
+  if (await submenu.isVisible()) await submenu.click()
+  await button(page, 'Mock Echo').waitFor()
+  if (count) await button(page, 'Mock Count').waitFor()
+  else assert.equal(await button(page, 'Mock Count').count(), 0)
+}
+
+async function send(page, model, prompt, expected) {
+  await button(page, model).click()
+  await page.keyboard.press('Escape')
+  await button(page, new RegExp('^Select model, current ' + model)).waitFor()
+  await page.locator('[contenteditable=true]').first().fill(prompt)
+  await button(page, 'Send message').click()
+  await page.getByText(model + ' · ' + expected, { exact: true }).waitFor()
+}
+
+async function check(version, browser) {
+  assert.equal(createHash('sha256').update(readFileSync(archive)).digest('hex'), sha256)
+  const { cli, web, home } = harness(version)
+  const config = () => cli('web', '--dump-config')
+  assert(!config().includes(manifest.name))
+  cli('plugin', '--profile', 'web', 'add', 'file:' + archive.replaceAll('\\', '/'))
+  assert(config().includes(manifest.name))
+  for (const file of ['lib/client.js', 'lib/index.js']) {
+    assert.deepEqual(readFileSync(path.join(home, 'profiles/web/node_modules', manifest.name, file)),
+      readFileSync(path.join('dist/package', file)))
+  }
+  console.log(version, 'installed')
+  await web(browser, async page => {
+    await button(page, 'Continue').click()
+    await picker(page, true)
+    await page.screenshot({ path: path.join(home, 'picker.png') })
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    await settings(page)
+    await page.screenshot({ path: path.join(home, 'settings.png') })
+    await changeCount(page, false)
+    await picker(page, false)
+    await send(page, 'Mock Echo', 'Harness ' + version, 'Harness ' + version)
+    await page.screenshot({ path: path.join(home, 'echo.png') })
+  })
+  console.log(version, 'picker, toggle and Echo passed')
+  await web(browser, async page => {
+    await button(page, /^Select model, current Mock Echo/).waitFor()
+    await settings(page)
+    await changeCount(page, true)
+    await picker(page, true)
+    await send(page, 'Mock Count', 'A火🌋', '3')
+    await page.screenshot({ path: path.join(home, 'count.png') })
+  })
+  console.log(version, 'restart and Count passed')
+  cli('plugin', '--profile', 'web', 'remove', manifest.name)
+  assert(!config().includes(manifest.name))
+  assert(!readFileSync(path.join(home, 'profiles/web/cordis.patch.yml'), 'utf8').includes(manifest.name))
+  await web(browser, async page => {
+    await button(page, 'Account menu').click()
+    await page.getByText('Settings', { exact: true }).click()
+    await button(page, 'General').waitFor()
+    assert.equal(await button(page, 'OpenVulcan').count(), 0)
+    await page.getByLabel('Settings', { exact: true }).getByRole('button', { name: 'Close', exact: true }).click()
+    await modelButton(page).waitFor()
+  })
+  console.log(version, 'uninstalled')
+}
+
+const browser = await chromium.launch({ headless: true })
+const results = {}
+try {
+  for (const version of targets) {
+    try {
+      await check(version, browser)
+      results[version] = 'pass'
+    } catch (error) {
+      results[version] = 'fail'
+      console.error(version, error.message)
+      process.exitCode = 1
+    }
+    writeFileSync(path.join(run, 'results.json'), JSON.stringify({ sha256, results }, null, 2))
+  }
+} finally {
+  await browser.close()
+}

@@ -1,0 +1,64 @@
+.ov-models {
+  max-width: 720px;
+  color: var(--dsw-alias-label-primary);
+  display: grid;
+  gap: 20px;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.ov-models h2 { margin: 0 0 6px; font-size: 16px; font-weight: 550; }
+.ov-models p { margin: 0; color: var(--dsw-alias-label-tertiary); }
+.ov-models strong { font-weight: 550; }
+.ov-models article {
+  padding: 0 18px;
+  border-radius: var(--dsw-radius-xl);
+  border: 1px solid var(--dsw-alias-settings-card-stroke);
+  background: var(--dsw-alias-settings-card-fill);
+}
+.ov-models .ov-head, .ov-models .ov-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 0;
+}
+.ov-models .ov-head { flex-wrap: wrap; }
+.ov-models .ov-mark { display: flex; color: var(--dsw-alias-state-business-primary); }
+.ov-models .ov-badge {
+  font-size: 12px;
+  border-radius: 6px;
+  padding: 2px 7px;
+  color: var(--dsw-alias-state-success-primary);
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+.ov-models .ov-total { margin-left: auto; color: var(--dsw-alias-label-tertiary); font-size: 12px; }
+.ov-models .ov-row {
+  justify-content: space-between;
+  border-top: 1px solid var(--dsw-alias-settings-card-stroke);
+}
+.ov-models .ov-row p, .ov-models .ov-note { font-size: 13px; }
+.ov-models .ov-row p { margin-top: 2px; }
+.ov-models [role="switch"] {
+  display: flex;
+  flex: none;
+  align-items: center;
+  border-radius: 99px;
+  border: 0;
+  padding: 3px;
+  width: 36px;
+  height: 21px;
+  background: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+}
+.ov-models [role="switch"]::before {
+  content: "";
+  border-radius: 50%;
+  width: 15px;
+  height: 15px;
+  background: white;
+}
+.ov-models [aria-checked="true"] { background: var(--dsw-alias-state-business-primary); }
+.ov-models [aria-checked="true"]::before { transform: translateX(15px); }
+.ov-models [role="switch"]:disabled { cursor: default; opacity: .55; }
+.ov-models [role="switch"]:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+.ov-models [role="alert"] { color: var(--dsw-alias-state-error-primary); }
+.ov-models [role="alert"] button { cursor: pointer; text-decoration: underline; }

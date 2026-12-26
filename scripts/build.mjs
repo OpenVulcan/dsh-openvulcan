@@ -1,0 +1,23 @@
+import { build } from 'esbuild'
+import { readFile } from 'node:fs/promises'
+
+const root = 'packages/openvulcan'
+const { name } = JSON.parse(await readFile(root + '/package.json', 'utf8'))
+
+await build({
+  entryPoints: [root + '/src/index.ts'],
+  outfile: root + '/lib/index.js',
+  target: 'node24', bundle: true, platform: 'node', format: 'esm', packages: 'external',
+})
+
+// The Harness page owns React and resolves its own module table.
+// React 由 Harness 页面提供，通过宿主模块表加载。
+await build({
+  entryPoints: [root + '/src/client.tsx'],
+  outfile: root + '/lib/client.js',
+  target: 'es2022', bundle: true, platform: 'browser', format: 'cjs',
+  jsx: 'automatic', external: ['react', 'react/jsx-runtime'], loader: { '.css': 'text' },
+  banner: { js: 'window.__ModuleLoader__.load({id:' + JSON.stringify(name) +
+    ',factory(require){ const module={exports:{}};const exports=module.exports;' },
+  footer: { js: 'return module.exports; }});' },
+})

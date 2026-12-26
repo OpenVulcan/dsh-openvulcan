@@ -1,0 +1,38 @@
+import type {} from '@deepseek-ai/dsh-settings'
+import type {} from '@deepseek-ai/cordis-plugin-loader'
+import type { Context } from '@deepseek-ai/cordis'
+import type { LlmAdapter } from '@deepseek-ai/dsh-llm'
+import z from '@deepseek-ai/schemastery'
+import { enabled, type Visibility } from '../../core/catalog.ts'
+import { MockAdapter } from '../../provider-mock/adapter.ts'
+import { mock } from '../../provider-mock/catalog.ts'
+import { providers } from './providers.ts'
+
+export const inject = ['llm']
+export const Config = z.object({
+  models: z.dict(z.boolean()).default({}).volatile(),
+})
+
+export function apply(ctx: Context, config: { models: { get(): Visibility } }) {
+  ctx.inject(['settings'], child => {
+    child.effect(() => child.settings.configure({ auto: false }, ctx.fiber))
+  })
+  const flags = () => config.models.get()
+  const adapters = new Map<string, LlmAdapter>([[mock.id, new MockAdapter(flags)]])
+  for (const provider of providers) {
+    const adapter = adapters.get(provider.id)
+    if (!adapter) throw new Error('Missing adapter for ' + provider.id)
+    ctx.llm.registerAdapter([provider.id], adapter)
+    const snapshot = () => {
+      const current = flags()
+      return provider.models.map(model => enabled(provider, model, current)).join(',')
+    }
+    let previous = snapshot()
+    ctx.on('loader/volatile-update', () => {
+      const current = snapshot()
+      if (current === previous) return
+      previous = current
+      ctx.emit('llm/models-updated', provider.id)
+    })
+  }
+}
