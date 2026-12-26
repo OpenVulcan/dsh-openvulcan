@@ -41,7 +41,8 @@ export function ModelCatalog({ t, remote, groups, writable, enable, reload }: Pr
       const next: DirectoryInfo = await result.json()
       if (sequence.current !== current) return
       setInfo(next)
-      if (next.issue) setError(t(next.issue === 'storage' ? 'catalogStorage' : next.issue))
+      if (next.issue === 'catalogMissing') setNotice(t(next.issue))
+      else if (next.issue) setError(t(next.issue === 'storage' ? 'catalogStorage' : next.issue))
       else if (action !== 'status') setNotice(t(action === 'import' ? 'imported' : 'updated'))
     } catch {
       if (sequence.current === current) setError(t(action === 'import' ? 'invalid' : 'catalogError'))

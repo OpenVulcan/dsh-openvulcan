@@ -1,3 +1,13 @@
+# dsh-openvulcan 0.1.9 模型目录在线更新验证
+
+安装包 `openvulcan-dsh-openvulcan-0.1.9.tgz` 的 SHA-256 为 `db815ad9e15c1df934cf45c47806c2a62b6adb535edb4de2439337aab7867fb0`。
+
+- 公开 npm 的 `@openvulcan/models@2026.1226.4` 和 `@openvulcan/models-openai@1.2.0` 已核对版本、签名目录、供应商摘要及下载包的 SHA-512。分别使用空的临时配置执行 `npx @openvulcan/models@latest update openai` 和插件读取器同步，确认可以获取清单并从缓存恢复。清单含 9 个对话模型和 5 个图片模型。
+- 在独立的 DSH 0.4.0-alpha.2 Web 实例中，使用此安装包点击「下载更新」直连公开 npm。返回目录 2026.12.26.4 和 OpenAI 1.2.0，无错误提示。
+- DSH 0.3.0-rc.1 至 rc.5、0.4.0-alpha.1 和 alpha.2 的隔离 Web 测试全部通过。模拟目录首次返回 404，页面展示普通提示，手动更新成功后提示消失。同步回归手动压缩、重启续跑、超限自动压缩和图片工具。rc.2 首次在等待模拟登录链接时超时，单独使用原包复测通过。
+- 主插件类型检查和 65 项单元测试通过。清单仓库 18 项测试通过。两个仓库的清单读取器逐字节一致。
+- Desktop 0.4.0-alpha.2 随附 CLI 在隔离配置与本机配置中均完成从 0.1.8 到 0.1.9 的升级。重启后确认窗口响应、插件版本及文件一致，原有配置保留。
+
 # dsh-openvulcan 0.1.8 ChatGPT 套餐远端压缩验证
 
 安装包 `openvulcan-dsh-openvulcan-0.1.8.tgz` 的 SHA-256 为 `71c7dd9a12e581cb510c12feed487c1a035213d0a7b85071aadb98a3c8f029f6`。

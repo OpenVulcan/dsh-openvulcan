@@ -68,8 +68,11 @@ export async function checkLibrary(page, home) {
   const { index, document } = JSON.parse(readFileSync(new URL('../packages/model-catalog/builtin.json', import.meta.url)))
   const provider = directory.locator('[data-provider="openai"]')
   await provider.getByText('GPT-6.3 Astra', { exact: true }).waitFor()
+  await directory.getByRole('status').filter({ hasText: '404' }).waitFor()
+  assert.equal(await directory.getByRole('alert').count(), 0)
+  await page.screenshot({ path: join(home, 'catalog-missing.png') })
   await button(directory, 'Download updates').click()
-  await directory.getByRole('status').waitFor()
+  await directory.getByRole('status').filter({ hasNotText: '404' }).waitFor()
   const upload = doc => directory.locator('input[type=file]').setInputFiles({
     name: 'openai.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ index, document: doc })),
   })

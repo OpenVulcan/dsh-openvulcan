@@ -15,6 +15,7 @@ const native = globalThis.fetch
 const log = event => appendFileSync(join(home, 'events.jsonl'), JSON.stringify(event) + '\n')
 const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url')
 let pair
+let catalogChecks = 0
 
 function token(request) {
   const form = new URLSearchParams(request.body)
@@ -150,6 +151,7 @@ globalThis.fetch = async (input, init) => {
     const { index } = JSON.parse(readFileSync(new URL('../packages/model-catalog/builtin.json', import.meta.url)))
     assert.equal(new Headers(init?.headers).has('authorization'), false)
     assert.equal(url, 'https://registry.npmjs.org/@openvulcan%2fmodels/latest')
+    if (++catalogChecks === 1) return Response.json({ error: 'Not found' }, { status: 404 })
     const [year, month, day, rev] = index.version.split('.')
     return Response.json({ name: '@openvulcan/models', version: [year, Number(month + day), rev].join('.'),
       openvulcanCatalog: JSON.stringify(index) })
