@@ -1,6 +1,6 @@
 {
   "name": "@openvulcan/dsh-openvulcan",
-  "version": "0.2.0",
+  "version": "0.1.1",
   "description": "ChatGPT plan sign-in, native model selection and offline test models for DeepSeek Harness.",
   "license": "MIT",
   "type": "module",

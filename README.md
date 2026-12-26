@@ -1,13 +1,13 @@
 # dsh-openvulcan
 
-DeepSeek Harness 独立插件。0.2.0 提供 ChatGPT 套餐登录、原生模型选择、模型管理及两个本地模拟模型。无需 OpenVulcan 账号。
+DeepSeek Harness 独立插件。0.1.1 提供 ChatGPT 套餐登录、原生模型选择、模型管理及两个本地模拟模型。无需 OpenVulcan 账号。
 
 ## 安装或升级
 
 支持 0.3.0-rc.1 至 0.3.0-rc.5、0.4.0-alpha.1 和 0.4.0-alpha.2 的 Web 配置。先退出当前 Web 实例，使用插件归档的实际路径。0.1.0 用户可在原配置上安装新版。
 
 ~~~powershell
-dsh plugin --profile web add "file:D:/openvulcan/dsh-openvulcan/dist/openvulcan-dsh-openvulcan-0.2.0.tgz"
+dsh plugin --profile web add "file:D:/openvulcan/dsh-openvulcan/dist/openvulcan-dsh-openvulcan-0.1.1.tgz"
 dsh web
 ~~~
 
