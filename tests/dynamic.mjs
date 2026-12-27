@@ -93,6 +93,13 @@ assert(calls[0].context_management[0].compact_threshold > 0 && !calls[0].store &
 assert(!('max_output_tokens' in calls[0]))
 const other = new PlanAccount(store, supported, () => {}, live, planKey(alias))
 const extra = new PlanAdapter({}, other, () => ({}), () => ({}), () => 0, alias, 'ChatGPT · Work')
+const accountFlags = { [alias + '/' + id]: false }
+const isolatedExtra = new PlanAdapter({}, other, () => accountFlags, () => ({}), () => 0, alias)
+assert.deepEqual(await isolatedExtra.listModels(alias), [])
+assert.deepEqual((await new PlanAdapter({}, account, () => accountFlags).listModels(planId)).map(m => m.id), [id])
+delete accountFlags[alias + '/' + id]
+accountFlags[planId + '/' + id] = false
+assert.deepEqual((await isolatedExtra.listModels(alias)).map(m => m.id), [id])
 const sameModel = await extra.prepareCall(alias, id)
 assert.equal(sameModel.model.context.contextWindow, 32000)
 assert.equal((await extra.listModels(alias))[0].provider, alias)
@@ -323,6 +330,33 @@ console.log('Native accounts checked:', vendors.length, 'and concurrent API key 
 // Exercise the actual SDK serializers. Stop at the HTTP boundary without invoking a model.
 // 运行宿主 SDK 序列化，截获出站请求，不触发推理计费。
 const shippedSources = sources(ctx, shipped)
+for (const id of ['minimax', 'minimax-cn']) {
+  const source = shippedSources.find(s => s.id === id)
+  assert(source?.deviceLogin && source.key && source.oauth)
+  settings[id] = { baseURL: 'https://other.invalid/anthropic' }
+  assert(!sources(ctx).find(s => s.id === id).oauth)
+  delete settings[id]
+  const row = { id: 'ov-account-' + id, label: 'Plan', provider: id, binding: source.binding }
+  const credential = { type: 'oauth', access: 'token-' + id, refresh: 'never-forward',
+    region: id, expires: Date.now() + 3600000 }
+  const { adapter } = nativeAccount(ctx, row, source, { read: async () => credential }, new AbortController().signal)
+  const [model] = await adapter.listModels(row.id)
+  assert(model)
+  const seen = []
+  globalThis.fetch = async (input, init) => {
+    seen.push(new Request(input, init))
+    return Response.json({ error: { message: 'end of interception' } }, { status: 400 })
+  }
+  const call = await adapter.prepareCall(row.id, model.id)
+  await Array.fromAsync(call.stream({ ...options, provider: row.id, model: model.id, reasoningEffort: undefined }))
+  assert.equal(seen.length, 1)
+  const [request] = seen
+  assert.equal(new URL(request.url).origin, source.endpoint)
+  assert.equal(request.headers.get('authorization'), 'Bearer ' + credential.access)
+  assert.equal(request.headers.get('x-api-key'), null)
+  assert(!JSON.stringify([...request.headers]).includes(credential.refresh))
+}
+console.log('MiniMax OAuth inference headers checked in both regions')
 const go = shippedSources.find(s => s.id === 'opencode-go')
 const goModels = shipped.provider('opencode').entries.find(e => e.binding.providerId === go.id).models
 const full = goSupplement(goModels, { getModels: () => [] })

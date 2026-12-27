@@ -1,7 +1,8 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Provider } from '@earendil-works/pi-ai'
-import { normalizeApiKey } from '@deepseek-ai/dsh-credentials'
+import { credentialKey, normalizeApiKey } from '@deepseek-ai/dsh-credentials'
 import { isEnabled, type Visibility } from '../core/catalog.ts'
+import { planListing } from '../provider-chatgpt/adapter.ts'
 import type { PlanAccount } from '../provider-chatgpt/account.ts'
 import { planId } from '../provider-chatgpt/contracts.ts'
 import { object } from '../provider-chatgpt/protocol.ts'
@@ -92,7 +93,9 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
 
   async function command(body: Record<string, unknown>): Promise<AccountDirectory> {
     const available = sources(ctx, catalog)
-    const { rows, names } = await accountRecords(store, available)
+    const { rows, names, native } = await accountRecords(store, available)
+    const ownsRecord = (source: Pick<Source, 'id' | 'reference' | 'managed'>) => native.has(source.id) && source.reference === undefined &&
+      !source.managed && source.id !== planId && source.id !== platformId && source.id !== 'deepseek-official'
     if (disposed) throw new Error('Account service stopped.')
     reconcile(rows, available)
     if (body.action !== 'status' && !ctx.settings.writable) throw new Error('Read-only profile.')
@@ -123,11 +126,40 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
         const value = typeof body.key === 'string' ? normalizeApiKey(body.key) : undefined
         if (value && (!source.key || !value.ok)) throw new Error('Invalid API key.')
         if (!value && source.id !== planId && !source.oauth && !source.interactive) throw new Error('Missing API key.')
+        const device = body.method === 'oauth'
+        if (body.method !== undefined && (!device || !source.deviceLogin || value || login.challenge)) throw new Error('Invalid sign-in.')
         const row = await add(store, source.id, source.binding, name(source.id),
           value?.ok ? { type: 'api_key', key: value.value } : undefined)
-        try { mount(row, source) }
-        catch { await remove(store, row.id); throw new Error('Cannot mount account.') }
+        try {
+          mount(row, source)
+          if (device) {
+            const provider = mounted.get(row.id)?.provider
+            if (!provider) throw new Error('Login unavailable.')
+            login.start(row.id, provider, isolated(store, row), 'oauth', () => notify(row.id))
+          }
+        }
+        catch { unmount(row.id); await remove(store, row.id); throw new Error('Cannot mount account.') }
         rows.push(row)
+        break
+      }
+      case 'remove-native': {
+        const source = available.find(s => s.id === body.provider && s.binding === body.binding)
+        if (!source || !ownsRecord(source)) throw new Error('No removable provider sign-in.')
+        await store.deleteRecord(credentialKey('llm-pi-ai', source.id))
+        native.delete(source.id)
+        notify(source.id)
+        break
+      }
+      case 'replace-key': {
+        const source = available.find(s => s.id === target?.provider && s.binding === target.binding)
+        const value = typeof body.key === 'string' && normalizeApiKey(body.key)
+        if (!target || !source?.key || !value || !value.ok || !mounted.has(target.id) ||
+          login.challenge?.id === target.id) throw new Error('Cannot change API key.')
+        await isolated(store, target).modify(target.id, async auth => {
+          if (auth && auth.type !== 'api_key') throw new Error('Cannot replace a sign-in with a key.')
+          return { type: 'api_key', key: value.value }
+        })
+        notify(target.id)
         break
       }
       case 'rename': {
@@ -163,6 +195,9 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
         }
         if (!target || !route?.provider || !source || !(body.method === 'oauth' ? source.oauth
           : body.method === 'api_key' && source.interactive)) throw new Error('Unsupported login.')
+        if (source.deviceLogin && (await isolated(store, target).read(target.id))?.type === 'api_key') {
+          throw new Error('Add a separate MiniMax account for device login.')
+        }
         login.start(target.id, route.provider, isolated(store, target),
           body.method === 'oauth' ? 'oauth' : 'api_key', () => notify(target.id))
         break
@@ -177,12 +212,15 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
     }
     return {
       sources: available.map(({ gateway, supplement: _, config: _config, reference: _ref, environment: _env, ...source }) =>
-        ({ ...source, models: gateway?.models.map(({ id, name }) => ({ id, name })), originalLabel: names.get(source.id) })),
+        ({ ...source, models: gateway?.models.map(({ id, name, input }) => ({ id, name, inputModalities: input })), originalLabel: names.get(source.id),
+          nativeCredential: ownsRecord({ ...source, reference: _ref }) || undefined })),
       accounts: await Promise.all(rows.map(async row => {
         const item = mounted.get(row.id)
+        const auth = item && !item.plan && !item.platform ? await isolated(store, row).read(row.id) : undefined
         const ready = !!item && (item.plan ? !!item.plan.subject : item.platform
-          ? !!(await store.describeRecord(platformKey(row.id))).configured : !!(await isolated(store, row).read(row.id)))
-        return { id: row.id, provider: row.provider, label: row.label, ready, blocked: !item }
+          ? !!(await store.describeRecord(platformKey(row.id))).configured : !!auth)
+        const planModels = item?.plan?.models.map(planListing)
+        return { id: row.id, provider: row.provider, label: row.label, ready, blocked: !item, planModels, hasKey: auth?.type === 'api_key' }
       })),
       challenge: login.challenge, failed: login.failed,
     }

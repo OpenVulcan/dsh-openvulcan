@@ -3,6 +3,7 @@ import { builtinProviders } from '@earendil-works/pi-ai/providers/all'
 import type { OAuthCredential } from '@earendil-works/pi-ai'
 import { object } from '../provider-chatgpt/protocol.ts'
 import type { Source } from './native.ts'
+import { isMiniMax, miniMaxOrigins, miniMaxToken } from './minimax.ts'
 import { parseQuota } from './quota.ts'
 import { codexId, type Quota } from './contracts.ts'
 import { isolated, type Profile } from './store.ts'
@@ -143,6 +144,10 @@ async function token(store: UsageStore, source: Source, profile: Profile | undef
   }
   let auth = await read()
   if (!object(auth)) throw new UsageLoginRequired()
+  if (auth.type === 'oauth' && isMiniMax(id)) {
+    if (!profile || !alias || !source.deviceLogin || source.usage?.protocol !== 'minimax.v1') throw new UsageLoginRequired()
+    return miniMaxToken(alias, profile.id, id, signal)
+  }
   if (auth.type === 'oauth' && id === 'kimi-coding' && positive(auth.expires) && Number(auth.expires) <= Date.now()) {
     const prior = auth.refresh
     const rotate = async (current: unknown) => {
@@ -183,6 +188,7 @@ async function openDesignControl(store: UsageStore, source: Source, profile: Pro
 }
 
 const regionalUsage = {
+  'minimax.v1': miniMaxOrigins,
   'commandcode.v1': { commandcode: 'https://api.commandcode.ai' },
   'stepfun.v1': { 'stepfun-plan-cn': 'https://api.stepfun.com', 'stepfun-plan-global': 'https://api.stepfun.ai' },
   'nodeai.v1': { nodeai: 'https://nodeai.cc', 'nodeai-anthropic': 'https://nodeai.cc' },

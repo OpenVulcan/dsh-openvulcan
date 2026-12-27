@@ -176,6 +176,25 @@ function sse(events) {
 
 globalThis.fetch = async (input, init) => {
   const url = input instanceof Request ? input.url : String(input)
+  if (url === 'https://account.minimax.io/oauth2/device/code') {
+    const request = new Request(input, init)
+    const params = new URLSearchParams(await request.text())
+    assert.equal(params.get('code_challenge_method'), 'S256')
+    return Response.json({ user_code: 'OV-FIXTURE', state: params.get('state'), interval: 2800,
+      verification_uri: 'https://platform.minimax.io/test', expired_in: Date.now() + 60000 })
+  }
+  if (url === 'https://account.minimax.io/oauth2/token') {
+    return Response.json({ status: 'success', access_token: 'temporary-grant', refresh_token: 'no-export',
+      resource_url: 'https://api.minimax.io', expired_in: Date.now() + 3600000 })
+  }
+  if (url === 'https://api.minimax.io/v1/token_plan/remains') {
+    const request = new Request(input, init)
+    assert.equal(request.headers.get('authorization'), 'Bearer temporary-grant')
+    return Response.json({ base_resp: { status_code: 0 }, model_remains: [{
+      model_name: 'MiniMax-M2.7', end_time: Date.now() + 9000000, current_interval_total_count: 100,
+      current_interval_usage_count: 83, current_weekly_total_count: 2000, current_weekly_usage_count: 1300,
+    }] })
+  }
   if (url === 'https://api.minimaxi.com/v1/token_plan/remains') {
     const request = new Request(input, init)
     assert.equal(request.headers.get('authorization'), 'Bearer fixture-mini-cn')

@@ -325,3 +325,18 @@ test('MiniMax search and speakers register with the native host and withdraw on 
   await refresh()
   assert(!host.textToSpeech.snapshot().providers.length)
 })
+
+test('device grants allow MiniMax plan tools only, never metered API media or the other region', async () => {
+  const { ctx } = configured()
+  const source = sources(ctx).find(s => s.id === 'minimax-cn')!
+  const account = await add(ctx.credentials, source.id, source.binding, 'OAuth', {
+    type: 'oauth', region: source.id, access: 'plan-access', refresh: 'rotation', expires: Date.now() + 3600000,
+  })
+  for (const tool of ['vision', 'search'] as const) {
+    assert.equal((await miniMaxCredential(ctx, source.id, account.id, tool)).key, 'plan-access')
+    await assert.rejects(miniMaxCredential(ctx, 'minimax', account.id, tool))
+  }
+  for (const tool of ['speech', 'image_gen', 'video_gen'] as const) {
+    await assert.rejects(miniMaxCredential(ctx, source.id, account.id, tool))
+  }
+})

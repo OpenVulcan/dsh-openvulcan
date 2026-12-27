@@ -6,6 +6,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { credentialKey, credentialRef, normalizeApiKey } from '@deepseek-ai/dsh-credentials'
 import { prepareImageFile } from '@deepseek-ai/dsh-attachment-local'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
+import { miniMaxOrigins as origins, miniMaxGrant, miniMaxToken, isMiniMax } from '../accounts/minimax.ts'
 import { sources } from '../accounts/native.ts'
 import { accountRecords, isolated } from '../accounts/store.ts'
 import type { Visibility } from '../core/catalog.ts'
@@ -14,7 +15,6 @@ import type { Extension } from '../toolbox/index.ts'
 import { object } from '../provider-chatgpt/protocol.ts'
 import { imageFiles } from './access.ts'
 
-const origins = { minimax: 'https://api.minimax.io', 'minimax-cn': 'https://api.minimaxi.com' } as const
 export type MiniMaxProvider = keyof typeof origins
 export type MiniMaxAction = 'image_gen' | 'video_gen' | 'speech' | 'vision' | 'search' | 'transcribe'
 export interface MediaSpec {
@@ -64,8 +64,12 @@ function route(ctx: Context, providerId: string) {
   return source
 }
 
+function planTool(action?: MiniMaxAction) {
+  return action === 'search' || action === 'vision'
+}
+
 function eligibleKey(key: unknown, action?: MiniMaxAction) {
-  return (action !== 'search' && action !== 'vision') || (typeof key === 'string' && key.startsWith('sk-cp-'))
+  return !planTool(action) || (typeof key === 'string' && key.startsWith('sk-cp-'))
 }
 
 async function originalKey(ctx: Context, source: ReturnType<typeof route>) {
@@ -92,7 +96,7 @@ export async function miniMaxAvailableAccounts(ctx: Context, providerId: string,
       ? record.kind === 'api-key'
       : reference && (await ctx.credentials.describe(credentialRef(reference)).then((r) => r.configured))
   ) {
-    if (eligibleKey(action === 'search' || action === 'vision' ? await originalKey(ctx, source) : undefined, action)) {
+    if (eligibleKey(planTool(action) ? await originalKey(ctx, source) : undefined, action)) {
       result.push({ account: providerId, label: source.name })
     }
   }
@@ -101,7 +105,9 @@ export async function miniMaxAvailableAccounts(ctx: Context, providerId: string,
   if (label && result[0]) result[0].label = label
   for (const row of rows.filter((row) => row.provider === providerId && row.binding === source.binding)) {
     const auth = await isolated(ctx.credentials, row).read(row.id)
-    if (
+    if (source.deviceLogin && planTool(action) && miniMaxGrant(auth, providerId)) {
+      result.push({ account: row.id, label: row.label })
+    } else if (
       auth?.type === 'api_key' &&
       typeof auth.key === 'string' &&
       normalizeApiKey(auth.key).ok &&
@@ -134,7 +140,12 @@ export async function miniMaxCredential(
         (row) => row.id === selected && row.provider === providerId && row.binding === source.binding
       )
       if (!row) throw new Error()
-      const auth = await isolated(ctx.credentials, row).read(row.id)
+      const store = isolated(ctx.credentials, row)
+      const auth = await store.read(row.id)
+      if (source.deviceLogin && planTool(action) && isMiniMax(providerId) && miniMaxGrant(auth, providerId)) {
+        return { providerId, account: selected, origin: origins[providerId],
+          key: await miniMaxToken(store, row.id, providerId, AbortSignal.timeout(15000)) }
+      }
       value = auth?.type === 'api_key' ? auth.key : undefined
     }
     if (typeof value !== 'string') throw new Error()

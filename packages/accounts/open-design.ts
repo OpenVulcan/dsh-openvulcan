@@ -1,3 +1,4 @@
+import { deviceResponse } from './device-response.ts'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Provider } from '@earendil-works/pi-ai'
 import { object } from '../provider-chatgpt/protocol.ts'
@@ -13,21 +14,7 @@ async function request(path: string, body: unknown, signal: AbortSignal) {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]), redirect: 'error', cache: 'no-store',
   })
-  if (!res.ok || !res.body) { await res.body?.cancel(); throw invalid() }
-  const chunks: Uint8Array[] = []
-  let size = 0
-  const reader = res.body.getReader()
-  try {
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) break
-      if ((size += value.byteLength) > 65536) throw invalid()
-      chunks.push(value)
-    }
-  } finally { await reader.cancel() }
-  const data: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'))
-  if (!object(data)) throw invalid()
-  return data
+  return deviceResponse(res)
 }
 
 // Bind the browser challenge to the device. Only the runtime key may reach inference.

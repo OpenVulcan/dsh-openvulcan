@@ -56,8 +56,10 @@ export async function setOriginalName(store: Store, source: AccountSource, value
 export async function accountRecords(store: Store, sources: AccountSource[]) {
   const rows: Profile[] = []
   const names = new Map<string, string>()
+  const native = new Set<string>()
   for (const item of await store.listRecords()) {
     const owner = credentialKeyScope(item.key)
+    if (owner === 'llm-pi-ai') native.add(credentialKeyId(item.key))
     if (owner !== scope && owner !== originalScope) continue
     const id = credentialKeyId(item.key)
     const record = await store.readRecord(item.key)
@@ -72,7 +74,7 @@ export async function accountRecords(store: Store, sources: AccountSource[]) {
       names.set(id, label(record.payload.name))
     }
   }
-  return { rows, names }
+  return { rows, names, native }
 }
 
 export async function add(store: Store, provider: string, binding: string, name: unknown, auth?: Credential) {

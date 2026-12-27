@@ -1,3 +1,4 @@
+import type { PlanModel } from '../provider-chatgpt/contracts.ts'
 import type { UsageSpec } from '../model-catalog/runtime.ts'
 
 export const accountPath = '/api/openvulcan/accounts'
@@ -35,16 +36,20 @@ export interface AccountRow {
   label: string
   ready: boolean
   blocked: boolean
+  hasKey?: boolean
+  planModels?: Omit<PlanModel, 'spec'>[]
 }
 export interface AccountSource {
   managed?: boolean
-  models?: { id: string; name: string }[]
+  models?: { id: string; name: string; inputModalities?: readonly string[] }[]
   id: string
   name: string
   originalLabel?: string
+  nativeCredential?: boolean
   endpoint?: string
   binding: string
   key: boolean
+  deviceLogin?: boolean
   oauth: boolean
   interactive: boolean
   usage?: UsageSpec

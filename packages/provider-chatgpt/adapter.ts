@@ -21,6 +21,13 @@ export const supported = new Set(catalog.keys())
 
 type ChatModel = ReturnType<typeof native.getModels>[number]
 
+// The settings page also needs the effective inputs for currently hidden models.
+// 隐藏模型不会出现在宿主目录里，设置页也需要展示适配器实际支持的输入。
+export function planListing(model: PlanModel) {
+  const { id, name, description, window } = model
+  return { id, name, description, window, inputModalities: capabilities(model).input }
+}
+
 function capabilities({ id, name, spec }: PlanModel): ChatModel {
   if (spec?.maxOutputTokens !== undefined && spec.responsesFeatures) {
     const existing = catalog.get(id)
@@ -114,7 +121,7 @@ export class PlanAdapter extends LlmAdapter {
 
   private available() {
     const flags = this.flags()
-    const provider = { id: planId, name: planName, models: this.account.models }
+    const provider = { id: this.routeId, name: planName, models: this.account.models }
     return provider.models.filter(model => enabled(provider, model, flags))
   }
 
@@ -136,7 +143,7 @@ export class PlanAdapter extends LlmAdapter {
     const models = offered.map(model => {
       const { id, name, window } = model
       const entry = capabilities(model)
-      const choice = windows[modelKey({ id: planId }, { id })]
+      const choice = windows[modelKey({ id: this.routeId }, { id })]
       const current = window ? effectiveWindow(window, choice) : entry.contextWindow
       // A change affects the next preparation, not a request already budgeted by Harness.
       // 当前请求沿用 Harness 准备阶段的预算，改动从下次准备开始生效。

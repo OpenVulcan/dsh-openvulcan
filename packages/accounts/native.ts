@@ -15,6 +15,7 @@ import { planId, planName } from '../provider-chatgpt/contracts.ts'
 import type { AccountSource } from './contracts.ts'
 import type { Catalog } from '../model-catalog/runtime.ts'
 import type { Profile } from './store.ts'
+import { isMiniMax, miniMaxLogin } from './minimax.ts'
 import { localAuth } from './login.ts'
 import { compileGateway, gateways, type Gateway } from './services.ts'
 import { resolveProfiles } from './resolver.mjs'
@@ -78,11 +79,12 @@ export function sources(ctx: Context, catalog?: Pick<Catalog, 'info'>): Source[]
       !Object.keys(config.headers ?? {}).length && native ? goSupplement(docs?.find(p => p.id === 'opencode')
         ?.installed?.entries.find(e => e.protocol === 'pi-ai.v1' && e.binding.kind === 'native' &&
         e.binding.providerId === id)?.models ?? [], native) : undefined
+    const deviceLogin = isMiniMax(id) && official && !config.api && !Object.keys(config.headers ?? {}).length
     result.push({ id, name, endpoint, binding, config, usage, reference, supplement,
       usageNamespace: usage ? route.settingsNs : undefined,
       environment: id === officialId ? 'DEEPSEEK_API_KEY' : route.nativeAuth?.env[0],
       key: id !== platformId && (!!auth?.apiKey || !native), interactive: id === platformId || !!auth?.apiKey?.login,
-      oauth: !!auth?.oauth && id !== 'openai' && !config.baseURL && !config.api })
+      deviceLogin: deviceLogin || undefined, oauth: deviceLogin || !!auth?.oauth && id !== 'openai' && !config.baseURL && !config.api })
   }
   if (catalog) for (const gateway of gateways(catalog)) {
     const { id, name, baseURL } = gateway
@@ -206,7 +208,8 @@ export function nativeAccount(ctx: Context, row: Profile, source: Source, store:
   const route = (model: string) => extra && extensions.has(model) ? extra.piProvider : base
   const models = [...base.getModels(), ...extra?.piProvider.getModels() ?? []].map(m => ({ ...m, provider: id }))
   const provider: Provider = {
-    id, name: displayName, baseUrl: base.baseUrl, getModels: () => models, auth: base.auth,
+    id, name: displayName, baseUrl: base.baseUrl, getModels: () => models,
+    auth: source.deviceLogin && isMiniMax(row.provider) ? { ...base.auth, oauth: miniMaxLogin(row.provider) } : base.auth,
     stream: (model, context, options) => route(model.id).stream({ ...model, provider: row.provider }, context, options),
     streamSimple: (model, context, options) => {
       signal.throwIfAborted()
