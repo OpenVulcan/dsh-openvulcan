@@ -133,20 +133,71 @@ export function AccountUsage({ t, spec, state: { data, error, pending } }: {
   </section>
 }
 
-export function UsageBar(props: Props & { model: string }) {
-  const { t, spec, model } = props
-  const { data, error } = useUsage(props)
-  if (!data) return <span title={error && t(error)}>{error ? t('usageError') : '…'}</span>
-  const w = spec && windowFor(data, spec, model)
-  const balance = balances(data)
-  const tooltip = [data.plan, balance, ...data.windows.map(item => [
-    item.name, period(item, t), summary(item, t), counts(item, t),
-    item.reset && t('resetAt') + ' ' + date(item.reset, t),
-    item.expires && t('expiresAt') + ' ' + date(item.expires, t),
-  ].filter(Boolean).join(' · ')), date(data.observed, t)].filter(Boolean).join('\n')
-  return <span title={tooltip} className="ov-reading">
+function UsageBar({ state: { data, error }, model, t, spec }: {
+  state: ReturnType<typeof useUsage>; model: string; t: Translate; spec: UsageSpec
+}) {
+  if (!data) return <span>{error ? t('usageError') : '…'}</span>
+  const w = windowFor(data, spec, model)
+  return <span className="ov-reading">
     {w?.remaining !== undefined && <meter min={0} max={100} value={w.remaining} aria-label={period(w, t)} />}
-    <span>{balance ?? (w ? period(w, t) + ' · ' + summary(w, t) : data.available === false ? t('inactive') :
+    <span>{balances(data) ?? (w ? period(w, t) + ' · ' + summary(w, t) : data.available === false ? t('inactive') :
       data.credits ? data.credits + ' ' + t('credits') : t('usage'))}</span>
   </span>
+}
+
+function UsageWindow({ w, t }: { w: Window; t: Translate }) {
+  const name = w.name === 'general' ? t('quotaGeneral') : w.name === 'video' ? t('quotaVideo') : w.name
+  const label = [name, period(w, t)].filter(Boolean).join(' · ')
+  const pct = w.available === false ? undefined : w.unlimited ? 100 : w.remaining
+  const value = summary(w, t)
+  const detail = [counts(w, t), w.reset && t('resetAt') + ' ' + date(w.reset, t),
+    w.expires && t('expiresAt') + ' ' + date(w.expires, t)].filter(Boolean)
+  return <div className="ov-tip-window">
+    <div><span>{label}</span><strong>{value}</strong></div>
+    {pct !== undefined && <UsageMeter percentage={pct} tone={usageMeterTone(pct)} label={label + ' · ' + value} />}
+    {!!detail.length && <small>{detail.join(' · ')}</small>}
+  </div>
+}
+
+export function UsageButton(props: Props & { model: string; name: string; label: string; service: string }) {
+  const { id, name, service, label, spec, model, t } = props
+  const tip = useId()
+  const [open, setOpen] = useState(false)
+  // The popover and dock must use the very same account snapshot.
+  // 展开浮卡只显示底栏已有的账号快照，不重新发起用量查询。
+  const state = useUsage(props)
+  const { data, error, pending } = state
+  const balance = data && (balances(data) || (data.credits && data.credits + ' ' + t('credits')))
+  const title = name === label ? name : name + ' · ' + label
+  return <>
+    <button type="button" className="ov-dock" data-ov-route={id} popoverTarget={tip}
+      aria-label={[t('usage'), title, model].join(' · ')} onMouseDown={e => e.preventDefault()}>
+      <ProviderIcon id={service} name={name} size={18} />
+      <span className="ov-dock-label">{label}</span>
+      {spec && <UsageBar t={t} spec={spec} state={state} model={model} />}
+      <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" aria-hidden="true">
+        <path d="m2.5 7.5 3.5-3.5 3.5 3.5" /></svg>
+    </button>
+    <section id={tip} className="ov-usage-tip" popover="auto" aria-label={t('usage')}
+      onToggle={event => setOpen(event.newState === 'open')}>
+      {open && <>
+        <div className="ov-tip-head">
+          <ProviderIcon id={service} name={name} size={28} />
+          <div><strong>{title}</strong><small>{model}</small></div>
+          {data?.plan && <span>{data.plan}</span>}
+        </div>
+        {!spec ? <small>{t('unsupportedUsage')}</small> : error ? <small role="alert">{t(error)}</small>
+          : !data ? <small>{t('loading')}</small> : <>
+            {balance && <div className="ov-tip-balance"><span>{t('balance')}</span><strong>{balance}</strong></div>}
+            {data.available === false && <small>{t('usageUnavailable')}</small>}
+            {data.windows.map((w, i) => <UsageWindow key={i} w={w} t={t} />)}
+            <small className="ov-tip-time" aria-busy={!!pending}>
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
+                <circle cx="8" cy="8" r="6.5" /><path d="M8 3.5V8l3 1.5" />
+              </svg>{date(data.observed, t)}
+            </small>
+          </>}
+      </>}
+    </section>
+  </>
 }

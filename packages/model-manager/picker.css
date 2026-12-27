@@ -1,0 +1,126 @@
+/* Match ModelSelect.cell and .option without relying on CSS module hashes.
+   对齐宿主选模菜单的主行与选项，避免依赖生成的类名。 */
+.ov-picker-row {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 34px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--dsw-radius-md);
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 400;
+  text-align: start;
+  cursor: pointer;
+}
+.ov-picker-row:focus-visible {
+  outline: none;
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+@media (hover: hover) {
+  .ov-picker-row:enabled:hover { background: var(--dsw-alias-interactive-bg-hover); }
+}
+.ov-picker-row:disabled { opacity: .5; cursor: default; }
+.ov-picker-row > span:first-child { margin-inline-end: auto; }
+.ov-picker-row[role="menuitem"] > span:first-child { flex: none; }
+.ov-picker-row > span {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ov-picker-value, .ov-picker-row[role="menuitem"] svg { color: var(--dsw-alias-label-tertiary); }
+.ov-picker-row svg {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ov-picker-row[role="menuitemradio"] { padding: 5px 7px; line-height: 18px; }
+.ov-picker-row[role="menuitemradio"] svg { stroke-width: 1.4; }
+.ov-picker-row small { max-width: 60%; text-align: end; }
+.ov-picker-message { margin: 0; padding: 5px 8px; font-size: 12px; color: var(--dsw-alias-label-secondary); }
+@media (forced-colors: active) {
+  .ov-picker-row:focus-visible { outline: 1px solid Highlight; outline-offset: -1px; }
+}
+
+[data-model-menu] [data-ov-replaced] { display: none; }
+[data-model-menu]:has(.ov-menu-model) { width: min(320px, 100vw - 24px); }
+[data-model-menu]:has(.ov-option-model, input[role=searchbox]) {
+  width: min(520px, 100vw - 24px);
+  max-width: min(100vw - 24px, 100% - 12px);
+}
+[data-model-menu] button[role=menuitem]:has(.ov-menu-model) { min-height: 45px; height: auto; }
+[data-model-menu] button[role=menuitem]:has(.ov-menu-model) > span:first-child { display: none; }
+[data-model-menu] button > span:has(.ov-menu-model),
+[data-model-menu] button span:has(.ov-option-model) {
+  flex: 1 1 auto; display: block; width: 100%; max-width: none; min-width: 0; text-align: start;
+}
+[data-model-menu] button[role=menuitemradio]:has(.ov-option-model) { height: auto; min-height: 42px; padding-block: 5px; }
+.ov-menu-model, .ov-option-model { display: flex; align-items: center; gap: 10px; text-align: start; width: 100%; }
+.ov-model-copy, .ov-model-id { display: grid; gap: 1px; align-items: center; min-width: 0; }
+.ov-model-copy { flex: 1; }
+.ov-model-id { flex: 0 1 auto; max-width: 44%; justify-items: end; }
+.ov-model-copy > *, .ov-model-id > code { display: block; max-width: 100%; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.ov-model-copy strong { color: var(--dsw-alias-label-primary); font-size: 13px; line-height: 17px; font-weight: 600; }
+.ov-model-copy small, .ov-model-id { font-size: 11px; line-height: 15px; color: var(--dsw-alias-label-secondary); }
+.ov-model-id code { font: 11px/15px ui-monospace, Consolas, monospace; }
+.ov-model-id svg { width: 13px; height: 13px; display: block; }
+.ov-model-badge { display: inline-block; padding-inline: 4px; font-size: 10px; color: var(--dsw-alias-state-business-primary); }
+[data-model-menu] > div:has(input[role=searchbox]) {
+  margin: 2px 2px 4px;
+  box-shadow: inset 0 0 0 1px var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-md);
+}
+[data-model-menu] > div:has(input[role=searchbox]:focus) {
+  box-shadow: inset 0 0 0 1px var(--dsw-alias-state-business-primary);
+}
+[data-model-menu] input[role=searchbox] {
+  padding-inline-start: 29px;
+  background: no-repeat 9px center / 14px 14px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23808b9b' stroke-width='1.4'%3E%3Ccircle cx='6.6' cy='6.6' r='5'/%3E%3Cpath d='m10.1 10.1 4.4 4.4'/%3E%3C/svg%3E");
+  font-size: 13px;
+}
+[data-model-menu]:has(.ov-option-model) [data-menu-group-heading] {
+  color: var(--dsw-alias-label-secondary); font-size: 12px; font-weight: 600;
+  border-radius: 0; background-color: var(--dsw-alias-bg-module-platform);
+  box-shadow: inset 2px 0 var(--vk-ember, var(--dsw-alias-state-business-primary));
+}
+.ov-reasoning {
+  --vk-u: 4px; --vk-bw: 1px; --vk-fs-2xs: 10px; --vk-fs-xs: 11px; --vk-fs-sm: 12px;
+  --vk-focus-w: 2px; --vk-ease: ease; --vk-t-fast: 120ms;
+  --vk-raised: var(--dsw-alias-bg-layer-2);
+  --vk-ember-2: #f5872e;
+  --vk-ember-soft: color-mix(in srgb, var(--vk-ember) 20%, var(--vk-raised));
+  --vk-glow: 0 0 0 3px color-mix(in srgb, var(--vk-ember) 14%, transparent);
+  --vk-shadow-1: var(--dsw-shadow-lv1);
+  padding: 0 4px 6px;
+  user-select: none;
+}
+html:not([data-ov-skin]) .ov-reasoning {
+  --vk-ink: var(--dsw-alias-label-primary);
+  --vk-ink-3: var(--dsw-alias-label-secondary);
+  --vk-line-strong: var(--dsw-alias-border-l4);
+  --vk-line-soft: var(--dsw-alias-border-l2);
+  --vk-sunken: var(--dsw-alias-bg-module-platform);
+  --vk-signal: var(--dsw-alias-state-business-primary);
+  --vk-ember: #fa5013;
+}
+.ov-reasoning button { margin: 0; border: none; padding: 0; background: transparent; cursor: pointer; font: inherit; }
+.ov-reasoning button:disabled { opacity: .45; cursor: default; }
+.ov-reasoning .vk-mr-reset { display: grid; place-items: center; }
+.ov-reasoning .vk-mr-reset:hover:enabled { background: var(--dsw-alias-interactive-bg-hover); }
+.ov-reasoning .vk-mr-thumb { box-sizing: border-box; }
+.ov-reasoning .vk-mr-label { max-width: calc(100% / var(--ov-levels)); overflow: hidden; text-overflow: ellipsis; padding-bottom: 3px; }
+.ov-reasoning .vk-mr-label:first-child { transform: translateX(-6px); }
+.ov-reasoning .vk-mr-label:last-child { transform: translateX(calc(-100% + 6px)); }
+.ov-reasoning .vk-mr-labels { margin-inline: 8px; }
+.ov-reasoning [aria-disabled=true] { pointer-events: none; opacity: .55; }
