@@ -38,3 +38,22 @@
   .vk-mr-label[data-current] { font-weight: 650; }
   .vk-mr-label[data-default] { text-decoration: underline dotted var(--vk-ink-3); text-underline-offset: 3px; }
 }
+@keyframes ov-picker-drop {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes ov-picker-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-model-menu]:has(.ov-menu-model, .ov-picker-row, .ov-picker-message, [role=menu][id$="-models"]) {
+    --vk-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+    --vk-t-fast: 120ms;
+    --vk-t-med: 180ms;
+    transition: width var(--vk-t-med) var(--vk-ease);
+    animation: ov-picker-drop var(--vk-t-fast) var(--vk-ease) backwards;
+    > * { animation: ov-picker-fade var(--vk-t-med) var(--vk-ease) backwards; }
+  }
+}

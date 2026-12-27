@@ -427,6 +427,43 @@ async function checkSessionDock(page, home) {
   await activity.waitFor({ state: 'hidden' })
 }
 
+async function checkPickerMotion(page, menu) {
+  const root = menu.locator('button:has(.ov-menu-model)')
+  const search = menu.getByRole('searchbox')
+  const measure = () => menu.evaluate(async node => {
+    await Promise.all(node.getAnimations({ subtree: true }).filter(animation =>
+      animation.transitionProperty === 'width' || animation.animationName?.startsWith('ov-picker-'))
+      .map(animation => animation.finished.catch(() => {})))
+    return node.getBoundingClientRect().width
+  })
+  const width = await measure()
+  await menu.evaluate(node => {
+    node.dataset.transitions = ''
+    node.addEventListener('transitionrun', e => {
+      if (e.target === node && e.propertyName === 'width') node.dataset.transitions += 'w'
+    })
+    node.addEventListener('animationstart', e => {
+      if (e.animationName === 'ov-picker-fade') node.dataset.transitions += 'f'
+    })
+  })
+  await root.click()
+  await search.waitFor()
+  assert(await measure() > width)
+  await page.keyboard.press('Escape')
+  await root.waitFor()
+  assert.equal(await measure(), width)
+  const changes = await menu.getAttribute('data-transitions')
+  assert.equal(changes.replaceAll('f', ''), 'ww')
+  assert(changes.includes('f'))
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await root.click()
+  await search.waitFor()
+  await page.keyboard.press('Escape')
+  await root.waitFor()
+  assert.equal(await menu.getAttribute('data-transitions'), changes)
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+}
+
 async function checkDock(page, home) {
   await page.getByRole('menuitemradio', { name: /^MiniMax-M2\.7(?!-)/ }).first().click()
   await page.keyboard.press('Escape')
@@ -466,6 +503,7 @@ async function checkDock(page, home) {
   const rail = menu.locator('.vk-mr-rail')
   const slider = menu.getByRole('slider')
   await slider.waitFor()
+  await checkPickerMotion(page, menu)
   const value = () => slider.getAttribute('aria-valuenow')
   const initial = await value()
   const last = await slider.getAttribute('aria-valuemax')

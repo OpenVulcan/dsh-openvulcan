@@ -81,6 +81,25 @@ for (const [sheet, list] of Object.entries(groups)) {
   for (const name of names) if (!copied.has(name)) throw new Error('Missing style: ' + name)
 }
 picker.push('}')
+// Use the same popover entrance and pane transitions on the host's persistent menu.
+// 宿主复用同一个选模浮层，打开时下移，进入列表和返回时只淡入新内容。
+const primitives = stylesheet('primitives')
+const motion = between(primitives, '@keyframes vk-drop {', '@keyframes vk-drawer-in {')
+  .replaceAll('@keyframes vk-', '@keyframes ov-picker-')
+const property = (css, selector, name) => {
+  const rule = between(css, selector + ' {', '}')
+  const value = rule.match(new RegExp('\\b' + name + ': ([^;]+);'))?.[1]
+  if (!value) throw new Error('Missing Vulcan property: ' + selector + ' ' + name)
+  return value.replace(/^vk-/, 'ov-picker-')
+}
+const pickers = stylesheet('pickers')
+picker.push(motion, '@media (prefers-reduced-motion: no-preference) {',
+  '  [data-model-menu]:has(.ov-menu-model, .ov-picker-row, .ov-picker-message, [role=menu][id$="-models"]) {',
+  ...result.filter(line => /^  --vk-(?:ease|t-fast|t-med):/.test(line)).map(line => '  ' + line),
+  '    transition: ' + property(pickers, '.vk-pop.vk-mr-pop', 'transition') + ';',
+  '    animation: ' + property(primitives, '.vk-pop', 'animation') + ';',
+  '    > * { animation: ' + property(pickers, '.vk-mr-pane', 'animation').replace(/ both$/, ' backwards') + '; }',
+  '  }', '}')
 writeFileSync('packages/model-manager/vulcan-picker.css', picker.join('\n').replace(/ +$/gm, '') + '\n')
 cards.push('}')
 writeFileSync('packages/model-manager/vulcan-cards.css', cards.join('\n').replace(/ +$/gm, '') + '\n')
