@@ -372,7 +372,35 @@ html:not([data-ov-skin]) [data-ov-settings] .ov-models {
 .ov-modal .ov-options button > span:not(:last-child) { overflow-wrap: anywhere; }
 .ov-supplier .ov-missing { padding: 16px 0 24px; font-size: 13px; }
 .ov-models .ov-aux { padding: 18px; }
-.ov-models .ov-aux select { max-width: 100%; min-width: 0; }
+.ov-aux-controls {
+  display: flex; align-items: flex-start; flex-wrap: wrap; gap: 10px; margin-top: 12px;
+}
+.ov-aux-chooser { flex: 0 1 520px; min-width: 0; }
+.ov-aux-controls select, .ov-models .ov-aux-trigger {
+  max-width: 100%; min-width: 0; min-height: 36px; padding: 5px 10px; font: inherit;
+  background: var(--dsw-alias-bg-base); color: inherit; border: 1px solid var(--dsw-alias-settings-card-stroke);
+  border-radius: var(--dsw-radius-md);
+}
+.ov-models .ov-aux-trigger {
+  display: flex; align-items: center; gap: 8px; width: 100%; text-align: start; cursor: pointer;
+}
+.ov-aux-trigger > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ov-aux-trigger svg { flex: none; }
+.ov-aux-trigger[aria-expanded=true] > svg { transform: rotate(180deg); }
+.ov-models .ov-aux-trigger[aria-expanded=true] { border-color: var(--dsw-alias-state-business-primary); }
+.ov-aux-controls :disabled { opacity: .55; cursor: default; }
+.ov-models .ov-aux-menu[data-model-menu] {
+  box-sizing: border-box; width: 100%; max-width: 100%; padding: 5px; margin-top: 5px;
+  box-shadow: var(--dsw-shadow-lv1); border: 1px solid var(--dsw-alias-settings-card-stroke);
+}
+.ov-aux-menu [role=menu] { max-height: min(46vh, 374px); overflow-y: auto; overscroll-behavior: contain; }
+.ov-models .ov-aux-menu input[role=searchbox] {
+  box-sizing: border-box; width: 100%; height: 34px; padding-inline: 29px 8px; outline: none;
+}
+.ov-models .ov-aux-menu .ov-picker-row { padding-inline: 9px; gap: 8px; }
+.ov-aux-menu .ov-picker-row > span:last-child { flex: none; width: 14px; color: var(--dsw-alias-state-business-primary); }
+.ov-aux-menu .ov-picker-row[data-highlighted] { background: var(--dsw-alias-interactive-bg-hover); }
+.ov-aux-menu [role=status] { padding: 12px; }
 .ov-modal {
   width: min(540px, calc(100vw - 40px));
   max-height: min(720px, calc(100dvh - 100px));

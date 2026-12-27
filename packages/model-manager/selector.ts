@@ -14,10 +14,22 @@ export type Preferences = Observable<{ status: string; value?: { models: Visibil
 export type PickerAccounts = Observable<AccountDirectory | null | undefined>
 
 export function pickerCatalog(source: Catalog, flags: Visibility, accounts?: AccountDirectory | null, enabledAccounts?: Visibility): Catalog {
+  const groups = pickerGroups(source.groups, flags, accounts, enabledAccounts)
+  if (groups === source.groups) return source
+  const ids = new Set(groups.map(group => group.id))
+  return { ...source, groups, routableProviders: source.routableProviders.filter(id => ids.has(id)) }
+}
+
+// Both pickers start from live routes. Settings also lists hidden models for
+// management, so never feed that unfiltered list directly to a model chooser.
+// 两个选择框都从实时路由筛选，设置页保留的隐藏模型不能直接作为候选。
+export function pickerGroups(live: Directory['groups'], flags: Visibility,
+  accounts?: AccountDirectory | null, enabledAccounts?: Visibility): Directory['groups'] {
   const sources = new Map(accounts?.sources.map(s => [s.id, s]))
+  const unavailable = new Set(accounts?.accounts.filter(a => !a.ready || a.blocked).map(a => a.id))
   let changed = false
-  const groups = source.groups.flatMap(group => {
-    if (enabledAccounts && !isEnabled(enabledAccounts, group.id)) {
+  const groups = live.flatMap(group => {
+    if (!group.models.length || unavailable.has(group.id) || (enabledAccounts && !isEnabled(enabledAccounts, group.id))) {
       changed = true
       return []
     }
@@ -29,9 +41,7 @@ export function pickerCatalog(source: Catalog, flags: Visibility, accounts?: Acc
     changed = true
     return models.length ? [{ ...group, name, models }] : []
   })
-  if (!changed) return source
-  const ids = new Set(groups.map(group => group.id))
-  return { ...source, groups, routableProviders: source.routableProviders.filter(id => ids.has(id)) }
+  return changed ? groups : live
 }
 
 // RC.1 exposes the shared SnapshotStore as an observable. Keep its original value

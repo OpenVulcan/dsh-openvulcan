@@ -206,7 +206,7 @@ export async function checkLibrary(page, home) {
   await library(page).locator('[data-brand=openai]').click()
 }
 
-export async function createNativeProvider(page) {
+export async function createNativeProvider(page, home) {
   await button(page, 'Add provider').click()
   const dialog = page.locator('dialog.ov-modal')
   await dialog.locator('[data-add=custom]').click()
@@ -227,17 +227,38 @@ export async function createNativeProvider(page) {
   await dialog.getByLabel('Display name', { exact: true }).fill('Native Fixture Updated')
   await button(dialog, 'Save').click()
   await page.locator('[data-brand=ov-fixture]').filter({ hasText: 'Updated' }).waitFor()
-  const aux = button(page, 'Auxiliary model')
-  if (await aux.count()) {
-    await aux.click()
-    const select = page.getByRole('combobox', { name: 'Auxiliary model' })
-    const value = JSON.stringify(['ov-fixture', 'fixture/doc'])
-    await select.selectOption(value)
-    await page.waitForFunction(key => document.querySelector('.ov-aux select')?.value === key, value)
-    await select.selectOption('')
-    await page.waitForFunction(() => document.querySelector('.ov-aux select')?.value === '')
-    await button(page, 'Model library').click()
-  }
+  const aux = library(page).locator('.ov-toolbar').getByRole('button', { name: 'Auxiliary model' })
+  const control = library(page).locator('.ov-aux')
+  const trigger = control.locator('.ov-aux-trigger')
+  const search = control.getByRole('searchbox')
+  const doc = control.getByRole('menuitemradio').filter({ hasText: 'fixture/doc' })
+  const visibility = checked => library(page).getByRole('switch', { name: 'Native Doc', checked })
+  await aux.click()
+  await trigger.click()
+  await doc.waitFor()
+  await page.screenshot({ path: join(home, 'auxiliary-picker.png') })
+  await search.fill('fixture/doc')
+  assert.equal(await control.getByRole('menuitemradio').count(), 1)
+  await search.press('Enter')
+  await trigger.filter({ hasText: 'Native Doc' }).waitFor()
+  await button(page, 'Model library').click()
+  await visibility(true).click()
+  await visibility(false).waitFor()
+  await aux.click()
+  await trigger.filter({ hasText: 'Unavailable' }).click()
+  await search.fill('fixture/doc')
+  await control.getByRole('status').waitFor()
+  assert.equal(await doc.count(), 0)
+  await search.press('Escape')
+  await trigger.filter({ hasText: 'Unavailable' }).waitFor()
+  await button(page, 'Model library').click()
+  await visibility(false).click()
+  await visibility(true).waitFor()
+  await aux.click()
+  await trigger.filter({ hasText: 'Native Doc' }).click()
+  await control.getByRole('menuitemradio', { name: 'Automatic' }).click()
+  await trigger.filter({ hasText: 'Automatic' }).waitFor()
+  await button(page, 'Model library').click()
 }
 
 export async function checkNativeProvider(page, home) {

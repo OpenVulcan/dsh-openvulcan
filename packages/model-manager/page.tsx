@@ -14,6 +14,7 @@ import { codexId, goSupplementId, platformId, type AccountSource, type AccountDi
 import { availableEntries, brand, brandsFor, configuredGroups, type Service } from './brands.ts'
 import { Providers } from './providers.tsx'
 import { Auxiliary } from './auxiliary.tsx'
+import { pickerGroups } from './selector.ts'
 import { ProviderIcon } from './icon.tsx'
 import type { ModelWorkspace } from './navigation.ts'
 import { Modalities } from './modality.tsx'
@@ -291,8 +292,9 @@ export function ModelPage({ remote, t, lifetime, schema, workspace }: Props) {
         <span aria-hidden="true" className="vk-tabstrip-ink" ref={ink} />
       </div>
     </header>
-    {panel === 'auxiliary' && directory && auxiliary && <Auxiliary t={t} remote={remote} directory={directory}
-      ns={auxiliary} disabled={busy || !view?.writable} write={write} />}
+    {panel === 'auxiliary' && directory && view && auxiliary && <Auxiliary t={t} remote={remote} directory={directory}
+      groups={pickerGroups(directory.groups, view.models, info, view.modelAccounts)} inputs={inputs}
+      ns={auxiliary} disabled={busy || !view.writable} write={write} />}
     {panel === 'picker' && view && <PickerView t={t} batch={batch} brands={brandsFor(configured, info, '')} caption={caption}
       choose={(id, route, account) => {
         setQuery('')

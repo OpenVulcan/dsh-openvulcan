@@ -576,7 +576,7 @@ async function check(version, browser) {
     await checkSettingsPage(page, home)
     await checkTheme(page, home, path.join(base, version))
     await checkUsage(page, home)
-    await createNativeProvider(page)
+    await createNativeProvider(page, home)
     await page.locator('[data-brand=openai]').click()
     await page.screenshot({ path: path.join(home, 'settings.png') })
     await mediaSelection(page, home, 'enable')

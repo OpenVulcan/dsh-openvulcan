@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react'
+import { useSyncExternalStore, type ReactNode } from 'react'
 import { modelKey } from '../core/catalog.ts'
 import { readInputs, type NativeModel } from '../harness/directory.ts'
 import { ProviderIcon } from './icon.tsx'
@@ -58,6 +58,10 @@ function ImageHint({ inputs, provider, model, translate }: LabelProps) {
 }
 
 export function PickerModelLabel(props: LabelProps) {
+  return <ModelLabel {...props} hint={<ImageHint {...props} />} />
+}
+
+export function ModelLabel(props: LabelOwner & { translate: Translate; hint?: ReactNode }) {
   const { placement, provider, model: { name, id, badge }, translate } = props
   const text = badge?.text
   const tag = text && <span className="ov-model-badge" data-tone={badge.tone}>
@@ -68,6 +72,6 @@ export function PickerModelLabel(props: LabelProps) {
   return <span className={menu ? 'ov-menu-model' : 'ov-option-model'}>
     {menu && <ProviderIcon id={provider.id} name={provider.name} size={24} />}
     <span className="ov-model-copy"><strong>{name}{tag}</strong><small>{provider.name}</small></span>
-    {!menu && <span className="ov-model-id"><code title={id}>{id}</code><ImageHint {...props} /></span>}
+    {!menu && <span className="ov-model-id"><code title={id}>{id}</code>{props.hint}</span>}
   </span>
 }

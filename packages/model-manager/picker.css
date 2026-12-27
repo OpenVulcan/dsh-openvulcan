@@ -47,7 +47,7 @@
 }
 .ov-picker-row[role="menuitemradio"] { padding: 5px 7px; line-height: 18px; }
 .ov-picker-row[role="menuitemradio"] svg { stroke-width: 1.4; }
-.ov-picker-row small { max-width: 60%; text-align: end; }
+.ov-picker-row > small { max-width: 60%; text-align: end; }
 .ov-picker-message { margin: 0; padding: 5px 8px; font-size: 12px; color: var(--dsw-alias-label-secondary); }
 @media (forced-colors: active) {
   .ov-picker-row:focus-visible { outline: 1px solid Highlight; outline-offset: -1px; }

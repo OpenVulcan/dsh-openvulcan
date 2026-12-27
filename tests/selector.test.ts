@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
-import { bindSelector, pickerCatalog, type PickerCatalog } from '../packages/model-manager/selector.ts'
+import { bindSelector, pickerCatalog, pickerGroups, type PickerCatalog } from '../packages/model-manager/selector.ts'
 import { brandsFor } from '../packages/model-manager/brands.ts'
 import type { Visibility } from '../packages/core/catalog.ts'
 
@@ -31,6 +31,21 @@ test('native selection filters exact account keys without altering original, def
   assert.equal(filtered.default, source.default)
   assert.equal(filtered.failures, source.failures)
   assert.equal(pickerCatalog(source, {}), source)
+})
+
+test('auxiliary and session pickers share model visibility, account availability and route identity', () => {
+  const flags = { 'host/same/model': false }
+  for (const [ready, blocked, disabled, expected] of [
+    [true, false, false, true], [true, false, true, false], [false, false, false, false], [true, true, false, false],
+  ] as const) {
+    const directory = { sources: [], accounts: [{ id: 'alias', provider: 'host', label: 'Work', ready, blocked }] }
+    const enabled = { alias: !disabled }
+    const groups = pickerGroups(source.groups, flags, directory, enabled)
+    assert.deepEqual(groups, pickerCatalog(source, flags, directory, enabled).groups)
+    assert.deepEqual(groups.find(g => g.id === 'host')?.models, [other])
+    assert.equal(groups.some(g => g.id === 'alias'), expected)
+  }
+  assert.equal(pickerGroups(source.groups, {}, undefined, { host: false, alias: false }).length, 0)
 })
 
 test('selector restores hidden groups after reload, generation replacement, re-enable and disposal', () => {
