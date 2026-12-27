@@ -1,7 +1,8 @@
 {
   "name": "@openvulcan/dsh-openvulcan",
-  "version": "0.1.18",
+  "version": "0.1.25",
   "description": "Signed model catalogs, per-session account selection, ChatGPT plan sign-in and remote compaction, and OpenAI image tools for DeepSeek Harness.",
+  "icon": "./icons/vulcan.png",
   "license": "MIT",
   "type": "module",
   "main": "./lib/index.js",
@@ -9,7 +10,15 @@
     ".": "./lib/index.js",
     "./client": "./lib/client.js",
     "./package.json": "./package.json",
-    "./cordis.patch.yml": "./cordis.patch.yml"
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icons/vulcan.png",
+    "./models/icon": "./icons/models.webp",
+    "./theme/icon": "./icons/theme.webp",
+    "./models": "./lib/models.js",
+    "./models/locale/*.json": "./locale/models/*.json",
+    "./theme": "./lib/theme.js",
+    "./theme/locale/*.json": "./locale/theme/*.json"
   },
   "engines": {
     "dsh": ">=0.4.0-rc.1"
@@ -23,6 +32,7 @@
       "inject": [
         "@deepseek-ai/dsh-api-remotes",
         "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-layout",
         "@deepseek-ai/dsh-client-ui-settings",
         "@deepseek-ai/dsh-client-ui-model-selection",
         "@deepseek-ai/dsh-client-ui-settings-models",
@@ -33,6 +43,8 @@
   },
   "files": [
     "lib",
-    "cordis.patch.yml"
+    "cordis.patch.yml",
+    "locale",
+    "icons"
   ]
 }

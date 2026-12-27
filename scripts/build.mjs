@@ -8,8 +8,8 @@ const sdk = new URL(import.meta.resolve('@deepseek-ai/dsh-llm-pi-ai/src/config.t
 const license = await readFile(new URL('../LICENSE', sdk), 'utf8')
 
 await build({
-  entryPoints: [root + '/src/index.ts'],
-  outfile: root + '/lib/index.js',
+  entryPoints: ['index', 'models', 'theme'].map(file => root + '/src/' + file + '.ts'),
+  outdir: root + '/lib',
   target: 'node24', bundle: true, platform: 'node', format: 'esm', packages: 'external',
   alias: { '@deepseek-ai/dsh-llm-pi-ai/src/config.ts': fileURLToPath(sdk) },
   banner: { js: '/*! @deepseek-ai/dsh-llm-pi-ai profile compiler\n' + license + '\n*/' },

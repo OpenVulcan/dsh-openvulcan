@@ -2,6 +2,11 @@
     - id: openvulcan-models
       name: '@openvulcan/dsh-openvulcan'
       config:
+        modelAccounts: {}
         models: {}
         mediaModels: {}
         contextWindows: {}
+    - id: openvulcan-model-manager
+      name: '@openvulcan/dsh-openvulcan/models'
+    - id: openvulcan-theme
+      name: '@openvulcan/dsh-openvulcan/theme'

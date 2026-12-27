@@ -1,0 +1,145 @@
+/* Use the actual main track. Keep title bar, notifications and other portals
+   alive, without writing the user's preferred sidebar/rightbar widths.
+   在主栏显示设置，保留标题栏和通知，不改动用户保存的侧栏宽度。 */
+div:has(> [data-shell-overlay]):has(> div > [data-global-panel] [data-ov-settings]) {
+  --ov-ui-text: 14px;
+  --ov-ui-control: 13px;
+  --ov-ui-caption: 12px;
+  --ov-nav-width: clamp(212px, 18vw, 240px);
+  --dsh-windows-sidebar-width: var(--ov-nav-width) !important;
+  grid-template-columns: 0 minmax(0, 1fr) 0 !important;
+  transition: none !important;
+  > :is([data-shell-bottom], [data-side], [data-shell-leading], [data-rightbar-col]),
+  &:not([data-sidebar-drawer]) > div:has(> [data-slot="sidebar"]) { display: none !important; }
+  > div:has(> [data-global-panel]) { border-radius: 0 !important; border: 0; }
+  [data-global-panel] { padding: 0 !important; }
+}
+[data-ov-settings] {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: var(--ov-nav-width) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  font-size: var(--ov-ui-text);
+  line-height: 1.5;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-specific-sidebar-fill);
+}
+[data-ov-settings] > nav {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 10px;
+}
+[data-ov-settings] > nav button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 34px;
+  padding: 7px 10px;
+  font: inherit;
+  font-size: var(--ov-ui-control);
+  text-align: left;
+  background: transparent;
+  color: inherit;
+  border: 0;
+  border-radius: 9px;
+  cursor: pointer;
+}
+[data-ov-settings] > nav button:hover { background: var(--dsw-alias-interactive-bg-hover); }
+[data-ov-settings] > nav button[aria-current] {
+  font-weight: 600;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+[data-ov-settings] > nav .ov-settings-back { font-weight: 600; }
+[data-ov-settings] > nav button:focus-visible, .ov-settings-search:focus-within {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: -2px;
+}
+[data-ov-settings] > nav svg { flex-shrink: 0; }
+.ov-settings-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 11px;
+  color: var(--dsw-alias-label-secondary);
+  border: 1px solid var(--dsw-alias-border-l3);
+  border-radius: 18px;
+}
+.ov-settings-search input {
+  min-width: 0;
+  width: 100%;
+  height: 31px;
+  font: inherit;
+  font-size: var(--ov-ui-control);
+  color: var(--dsw-alias-label-primary);
+  background: transparent;
+  border: none;
+  outline: none;
+}
+.ov-settings-links { overflow: auto; scrollbar-width: thin; }
+.ov-settings-group, .ov-settings-links p {
+  font-size: var(--ov-ui-caption);
+  font-weight: 500;
+  color: var(--dsw-alias-label-secondary);
+  margin: 8px 10px;
+}
+.ov-settings-links [role="group"] + [role="group"] { margin-top: 20px; }
+.ov-settings-pane {
+  background: var(--dsw-alias-bg-base);
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-width: 0 0 0 1px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+html[data-windows-titlebar]:not([data-ov-square]) .ov-settings-pane {
+  border-top-width: 1px;
+  border-top-left-radius: var(--dsh-windows-content-radius);
+}
+html[data-platform="darwin"] [data-ov-settings] > nav {
+  padding-top: max(10px, var(--dsh-frame-top-clearance, 0px));
+}
+.ov-settings-body {
+  max-width: 768px;
+  margin: auto;
+  padding: 30px clamp(20px, 3vw, 48px) 48px;
+  box-sizing: content-box;
+}
+.ov-settings-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0 0 26px;
+}
+/* The RC1 sections below already start with the same title. Keep their inner group headings.
+   只收起三个原生页面重复的首标题，保留内容区的分组标题。 */
+[data-ov-settings-section="general"] [data-slot="settings.section"] > [data-slot-item] > div > h2:first-child,
+[data-ov-settings-section="agent-presets"] [data-slot="settings.section"] > [data-slot-item] > section > div:first-child > h2:first-child,
+[data-ov-settings-section="remote-connection"] [data-slot="settings.remoteConnection.content"] > section > h2:first-child { display: none; }
+.ov-settings-heading h1 { margin: 0; font-size: 22px; font-weight: 600; line-height: 1.4; }
+[data-ov-settings-section="models"] .ov-settings-body { max-width: 1320px; padding-inline: 24px; }
+[data-ov-settings-section="models"] .ov-settings-heading { margin-bottom: 12px; }
+[data-ov-settings] .ov-toolbar { background: var(--dsw-alias-bg-base); }
+
+@media (max-width: 760px) {
+  [data-ov-settings] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  [data-ov-settings] > nav {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    padding: 8px 10px;
+    gap: 6px 12px;
+  }
+  .ov-settings-links { grid-column: 1 / -1; display: flex; align-items: center; }
+  .ov-settings-links [role="group"] { display: flex; white-space: nowrap; }
+  .ov-settings-links [role="group"] + [role="group"] { margin: 0; }
+  .ov-settings-group { display: none; }
+  .ov-settings-pane { border-width: 1px 0 0; }
+  [data-ov-settings-section] .ov-settings-body { padding: 16px 14px 32px; }
+  .ov-settings-heading h1 { font-size: 19px; }
+  .ov-settings-heading { margin-bottom: 16px; }
+}
