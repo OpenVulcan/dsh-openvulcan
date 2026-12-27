@@ -21,6 +21,7 @@ interface Props {
 
 export function ModelCatalog({ t, remote, accounts, groups, writable, enable, reload }: Props) {
   const [info, setInfo] = useState<DirectoryInfo>()
+  const [expanded, setExpanded] = useState<string>()
   const [pending, setPending] = useState(false)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
@@ -92,46 +93,57 @@ export function ModelCatalog({ t, remote, accounts, groups, writable, enable, re
     {error && <p role="alert">{error}</p>}
     {info?.providers.map(({ id, descriptor, installed, compatible, changes }) => {
       const range = descriptor.tool
+      const open = id === expanded
       return <article key={id} data-provider={id}>
-        <div className="ov-head">
-          <ProviderIcon id={id} name={descriptor.name} /><strong>{descriptor.name}</strong>
-          <span className="ov-badge">{t('interfaceLevel')} {range.min}{range.max ? '–' + range.max : '+'}</span>
-          <small className="ov-total">{installed && t('installed') + ' ' + installed.version}
-            {installed?.version !== descriptor.version && ' · ' + t('latest') + ' ' + descriptor.version}</small>
+        <div className="ov-directory-head">
+          <button type="button" className="ov-directory-toggle" aria-expanded={open}
+            onClick={() => setExpanded(open ? undefined : id)}>
+            <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+            </svg>
+            <ProviderIcon id={id} name={descriptor.name} /><strong>{descriptor.name}</strong>
+            <span className="ov-badge">{t('interfaceLevel')} {range.min}{range.max ? '–' + range.max : '+'}</span>
+            <small className="ov-total">
+              {installed && t('installed') + ' ' + installed.version}
+              {installed?.version !== descriptor.version && (installed ? ' · ' : '') + t('latest') + ' ' + descriptor.version}
+            </small>
+          </button>
           {compatible && !installed && <div className="ov-actions"><button type="button" disabled={pending}
             onClick={() => void run('install', id)}>{t('installProvider')}</button></div>}
         </div>
-        {!compatible && <p>{t('incompatible')}</p>}
-        {changes && <p>{t('changes')} +{changes.added.length} / −{changes.removed.length} / Δ{changes.changed.length}</p>}
-        {!!installed?.usage?.length && <p>{t('usage')} · {installed.usage.map(u => u.providerId).join(' · ')}</p>}
-        {installed?.entries.map(entry => {
-          const native = entry.binding.kind === 'native'
-          const id = entry.binding.providerId
-          const group = groups.find(item => item.id === id)
-          const aliases = accounts?.accounts.filter(a => a.ready && !a.blocked &&
-            (a.provider === id || (id === 'open-design' && a.provider === 'open-design-account'))) ?? []
-          const routes = groups.filter(item => item.id === id || (id === 'opencode-go' && item.id === goSupplementId)
-            || aliases.some(a => a.id === item.id))
-          return <div key={entry.id}>
-            <p>{group?.name ?? entry.binding.providerId} · {t(native ? 'native' : 'independent')} · {entry.models.length}</p>
-            {native && <p>{t('nativeHint')}</p>}
-            {entry.models.map(model => {
-              const rows = routes.flatMap(route => route.models.filter(item => item.id === model.id))
-              const row = rows.find(r => r.visible && r.available) ?? rows.find(r => r.visible) ?? rows[0]
-              return <div key={model.id} className="ov-row">
-                <span><strong>{model.name}</strong><small>{model.id} · {model.contextWindow.toLocaleString()} / {model.maxContextWindow.toLocaleString()}
-                  {model.maxOutputTokens && ' · ' + t('output') + ' ' + model.maxOutputTokens.toLocaleString()}</small></span>
-                {row && !row.visible && rows.length === 1 ? <div className="ov-actions">
-                  <button type="button" disabled={pending || !writable}
-                    onClick={() => void enable(row.key)}>{t('addModel')}</button>
-                </div> : native && canSupplementNative(entry, model, info.nativeModels) ? <div className="ov-actions">
-                  <button type="button" disabled={pending || !writable}
-                    onClick={() => void add(entry, model)}>{t(row ? 'supplement' : 'addModel')}</button>
-                </div> : <small>{t(row && !row.visible ? 'hidden' : row?.available ? 'enabled' : 'inactive')}</small>}
-              </div>
-            })}
-          </div>
-        })}
+        {open && <div className="ov-directory-body">
+          {!compatible && <p>{t('incompatible')}</p>}
+          {changes && <p>{t('changes')} +{changes.added.length} / −{changes.removed.length} / Δ{changes.changed.length}</p>}
+          {!!installed?.usage?.length && <p>{t('usage')} · {installed.usage.map(u => u.providerId).join(' · ')}</p>}
+          {installed?.entries.map(entry => {
+            const native = entry.binding.kind === 'native'
+            const id = entry.binding.providerId
+            const group = groups.find(item => item.id === id)
+            const aliases = accounts?.accounts.filter(a => a.ready && !a.blocked &&
+              (a.provider === id || (id === 'open-design' && a.provider === 'open-design-account'))) ?? []
+            const routes = groups.filter(item => item.id === id || (id === 'opencode-go' && item.id === goSupplementId)
+              || aliases.some(a => a.id === item.id))
+            return <div key={entry.id}>
+              <p>{group?.name ?? entry.binding.providerId} · {t(native ? 'native' : 'independent')} · {entry.models.length}</p>
+              {native && <p>{t('nativeHint')}</p>}
+              {entry.models.map(model => {
+                const rows = routes.flatMap(route => route.models.filter(item => item.id === model.id))
+                const row = rows.find(r => r.visible && r.available) ?? rows.find(r => r.visible) ?? rows[0]
+                return <div key={model.id} className="ov-row">
+                  <span><strong>{model.name}</strong><small>{model.id} · {model.contextWindow.toLocaleString()} / {model.maxContextWindow.toLocaleString()}
+                    {model.maxOutputTokens && ' · ' + t('output') + ' ' + model.maxOutputTokens.toLocaleString()}</small></span>
+                  {row && !row.visible && rows.length === 1 ? <div className="ov-actions">
+                    <button type="button" disabled={pending || !writable}
+                      onClick={() => void enable(row.key)}>{t('addModel')}</button>
+                  </div> : native && canSupplementNative(entry, model, info.nativeModels) ? <div className="ov-actions">
+                    <button type="button" disabled={pending || !writable}
+                      onClick={() => void add(entry, model)}>{t(row ? 'supplement' : 'addModel')}</button>
+                  </div> : <small>{t(row && !row.visible ? 'hidden' : row?.available ? 'enabled' : 'inactive')}</small>}
+                </div>
+              })}
+            </div>
+          })}
+        </div>}
       </article>
     })}
   </div>

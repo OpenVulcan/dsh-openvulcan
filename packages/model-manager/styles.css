@@ -193,7 +193,14 @@
 .ov-models .ov-directory .ov-row { padding: 10px 0; justify-content: space-between; flex-wrap: wrap; }
 .ov-models .ov-directory .ov-row + .ov-row { border-top: 1px solid var(--dsw-alias-settings-card-stroke); }
 .ov-models .ov-directory .ov-row small { display: block; overflow-wrap: anywhere; }
-.ov-models .ov-directory article { padding-bottom: 8px; }
+.ov-models .ov-directory article { min-width: 0; padding-inline: 14px; }
+.ov-directory-head, .ov-models .ov-directory-toggle { display: flex; align-items: center; gap: 10px; }
+.ov-models .ov-directory-toggle { flex: 1; flex-wrap: wrap; min-width: 0; padding: 12px 0; cursor: pointer; }
+.ov-directory-toggle > svg { color: var(--dsw-alias-label-secondary); }
+.ov-directory-toggle[aria-expanded=true] > svg { transform: rotate(90deg); }
+.ov-directory-toggle:hover strong, .ov-directory-toggle[aria-expanded=true] strong { color: var(--dsw-alias-state-business-primary); }
+.ov-directory-body { border-top: 1px solid var(--dsw-alias-settings-card-stroke); padding: 12px 0 6px; }
+.ov-directory-body p { margin-bottom: 6px; overflow-wrap: anywhere; }
 .ov-models .ov-directory input[hidden] { display: none; }
 .ov-models .vk-tabstrip { min-width: 0; overflow-x: auto; }
 .ov-library .vk-ms-body { display: contents; }
