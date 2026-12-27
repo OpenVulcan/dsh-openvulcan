@@ -1,3 +1,10 @@
+# dsh-openvulcan 0.1.43 · DSH 0.4.0-rc.1
+
+发布包 `@openvulcan/dsh-openvulcan@0.1.43`，SHA-256 为 `98f8b47f9e1f1f204bba9659c7d0ed57a9b51b50cc66544be9de5bcd64f7ef22`。从 npm 官方源下载的归档与本地发布包一致。
+
+- 同一服务的附加账号和补充模型归入原入口。原有账号可单独移除，删除凭据需要另外操作。
+- 类型检查和 198 项测试通过。使用隔离的 DSH Web 配置，分别按指定版本和 `@latest` 安装 npm 包，在 Chromium 中打开设置，确认新安装的六个压缩节点为 200K、256K、272K、373K、500K 和 1M，随后卸载。供应商响应使用本地模拟服务。
+
 # dsh-openvulcan 0.1.42 · DSH 0.4.0-rc.1
 
 发布包 `@openvulcan/dsh-openvulcan@0.1.42`，SHA-256 为 `6efc0339d49f49b76ae6f3dd4aabdf452c956cddea368fe6aa174dd9f7300df5`。内置签名目录 `2026.12.27.5`，清单接口 8。

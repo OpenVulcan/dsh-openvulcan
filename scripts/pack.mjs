@@ -1,4 +1,4 @@
-import { cp, copyFile, mkdir, readdir, readFile } from 'node:fs/promises'
+import { cp, copyFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { execSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import './versions.mjs'
@@ -11,15 +11,41 @@ for (const file of ['package.json', 'cordis.patch.yml', 'lib/index.js', 'lib/mod
 await cp('packages/openvulcan/icons', stage + '/icons', { recursive: true })
 const locale = 'packages/openvulcan/locale'
 await cp(locale, stage + '/locale', { recursive: true })
+for (const file of ['LICENSE', 'THIRD_PARTY_NOTICES.md']) await copyFile(file, stage + '/' + file)
+
+// npm displays one README. Keep translations, guides and images linked to the repository.
+// npm 只展示一份首页，翻译、指南和图片都指向仓库。
+const { repository } = JSON.parse(await readFile(stage + '/package.json', 'utf8'))
+const repo = repository.url.replace(/^git\+/, '').replace(/\.git$/, '')
+async function packageReadme(file) {
+  return (await readFile(file, 'utf8'))
+    .replace(/\]\((README\.[\w-]+\.md|docs\/[^)]+|LICENSE|THIRD_PARTY_NOTICES\.md)\)/g, `](${repo}/blob/main/$1)`)
+    .replace('src="packages/', `src="${repo.replace('github.com', 'raw.githubusercontent.com')}/main/packages/`)
+}
+const readme = await packageReadme('README.md')
+await writeFile(stage + '/README.md', readme)
+
+// DSH renders its own title and selects the overview from the bundle locale.
+// DSH 自行显示标题并按主控语言选择概述，省去网页页头和外部徽章。
+const regional = { zh: 'zh-CN', pt: 'pt-BR' }
+await mkdir(stage + '/locale/detail', { recursive: true })
 // Node can retain the pre-0.1.23 exports map for the lifetime of a running DSH host.
 // 热升级时旧进程仍会按原导出路径扫描主控语言包。兼容目录只从正式词典生成。
 await mkdir(stage + '/locale/control', { recursive: true })
 for (const file of await readdir(locale, { withFileTypes: true })) {
-  if (file.isFile() && file.name.endsWith('.json')) {
-    await copyFile(locale + '/' + file.name, stage + '/locale/control/' + file.name)
-  }
+  if (!file.isFile() || !file.name.endsWith('.json')) continue
+  const id = file.name.slice(0, -5)
+  const page = id === 'en' ? readme : await packageReadme(`README.${regional[id] ?? id}.md`)
+  const start = page.search(/^## /m)
+  if (start < 0) throw new Error(`Missing README sections for ${id}`)
+  const data = JSON.parse(await readFile(locale + '/' + file.name, 'utf8'))
+  data.meta.detail = `locale/detail/${id}.md`
+  await writeFile(stage + '/' + data.meta.detail, page.slice(start))
+  const target = stage + '/locale/' + file.name
+  await writeFile(target, JSON.stringify(data, null, 2) + '\n')
+  await copyFile(target, stage + '/locale/control/' + file.name)
 }
-for (const file of ['README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md']) await copyFile(file, stage + '/' + file)
+
 const [pkg] = JSON.parse(execSync('npm pack --json --ignore-scripts --pack-destination ..', {
   cwd: stage, encoding: 'utf8',
 }))

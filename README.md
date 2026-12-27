@@ -1,300 +1,93 @@
-# dsh-openvulcan
+<div align="center">
 
-DeepSeek Harness 独立插件。0.1.17 起要求 DeepSeek Harness 0.4.0-rc.1 或更高版本。支持为原有账号命名，在会话中查看供应商余量，直接打开当前账号的模型设置。已接入的 ChatGPT Responses 协议可通过更新签名清单添加新型号。插件保留服务端压缩、宿主配置和多账号管理，无需 OpenVulcan 账号。
+<img src="packages/openvulcan/icons/vulcan.png" alt="OpenVulcan" width="104" />
 
-## 插件包与组件
+# OpenVulcan for DeepSeek Harness
 
-在「插件 → OpenVulcan → 组件」中管理同一安装包内的四个组件。
+**Switch models and accounts, then pick the right tools for each task in DeepSeek Harness**
 
-| 组件 | 作用 | 关闭后 |
-| --- | --- | --- |
-| OpenVulcan（主控） | 设置页、返回会话、共享配置 | 三个子插件等待依赖，重新开启后按之前的开关恢复 |
-| 模型管理 | 模型服务、账号、用量、多模态和选模菜单 | 回到 Harness 原生模型管理，插件提供的模型和工具也会停用 |
-| 环境变量 | 独立设置页、`env` 工具、变量填写窗口和本地命令别名 | 停止提供上述功能，已保存的变量和已授权的 MCP 引用保留 |
-| Vulcan 主题 | 全局配色、直角和原版 Vulcan Code 样式 | 恢复 Harness 外观，模型管理可以继续使用 |
+Multiple accounts · Multimodal tools · Context compaction · Environment variables · Vulcan themes
 
-插件列表和详情显示 **OpenVulcan**，安装名仍为 `@openvulcan/dsh-openvulcan`。主控没有二级设置入口。管理模型请使用「设置 → 模型服务」，切换外观请使用「设置 → 通用设置」。界面和授权回调跟随 DSH 的中文、英文、日文、德文、西班牙文、法文、葡萄牙文和俄文设置。
+[![npm](https://img.shields.io/npm/v/%40openvulcan%2Fdsh-openvulcan)](https://www.npmjs.com/package/@openvulcan/dsh-openvulcan)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Issues](https://img.shields.io/github/issues/OpenVulcan/dsh-openvulcan)](https://github.com/OpenVulcan/dsh-openvulcan/issues)
+[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](https://github.com/OpenVulcan/dsh-openvulcan/pulls)
 
-选用 Vulcan 主题后，Windows、Linux 和宽屏网页共用工作区布局。左侧窄栏保留会话、插件、自动化任务及其他已固定的面板，底部可以打开设置和账号菜单。收起项目列表后，窄栏还提供添加工作区和搜索会话的快捷入口。
+**English** | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Русский](README.ru.md) | [Português](README.pt-BR.md)
 
-顶栏显示当前项目、会话名和模式。右侧的铅笔图标打开编辑菜单，下拉箭头打开快捷菜单，可进入设置和模型管理。对话、轨迹、统计等已启用的标签与右侧面板操作同排。窄屏网页沿用 DSH 抽屉，macOS 桌面保留左上角窗口按钮区域，功能栏与其他平台共用。切回原生外观即可恢复。
+</div>
 
-主控沿用原来的 `openvulcan-models` 配置标识。DSH 允许用户关闭第三方主控，三个子插件都要求主控在运行。关闭组件不会删除已保存的设置。
+---
 
-## 环境变量
+## About
 
-可从左侧「环境变量」快捷入口或「设置 → 环境变量」管理全局、工作区和会话变量。原生侧栏显示图标和名称，Vulcan 左栏显示图标。取消固定后可从「更多」进入。同名忽略大小写，优先用会话值，其次工作区，最后全局。子代理沿用根会话。组件不修改系统环境，也不枚举系统变量。
+OpenVulcan is an open-source plugin for DeepSeek Harness (DSH) on desktop and web. Use one account for coding and another for transcription, all in the same workspace. Sign in with your provider or supply an API key. No OpenVulcan account is required. Your provider determines model access, quotas and pricing.
 
-- 新增时默认标为密钥。已保存的密钥只显示状态，编辑时留空保留原值。变量存入 DSH 本地凭据库，依赖文件访问权限保护，未提供额外加密。具有相同文件权限的程序仍可能读取凭据文件。
-- 普通值对 AI 可见。本机的单次 Bash 和 PowerShell 工具使用界面给出的别名，例如 `REGION` 对应 `DSH_OV_REGION`。「按原名注入」默认关闭，未勾选时密钥不会自动传给命令。请勿把敏感内容写进普通值、名称、说明或聊天消息。
-- 内置 Skill `openvulcan-environment` 引导 AI 通过 `vulcan_tools_call` 的 `env` 扩展查询生效项，缺少凭据时主动弹窗申请填写。`help` 查询当前范围，`run` 可申请填写密钥或增删会话普通值。保持发起请求的会话在前台，在独立弹窗逐项选择保存范围。回车不提交，点击保存或拒绝后只向 AI 返回状态。申请只能新增，替换已有值请在设置页操作。计划模式只允许查看，子代理不能发起填写请求。
-- 全局变量可勾选允许 MCP 引用。复制 `${credential:OV_ENV_…}`，粘贴到启用模板解析的 MCP 服务环境变量或 HTTP 请求头中。只授权可信服务，已运行的进程可能需要重启。取消授权或删除变量会撤销引用，停用组件本身不会撤销。工作区和会话变量无法发布。
+## Install or update
 
-### 按原名注入
+Requires **DSH 0.4.0-rc.1 or later**.
 
-从 0.1.40 起，用户可在设置页或 AI 请求填写窗口，逐项勾选「按原名注入本地命令和新开的工具终端」。例如为 `SERVICE_TOKEN` 勾选此项，随后由模型发起的本地 Bash、PowerShell 命令（含后台任务）和新开的工具终端就能使用 `SERVICE_TOKEN`。保留用户填写的大小写。现有配置升级后默认关闭，不修改系统或用户环境变量，远程主机和 MCP 不会自动获得变量。
+In DSH, open **Plugins → Add plugin**. Paste the package name below, check the publisher and version, then confirm the installation.
 
-- 高优先级条目同时决定值和注入开关。取消后仅影响新进程。若要立即停止使用，需关闭已有终端和后台任务。关闭注入不会撤销另外授权的 MCP 引用，也不会移除普通变量的公开别名。
-- 只授权可信任务，优先选择会话范围。注入后，进程及其子进程能读取真实值。即使开启脱敏，AI 刻意查询时仍可能泄漏密钥。不要填写来源不明的启动配置。AI 不能自行开启注入，也不能使用 `set_session` 改写已授权条目。
-- 一般名称由字母、数字和下划线组成，首字符不能是数字。新建预填 `DSH_OV_`，可修改或删除。宿主保留名（如 `DSH_HOME` 和 `DSH_SESSION_ID`）不可使用。宿主不支持本地流式保护时，原名注入暂停。
+~~~text
+@openvulcan/dsh-openvulcan
+~~~
 
-### 本地命令的输出保护
+### Command line
 
-输入不以 `DSH_` 开头的变量名时，设置和 AI 请求窗口会立即提示明文风险。悬停或点击三角感叹号可查看宿主的临时文件位置、凭据及会话文件。普通变量也可直接输入 `DSH_OV_REGION`，与 `REGION` 共用一项。其他 `DSH_` 名称由宿主保留。前缀不会加密数据，普通值始终对 AI 可见。
+Desktop and Web use separate plugin profiles. Choose your client below and repeat its install command to update.
 
-- 插件在本地模型命令启动时读取适用范围内已标为密钥的值。在 DSH 收集输出前逐流匹配，普通内容立即交付，仅暂存仍可能匹配的尾部。后台任务和 DSH 的长输出日志接收同一份已处理内容。已启动的命令和终端沿用启动时的规则，修改密钥后请重新启动它们。
-- 此功能依赖当前 DSH 本地执行器，挂接失败会在环境变量页提示。远程命令、自行启动的程序、MCP、跨流拆分、变形输出、命令参数和程序直接写文件均不能保证遮蔽。不要在命令、普通值、说明或聊天中放入密钥。需要给可信 MCP 服务传值时，使用全局密钥的凭据引用。
-- 默认凭据在 `$DSH_HOME/.credentials.yaml`，会话在 `$DSH_HOME/sessions/**/session[.vN].jsonl[.zstd]`。未设置 `DSH_HOME` 时通常为 `~/.dsh`。超长输出可能写到宿主临时目录的 `dsh-subprocess-*/dsh-subprocess-*-stdout.log` 和 `-stderr.log`。压缩的会话记录仍可还原。限制其他用户读取这些目录，若密钥曾明文输出，请先撤销或轮换，再检查相关日志和备份。
+#### Desktop
 
-## Vulcan 主题
+Quit the app, run this command with the DSH CLI bundled with Desktop, then reopen the app.
 
-在「设置 → 通用设置 → Vulcan 主题」点选预览卡。亮色和暗色使用固定配色，跟随系统会在这两种配色间自动切换。指挥舱采用深色背景、蓝色网格和橙色强调。主题覆盖会话、侧栏、模型管理和设置页。切换主题时保留系统外观的字号、控件行高，DSH 的字号设置仍只控制会话内容。
+~~~sh
+dsh plugin --profile desktop add "@openvulcan/dsh-openvulcan@latest"
+~~~
 
-在宽屏网页和 Windows 桌面端，会话、设置、插件、自动化任务和代码评审共用左侧功能栏和顶栏。点击左下角的齿轮打开设置，点击左上角的会话图标返回会话。顶栏的折叠按钮控制当前页面的分类栏，保留会话项目栏原来的宽度和展开状态。底栏显示连接状态、当前工作区和插件版本。
+#### Web
 
-启用 Vulcan 主题后，右上角的下拉菜单可以切换主题、会话正文字号、阅读宽度和界面语言。字号与语言沿用 DSH 的设置。阅读宽度提供紧凑、标准、宽、特宽和全宽五档。标准档沿用 DSH 的自适应宽度或之前手动拖动的宽度，其余档位让消息和输入框同步调整，不会覆盖原有拖动记录。Windows 和 Linux 桌面端的「应用」项打开原生菜单。macOS 保留系统菜单栏和左上角窗口按钮，快捷菜单位于会话标题栏右侧。
+Stop the running DSH web server, then install the plugin and restart the server.
 
-首次安装保留原生外观。点击「恢复原生外观」回到原有明暗偏好，也可以直接点上方的原生外观选项。选择任一 Vulcan 主题后，直角界面开关固定为开启。原生外观保留单独的直角选项。要同步 Vulcan Code 的布局尺寸、页签、导航、供应商和模型组件样式，在仓库根目录运行 `node scripts/sync-vulcan.mjs ../vulcan-code`。普通构建直接使用仓库里的同步结果。
-
-## 设置与模型管理
-
-账号卡按实际查询结果分别显示会员套餐和余额。未返回的字段不占位，余额为零时仍显示。
-
-0.1.19 起，从账号菜单或设置快捷键进入独立设置页。左侧可以搜索设置分类，点击左侧的返回会话入口或按 Esc 回到原会话。打开子对话框时，Esc 优先关闭子对话框。设置页沿用宿主的账号、通用设置和 Agent 预设，右上角保留「打开配置文件」。
-
-进入「模型服务」，可拖动左侧供应商 Logo 前的六点把手排序，或聚焦该行后按 Alt + ↑ / ↓。顺序保存在当前 DSH 配置中，点击「拖动排序」旁的恢复按钮可清除自定义顺序。搜索时只调整匹配项的位置，新供应商排在已保存的供应商之后。
-
-左侧只列已配置的供应商，右侧按服务入口查看账号和模型。「添加供应商」仅列尚未配置的品牌。先选品牌，再选服务入口，也可以直接添加自定义模型 API。已有品牌用「添加入口」补充其他线路，同一入口下使用「添加账号」。例如有 Step Plan 中国账号时，StepFun 的「添加入口」还可选择国际 Plan、中国 API 和国际 API。OpenAI 下的 ChatGPT 套餐、API、Codex 订阅独立授权。已选账号仅改变设置页查看的模型，切换会话使用的账号仍在输入框的模型菜单完成。图标复用 Vulcan Code 本地资源，自定义供应商没有匹配图标时显示首字。
-
-输入框的模型菜单按供应商分组，列出模型名称、供应商、模型 ID 和图片输入标记。模型较多时可按名称或 ID 搜索。思考等级沿用当前模型支持的档位，点击档位、拖动滑杆或使用方向键调整，点击重置可恢复默认值。选择「管理模型」可直接定位到当前账号。
-
-通过顶部页签切换供应商与模型、模型选择器、多模态扩展设置、辅助模型和模型目录。可以在当前账号下按名称、ID 和启用状态筛选模型。返回会话时保留未发送的草稿。会话选模菜单在进入模型列表、账号列表或返回时平滑切换，跟随系统的减少动态效果偏好。
-
-每个账号在对应供应商的服务入口下各占一张卡片。点击「命名」为原有账号设置名称。保存后可用名称搜索、查看用量或在会话中切换账号。同一服务下的名称不能重复。名称跟随原有服务入口，沿用该入口当前的凭据；改名和恢复默认名称都保留原有登录、模型和历史会话。要保留两套凭据，请使用「添加账号」。
-
-### 供应商与语音入口
-
-「添加供应商」里的「OpenVulcan 维护」表示该品牌有可添加的签名清单入口。展开品牌可查看具体入口。普通 DSH 内置模型随宿主更新，自定义入口由用户管理。图标本身不代表维护关系。
-
-Step Plan 中国与国际账号可用浏览器授权或 API Key。授权成功后才保存账号，普通 StepFun API 使用独立的 API Key。国内和国际套餐的 DeepSeek V4.1 Flash 最多使用当月套餐 Credit 的 10%，和 Step 共用总余额。用量卡显示接口实际返回的额度桶或旧套餐的 5 小时和每周窗口，不从总余额推算 DeepSeek 剩余量。
-
-Step 语音模型按区域和计费入口列出。先在服务入口开放对应模型，再到「多模态扩展设置」启用。转写和语音合成可在 DSH 原生设置中按账号选择，启用不会自动切换默认服务。音频理解、转写和合成也可通过 `media_run` 调用，输入 WAV，合成输出 MP3。实时双向通话与音乐生成不在这些操作范围内。
-
-在「模型库 → 添加供应商」选择入口。CommandCode、OpenDesign API、StepFun 国内外 API 和 Step Plan 都支持为账号命名和单独控制模型可见性。在会话中切换账号时，仅能选择也支持当前模型和思考档位的账号。OpenDesign Account 采用设备授权，推理和钱包分别使用运行密钥和管理密钥。普通 OpenDesign API Key 仅用于推理。Tavily 支持用量查询、网页搜索和网页抓取。
-
-同一服务的附加账号归入对应入口。账号目录暂时不可用时，无法确认归属的账号会暂时隐藏，点击「重新加载」可恢复。地区、套餐和认证方式不同的独立入口分别保留。
-
-OpenCode Go 的补充模型与原有模型共用一张账号卡片，不单列 OpenVulcan 入口。未限制模型目录的官方线路按签名清单补充宿主缺少的模型，保留原有模型和凭据。自定义地址、请求头和模型白名单不会自动补充。独立入口按每个模型的声明选择协议，目录不代表当前账号的购买权限。
-
-### 账号用量
-
-| 服务 | 用量卡片与会话摘要 |
-| --- | --- |
-| DeepSeek Account | 通过 Harness 登录服务查询账号名、充值余额和正数赠金，保留自定义名称。附加账号独立查询 |
-| CommandCode、OpenDesign Account | 订阅周期、用量或钱包余额。OpenDesign 需通过设备授权登录 |
-| Step Plan 国内版和国际版 | 套餐配额、重置和有效期，接口缺失的时间不显示 |
-| Tavily | 账号和密钥用量 |
-| MiniMax 国际版、国内版 | 当前周期和周额度。优先匹配当前模型，其次使用清单指定的通用额度 |
-| OpenCode Go、Kimi Coding、Codex 订阅 | 分周期查看余量与重置时间，底栏显示剩余比例最低的适用周期。Codex 的附加限制只在卡片展示 |
-| Xiaomi MiMo Token Plan | 中国区、新加坡、阿姆斯特丹的当期积分与重置时间 |
-| Xiaomi MiMo API、DeepSeek API、OpenRouter | 按原币种显示余额。OpenRouter 需要有查询权限的凭据 |
-
-只有进入对应账号的设置或使用该账号时才请求用量。按清单间隔自动刷新，当前为 5 分钟，切到后台暂停定时查询。卡片和底栏共享结果，也可手动刷新。原账号按宿主选择的显式引用、原生记录或环境配置取凭据，附加账号只读取自身凭据。自定义线路和额外请求头不参与。供应商与工作统计、Token 用量共用 DSH 的浮卡模板。点击底栏供应商可在按钮上方查看本账号的用量，再次点击、点外部或按 Esc 收起。未接入用量的服务显示当前账号、模型和提示，ChatGPT 套餐不会借用 Codex 授权。模型管理入口仍在输入框的模型菜单中。
-
-模型菜单保留 DSH 的供应商分组和键盘搜索，行内显示名称、来源、模型 ID 和已确认的识图能力。思考等级按当前模型支持的档位显示。可以点击刻度、拖动后松开、使用方向键调整，或恢复供应商默认值。
-
-旧版本的模拟供应商已移除。旧会话和默认模型仍指向它时，请手动选择可用模型，升级不会替换历史选择。
-
-## 安装或升级
-
-请先核对目标 Web 或 Desktop 随附的 DSH 版本。0.3.x 和 0.4.0-alpha 系列不再支持安装新插件。原先使用 0.1.16 的用户请先升级宿主，再升级插件。先退出当前 Web 实例，在原配置上安装或升级插件。
-
-~~~powershell
+~~~sh
 dsh plugin --profile web add "@openvulcan/dsh-openvulcan@latest"
 dsh web
 ~~~
 
-使用 Desktop 时，请退出应用，用随附的 DSH CLI 执行以下命令，再重新打开 Desktop。桌面端和 Web 端的插件配置相互独立。
+## Connect your first model
 
-~~~powershell
-dsh plugin --profile desktop add "@openvulcan/dsh-openvulcan@latest"
-~~~
+1. Open **Settings → Models → Model library → Add provider**. For an existing provider, use **Add entry** for a different service or **Add account** for another login on the same service.
+2. Sign in or enter an API key. Enable a model, then choose it and the account from the model menu in the chat composer.
+3. Open **Plugins → OpenVulcan → Settings** and leave the main component enabled under **Components**. You can toggle model management, environment variables and the Vulcan theme independently.
 
-离线安装时，将包名替换为带 `file:` 前缀的插件归档绝对路径。
+## Highlights
 
-「入口模型设置」控制同一服务入口下所有账号可见的对话模型。关闭的模型只在入口设置内保留，恢复后继续沿用各账号的选择。单独关闭账号下的模型仍可从该账号列表重新开启。
+### ⚙️ Providers and accounts
 
-在「供应商与模型」选择服务入口，展开「多模态与工具」放行模型，再到「多模态扩展设置 → 已配置」按用途启用。例如在 OpenAI API 放行语音转写模型，进入「语音转写」启用后，再到 DSH 的语音输入插件选择服务。也可以在「支持列表」点击「加入已配置」完成同一入口设置。关闭入口中的多模态模型会暂停该能力，重新放行会恢复之前的选择。旧版已启用的模型会保留。
+Manage ChatGPT plans, OpenAI API access and Codex subscriptions separately. Switch between compatible accounts in chat and check remaining quota where available. Hiding a service preserves each account’s model choices.
 
-辅助模型下拉框使用会话选择器的可见范围，可按供应商、账号、模型名或 ID 搜索。已保存的模型被隐藏后，设置显示暂不可用，重新开启即可恢复显示。选择其他模型或“自动”会同时重置辅助任务的推理等级。模型目录默认收起所有供应商，点击供应商可查看清单详情。
+### 🎙️ Multimodal tools and search
 
-## 本地多模态清单与内置技能
+Browse **Multimodal models → Supported**. For transcription, allow a model on its service entry, then enable it for transcription under **Configured**. Tavily Search and Extract are available through DSH’s built-in web search and fetch settings.
 
-在「设置 → 模型服务 → 多模态扩展设置 → 本地清单」选择已配置的 API 密钥账号，插入示例或导入 JSON，预览新增、修改和移除的线路，再保存。导入按完整列表替换，请先导出备份。清单存放于当前 DSH 配置，不影响官方签名目录。新增和改动的线路默认关闭，开启后在会话里使用。账号失效或地址变更时停止调用，不会借用另一个账号。
+### 🧠 Context compaction
 
-也可以让 DSH 使用 `openvulcan-media-config`，提供接口文档、服务入口、账号别名及希望接入的模型。技能通过 `vulcan_tools_call` 的 `media_config` 读取候选账号并预览增量，确认后保存。密钥仅在供应商设置中管理。已启用的本地工具由 `openvulcan-media-run` 的 `media_run` 执行。执行沿用 DSH 的工具审批和工作区文件限制，可能产生费用。它不会修改宿主网络、听写或朗读服务的选择。
+Set a default per model or click the context ring to override it for one chat. New installs offer 200K, 256K, 272K, 373K, 500K and 1M. Only presets that fit the model’s window appear. Reaching the threshold triggers compaction at a safe point without changing the context limit.
 
-清单版本为 1，routes 中每条线路使用唯一 id，按 provider 和 account 绑定实际入口。path 相对该入口的 API 基础路径。支持 HTTPS 或本机回环 HTTP，认证为 bearer、x-api-key 或 api-key。仅支持有独立 API 密钥且无附加请求头的入口。不能通过清单指定域名、添加代码或提交凭据。
+### 🔑 Scoped environment variables
 
-```json
-{
-  "version": 1,
-  "routes": [{
-    "id": "my-image",
-    "provider": "my-provider",
-    "account": "my-provider",
-    "action": "image_gen",
-    "model": "image-model-id",
-    "name": "My Image",
-    "auth": "bearer",
-    "protocol": "json",
-    "path": "images/generations",
-    "body": { "model": "$model", "prompt": "$prompt", "size": "$option.size", "response_format": "b64_json" },
-    "options": { "size": ["1024x1024", "1536x1024"] },
-    "result": { "type": "base64", "field": "data.0.b64_json", "format": "png" }
-  }]
-}
-```
+Session values override workspace values, which override global ones. Enter secrets in the dedicated dialog. Original-name injection applies only to local commands and new tool terminals launched by DSH. Your system and user environment stay unchanged. Only grant access to trusted processes, which can read the original value.
 
-- 支持 JSON 或 multipart 表单 POST。变量占据整个字段值。可选参数从 options 中取值，缺省使用每组第一项。文件输入使用 `$file`，另填 file.format 和 file.encoding，编码可选 data-url、base64 或表单 binary。
-- result.field 按点号读取 JSON 字段或数组下标。理解、转写、搜索和抓取可返回 text 或 json。生图、编辑、视频和语音可返回 base64、公开 HTTPS 下载地址 url 或直接返回 binary，需声明输出格式。只允许相对工作区的文件路径，输出文件不能已存在。
-- 异步 JSON 任务可声明 `"poll":{"job":"id","path":"jobs/{id}","state":"status","done":"succeeded","failed":["failed","cancelled"]}`。提交一次后按任务 ID 发 GET 查询，从最终响应取结果。超时或中断后请先在供应商处核对任务，避免重复提交。
-- 可选 usdPerCall 表示按次计费的美元估价。未知价格留空。新认证机制、流式接口或超出上述模板的协议需要插件增加适配。
+### 🎨 Vulcan workspace
 
-## 网页搜索与网页抓取
+Pick a theme in **Settings → General** and adjust text size, reading width and language from the top bar. You can also keep the native DSH interface and use the other components.
 
-在「模型服务 → 多模态扩展设置」的网页搜索、网页抓取节点，顶部选择器和 DSH「插件 → 网页搜索与获取」共用同一份设置。搜索的自动选择、DeepSeek Search API 和服务端搜索，抓取的本机直接获取和 DeepSeek Fetch API 均由 DSH 提供。可用项取决于宿主实际加载的服务，DeepSeek 的密钥和计费配置仍在原生页面管理。
+## Documentation and contributions
 
-在「支持列表」添加 Tavily 账号后，先加入已配置，再分别开启 Tavily Search 和 Tavily Extract。每个已配置账号会在对应的原生菜单中单列。开启后仍需选择提供方，插件不会替你切换当前服务。关闭能力或移除账号会撤下相应选项，若该账号正在使用，请重新选择提供方。MiniMax 套餐搜索也使用同一菜单。通过本地清单定义的通用 JSON 线路仍由 media_run 调用。
+[User guide (中文)](docs/guide.zh-CN.md) · [Compaction (中文)](docs/context-threshold.md) · [Compatibility checks (中文)](docs/compatibility.md) · [Signed model catalog](https://github.com/OpenVulcan/openvulcan-models)
 
-从「供应商与模型」或多模态「支持列表」添加 MiniMax 账号时，可在当前弹窗查看设备码并打开授权链接。授权成功后才保存账号，等待期间关闭弹窗可从原入口继续。取消、超时或失败后可以使用原账号名重试。
+Code and translation contributions are welcome. When reporting a problem on [GitHub Issues](https://github.com/OpenVulcan/dsh-openvulcan/issues), include your DSH and plugin versions, client and steps to reproduce. Remove credentials and personal information first.
 
-## MiniMax 多模态与原生语音
+## License
 
-在 MiniMax 中国或国际入口选择「使用 MiniMax 登录」，输入账号名并继续。打开官方授权页核对设备码，完成后自动刷新账号。该方式为独立账号，不会覆盖已有 API Key。令牌按地区和账号隔离，推理和用量查询共享刷新锁。已有账号可从账号卡的「编辑凭据」重新授权。
-
-在「设置 → 模型服务 → 多模态扩展设置」按搜索、理解、生成和语音选择用途。窄窗口从分组下拉框选择。右侧默认列出凭据可用且已接入该用途的模型，切换「支持列表」可查看尚未配置的服务并直接添加账号，按供应商排序。每行显示供应商标识、模型名及能力图标，悬停图标可查看说明。模型 ID 旁列出清单提供的单价，↓ 表示输入，↑ 表示输出。可筛选供应商或搜索模型，逐项勾选或全选当前结果，再批量开启或关闭。切换分类或筛选范围会清空选择。网页搜索和抓取的提供方可在当前分类顶部直接选择。也可以通过本地清单增加网页抓取、视频理解和音频理解等工具。
-
-新模型默认关闭。MiniMax 国内版、国际版的密钥和账号分别管理。API 调用可能收费。缺少计价依据时保留上游用量，费用返回 `null`。
-
-- MiniMax 图片生成与参考图使用 `image_gen`，看图使用 `media_read`，视频使用 `video_gen`，语音文件使用 `speech_gen`。先用 `vulcan_tools_call` 的 `type=help` 获取可用模型、账号和文件要求。多个账号需显式指定。视频提交后保留账号、模型和 `task_id`，重启后用 `operation=status` 查询和保存结果，避免重复提交。
-- 看图和搜索可以使用 MiniMax 套餐授权或 Coding Plan 密钥。按 API 计费的生图、视频、语音仍需 API Key。搜索注册到宿主 Web 服务，在网页搜索分类或「插件 → 网页搜索与获取」中选择。使用「朗读回复」时，先启用 DSH 自带朗读插件，再启用语音模型，在多模态管理中选「朗读服务」。保存选择前不会更改已有默认服务。停用当前模型前先选择其他朗读服务。
-- 启用 DSH 的语音输入插件和 OpenAI API 的 `gpt-transcribe`，在原生语音输入设置选择 OpenAI。录音使用单声道 PCM16 WAV，最大 25 MiB。按独立 API Key 计费，不读取 ChatGPT 套餐凭据。
-
-## OpenAI 生图与编辑
-
-在 DSH 的「设置 → 模型」配置原生 OpenAI 官方 API Key，也可使用宿主已配置的 `OPENAI_API_KEY`。图像调用单独消耗 OpenAI API 额度。仅登录 ChatGPT 套餐或 Codex 不会启用此技能。自定义中转地址、额外请求头和 OAuth 授权不用于图像请求。
-
-1. 打开「设置 → 模型 → 多模态管理」，展开已配置的供应商，开启所需的图片模型。首次升级和以后新增的模型默认关闭。在可写工作区的普通会话中要求生成图片或编辑已有图片。图片模型不进入对话选择器。
-2. `openvulcan-image-gen` 技能按当前配置和签名清单提供。模型通过 `vulcan_tools_call` 查询帮助和执行操作。帮助只列出已开启的型号和参数。关闭后旧会话直接传模型 ID 也无法使用。配置检查只确认本机凭据状态，实际授权由 API 账号决定。
-3. 完全权限下，生图和编辑会直接调用付费 API，编辑时会上传指定的图片。普通工作区权限下，每次执行前会显示 DSH 审批卡，请核对模型、上传文件及输出位置。计划模式不执行生图和编辑。生成或编辑后工具返回文件名、尺寸、字节数和上游提供的用量，对话历史不包含图片原始数据。
-
-工具结果保留 `usage` 及文本和图片 token 拆分，并用发起调用时的签名清单费率给出 `cost.total_usd` 和三项分摊。费率单位为美元 / 百万 token，`price_date` 为价格核对日期。金额按 API 实际返回的用量估算，仅含图片调用，未计入对话模型费用、折扣或抵扣。费率或必要明细缺失、计数矛盾时返回 `cost: null` 及 `cost_unavailable_reason`，不会丢弃生成的图片或重新请求。
-
-~~~json
-{"name":"image_gen","type":"help","params":{}}
-~~~
-
-~~~json
-{"name":"image_gen","type":"run","params":{"action":"generate","model":"gpt-image-2.6-sunburst","prompt":"A ceramic teapot on a linen cloth","size":"1024x1024","output":"art/teapot.png"}}
-~~~
-
-~~~json
-{"name":"image_gen","type":"run","params":{"action":"edit","model":"gpt-image-2.6-flare","images":["art/teapot.png"],"prompt":"Change the glaze to jade green","output":"art/jade.png"}}
-~~~
-
-首版每次生成一张 PNG、JPEG 或 WebP。输入和输出均使用本地会话工作目录下的相对路径，禁止覆盖已有文件、跟随符号链接或使用远端执行主机。按顺序提供目标图和参考图。可选的 `mask` 或 `markup` 使用与第一张图尺寸一致、含透明区域的 PNG，二者互斥。每个模型支持的字段和文件上限可用 `help` 加 `params.model` 查询。输入图由 DSH 解码和规范化，再转换为 Images API 请求。超限、拒绝审批或响应异常均返回工具错误，未确认结果的付费请求不可直接重试。
-
-## 模型目录与更新
-
-维护时可运行 `node --import tsx scripts/check-provider-list.mjs open-design`，用当前进程的 `OPENDESIGN_API_KEY` 比对已授权的对话模型。Step 使用 `STEP_API_KEY`，参数为对应的 `stepfun-cn`、`stepfun-global`、`stepfun-plan-cn` 或 `stepfun-plan-global`。只请求选中入口的模型列表。输出缺失项、当前账号未列项和能力差异，不自动更改清单或用户设置。OpenDesign 的 `deepseek-v4.1-flash-1214` 目录标注与已验证的输出上限有差异，见清单仓库说明。
-
-在「设置 → 模型 → 模型目录」查看供应商、清单接口版本、用量支持和每个模型的推荐窗口与上限。清单是 OpenVulcan 的数据插件，DSH 只安装一个主插件。清单接口 8 增加 StepAudio 音频理解、语音合成和转写，支持接口 7 的 Tavily 搜索与抓取和接口 6 的逐模型协议、媒体能力和入口绑定，继续支持独立更新用量读取路径、卡片类型、底栏额度选择和刷新周期。签名文件只能选择受支持的供应商协议与同一 API 范围内的只读路径。新增鉴权或响应协议须升级主插件。旧插件仍保留本地兼容版。
-
-- 启动时在后台从 npm 公共仓库检查已安装清单。点击「下载更新」可手动更新，或用「安装清单」获取新增的兼容供应商。网络故障时继续使用已验证的数据。
-- 离线时，使用「导入清单文件」选择发布包中的签名 JSON。程序验证内置公钥、目录、版本和供应商文件摘要后再启用。供应商清单不能引入脚本或更换登录地址。
-- npm 发布后也可运行 `npx @openvulcan/models@latest list`、`check` 或 `update openai`。将 `DSH_HOME` 指向同一配置根目录，默认是 `~/.dsh`。重新进入模型目录即可读取缓存。主插件不运行 npx，也不使用账号凭据请求 npm。
-- 关联到 Harness 自带供应商的清单只在点击添加或补充配置时写入原生模型设置。独立接入的模型须同时满足账号授权和当前宿主适配器支持范围。更新不会主动切换默认模型、登录账号或固定窗口档位。
-
-## 多账号管理
-
-同一品牌的服务入口相互独立。以 OpenAI 为例，ChatGPT 套餐、OpenAI API 和 Codex 订阅分别显示各自的账号卡及用量。在「账号范围」切换账号，或点击卡片的「只看此账号模型」。筛选「已启用」可对照不同账号开启的模型。切回某个入口时，保留本次使用中上次查看的账号。
-
-账号卡右下角的开关控制整个账号在会话选择器中的可见性。隐藏后保留单个模型的开关，重新显示账号即可恢复。不会注销凭据、切换正在使用的会话或改变默认模型。「模型选择器」页可按入口及账号筛选。
-
-1. 在「模型服务 → 供应商与模型」选择供应商和服务入口，点击「添加账号」并填写名称。API Key 可直接录入，浏览器登录请先添加账号，再在对应账号卡片授权。自定义供应商先在「添加供应商 → 自定义模型 API」中配置协议、地址和模型。原有账号在对应服务的「供应商设置」中管理。
-2. 在会话输入框的模型菜单中选择模型，再点「账号」。为原有账号命名或添加其他账号后会出现此选项。切换保留模型和思考等级，未登录或不提供对应模型、思考等级的账号不可选。也可以在原生模型列表中直接选择带账号名称的分组。
-3. 每个账号使用独立的供应商路由和 Harness 凭据记录。会话选择、重启恢复和新会话默认值沿用 Harness 规则。改名保留路由。移除账号前请先切换相关会话及默认模型，移除后不会自动借用其他账号。卸载插件前请在管理页移除不再需要的附加账号。
-
-适用范围包括 ChatGPT 套餐、DeepSeek 官网账号、DeepSeek API 和 Harness 的 pi-ai 对话供应商。DeepSeek 官网登录只面向官方推理地址。自定义线路沿用原有协议、地址和模型配置，地址或协议变更后须重新添加账号。请用供应商的密钥字段管理认证，含额外认证请求头的线路不开放账号复用。浏览器授权需在宿主所在设备上完成。
-
-每个 ChatGPT 账号分别保存模型开关与窗口偏好，授权列表、实际窗口和压缩记录都按所选账号核对。切换对话账号不更改图像工具的独立计费凭据，也不切换 DeepSeek 客户端个人中心的登录身份。
-
-已有对话切换账号时，Harness 会按切换模型的规则检查目标路由的压缩预算。0.4.0-rc.1 默认预留 32,768 tokens，另加输出预算。小窗口模型若出现 `MODEL_SWITCH_COMPACTION_FAILED`，请核对当前 Agent 预设的 `headroomTokens` 和模型的输出限制。插件不会自动改动压缩策略或虚报窗口。
-
-## 模型配置
-
-- 插件通过 Harness 的 `settings.section` 插槽接管 `models` 页面。卸载插件后恢复原页面。通过供应商、名称或模型 ID 查找模型，展开可用模型查看适配器声明的上下文窗口、输出限制和输入类型。没有声明的字段不展示。
-- 选择思考等级并点击「设为默认」，将路由和思考等级一起写入 Harness 默认模型设置。未指定模型的新会话会沿用该设置，已选定模型的会话保留原选择。随后在原生选择器中切换并发送消息仍遵循 Harness 的默认模型更新规则。
-- 「模型选择器」默认列出已启用的模型，可以按模型名称、ID、供应商或账号检索。切到「全部模型」可重新打开已隐藏的模型，点击模型名可定位账号卡片。供应商页和选择器共用同一组开关。
-- 每个账号按自己的路由和模型 ID 控制候选项，包括 Harness 内置供应商、插件供应商和自定义线路。关闭后，输入框菜单和 `/model` 不再提供对应候选项。隐藏默认模型不会更改已保存的默认选择。原生供应商的可见性只影响客户端候选项，凭据和模型定义继续保留。
-- 「压缩阈值」默认提供 200K、256K、272K、373K、500K 和 1M。用量圈只显示不超过模型上下文上限的档位。自定义节点、模型默认值和会话选择独立保存，不改变模型上限。
-- 点击「供应商设置」编辑模型、密钥及协议。保存只提交修改的字段，密钥单独写入宿主凭据服务。移除服务保留凭据。继承自基础配置的供应商无法直接移除。
-- 原有账号卡片的「⋯ → 移除账号」会移除本地服务配置，保留已保存的凭据和会话。若附加账号依赖自定义地址、协议或请求头，请先在供应商设置中核对这些共享配置。「删除凭据」单独移除登录信息，可能影响共用该凭据的工具。
-- 宿主提供「辅助模型」时，可在模型库顶部设置共享辅助模型及思考等级。各插件的专用任务设置保留在对应插件中。
-
-## ChatGPT 上下文窗口
-
-展开可用的 ChatGPT 模型，在「窗口大小」中选择档位。默认跟随[账号模型目录](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference)的 `context_window`。可选档位包含 272K、375K、500K、1M 和账号声明的上限，高于 `max_context_window` 的选项不可用。1M 表示 1,000,000 tokens。只返回推荐值时不扩大窗口，只返回上限时使用该上限。两者都缺失时使用已验证的套餐清单窗口。
-
-设置按当前 Harness 配置和模型保存。切回「跟随套餐推荐」后，刷新模型将采用最新值。手动选择超过新账号的限制时按新上限运行，并保留原选择供用户调整。窗口值供 Harness 计算请求预算和自动压缩，缩小窗口可能导致下一次请求触发压缩。插件不会额外扣除 Codex 的预留比例，也不会向 Responses 请求添加窗口参数。
-
-## ChatGPT 套餐远端压缩
-
-ChatGPT 套餐的每个 `/v1/responses` 请求都启用 [context_management](https://developers.openai.com/api/docs/guides/compaction/)，保持流式响应和 `store: false`。工具回传和使用该套餐的子代理都适用。其他供应商沿用原有策略。
-
-- 初始阈值在宿主默认压力线前留出窗口的 10%。例如 272K 窗口下为 212,032。高级配置可在 `openvulcan-models` 的 `config.compactThreshold` 设置较低的初始 token 数，默认 0 表示自动。长用户消息可能在压缩后仍占用大量上下文。收到压缩项后，插件会根据该次输入用量适当提高后续阈值，保留宿主的安全余量。
-- 只采用已提交回复中的最后一个压缩项及其后续输出。插件在下一步预算检查前或本轮结束时，通过宿主压缩事务替换已覆盖的输入，保留其后的工具结果、插队消息和子代理回流。界面先按历史变化估算，下一次实际用量返回后校准。累计消耗不扣减，也不重复计入摘要调用。
-- 原始历史保留在会话日志。加密项只在同一 ChatGPT 账号下回放。普通回复没有单独的文字摘要，切换账号或供应商时只能使用有限的对话摘录及其后续消息，重要信息建议另行保留。
-- 可以在空闲时输入 `/compact`。宿主的预算保护、模型切换和超限恢复仍有效。宿主发起的摘要请求继续保存文字摘要，配置了独立摘要模型时由该模型处理。
-- 恢复会话需保留完整的 Harness 会话记录。分享或导出日志前请检查其中的用户消息、工具输出和压缩记录。旧版会话仍可使用原摘要，下次压缩时自动采用新流程。
-
-## ChatGPT 套餐
-
-1. 首次使用时打开「设置 → 模型 → 添加供应商」，选择「OpenAI · ChatGPT 套餐」，点击「使用 ChatGPT 登录」。浏览器拦截弹窗时，点击「打开登录页面」。在运行 Harness 的同一台电脑上完成 OpenAI 授权。链接五分钟内有效。
-2. 返回设置页，确认账号和可用模型。可用列表取账号可见模型与签名清单的交集。接口 4 的套餐条目直接声明输入类型、输出上限、思考等级及 Responses 能力，无需等待 pi-ai 收录同名模型。旧清单缺少这些字段时仍需宿主提供对应条目。开关实时影响模型列表，修改会保留在当前配置中。
-3. 在对话输入框打开原生模型选择器，选择 ChatGPT 下的模型。已选过其他模型时，先展开「模型」子菜单。登录本身不改变当前会话的模型。实际调用消耗该账号的 ChatGPT 套餐额度。
-4. 权限变化后可点击「刷新模型」或「重新授权」。同一时间启用一个账号。断开后会清除令牌，保留本机注册关系。再次登录时选择已保存的账号，或选择「注册其他账号授权」添加新账号。同邮箱的不同注册可通过后缀区分。断开后若无法确认远端撤销，请在 ChatGPT 设置中检查授权。
-
-模型不可见时检查套餐授权、网络和宿主提供的模型能力。浏览器需要能访问宿主回环地址 127.0.0.1。通过局域网在另一台设备上打开 Web 页不会自动转发登录回调。
-
-## 认证和推理边界
-
-- 使用 OpenAI [开放源码应用登录流程](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)。使用稳定的随机安装 UUID、回环回调、PKCE 和 OIDC 校验，登录和刷新使用 Harness 凭据服务的独立记录。保护好 Harness 用户目录，勿分享凭据文件。
-- [账号模型目录和流式推理](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference)使用 api.openai.com/v1/models 和 api.openai.com/v1/responses，禁用服务端存储。插件不导入 Codex 凭据，不读取 OpenAI API Key，也不在授权失败时切换线路。
-- 插件沿用宿主对话、工具回放、附件和历史存储。会话标识进入请求缓存键，同一账号、模型、会话和用户回合内复用服务端返回的路由状态。服务端决定是否命中缓存。
-
-卸载前请切换到其他可用模型、恢复模型开关和窗口默认值并断开 ChatGPT 连接。Harness 会保留用户主动设置的默认模型、配置覆盖项及未移除的凭据。断开连接后仍会保留安装 UUID 及已注册账号的身份映射。退出 Web 实例后执行以下命令。
-
-~~~powershell
-dsh plugin --profile web remove @openvulcan/dsh-openvulcan
-~~~
-
-## 结构与验证
-
-- packages/core 和 packages/harness 负责模型标识、可见性和配置版本冲突。
-- packages/provider-chatgpt 实现授权、凭据轮换和目录发现，复用 Harness 的 PiAiAdapter。
-- packages/theme 通过 Harness 主题服务注册配色，并在通用设置中提供主题预览和直角开关。
-- packages/model-manager 提供原生模型页的中英文模型库。packages/openvulcan 将宿主和 Web 模块装配为一个 Cordis bundle。
-
-开发环境使用 Harness 支持的 Node.js（本次 24.22.3）、pnpm 12.16.1 和 npm。在仓库根目录执行以下命令。
-
-~~~sh
-pnpm install --frozen-lockfile
-pnpm test
-pnpm pack:dsh
-pnpm exec playwright-core install chromium
-pnpm test:matrix
-~~~
-
-产物在 dist。矩阵脚本会将待验证的 Harness 版本安装到 .matrix，在系统临时目录新建隔离配置，通过 Chromium 测试实际安装包和原生界面。测试进程为 OAuth 和推理提供本地模拟响应，签名、回调、凭据持久化、网络请求组装和流式解析都由真实代码执行。测试服务不进入安装包，不需要真实账号。测试结果、请求结构摘要和截图保存在脚本输出的临时路径。可用 MATRIX_NODE 指向兼容的 Node 可执行文件，或用 node scripts/matrix.mjs 0.4.0-rc.1 测试指定版本。
+[MIT](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
