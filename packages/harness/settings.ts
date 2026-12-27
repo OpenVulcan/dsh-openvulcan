@@ -77,37 +77,33 @@ export async function readSettings(remote: Remote) {
   }
 }
 
-export function setModel(remote: Remote, current: Snapshot, id: string, value: boolean, field: 'models' | 'modelAccounts' = 'models') {
+type ModelField = 'models' | 'modelAccounts' | 'mediaModels'
+
+export function setModel(remote: Remote, current: Snapshot, id: string, value: boolean, field: ModelField = 'models') {
   return setModels(remote, current, [id], value, field)
 }
 
 // Issue one revision-checked mutation, including removals of inherited overrides.
 // 一次批量操作只提交一个版本，恢复继承值时一并移除覆盖项。
 export async function setModels(remote: Remote, current: Snapshot, ids: readonly string[], value: boolean,
-  field: 'models' | 'modelAccounts' = 'models') {
+  field: ModelField = 'models') {
   if (!current.writable) throw new Error('Read-only profile')
-  const inherited = field === 'models' ? current.inherited : current.inheritedAccounts ?? {}
-  const flags = current[field] ?? {}
+  // Media requires an explicit opt-in. Conversation models and accounts default to enabled.
+  // 媒体模型必须显式开启，不能沿用会话模型和账号的默认开启规则。
+  const [flags, inherited] = field === 'mediaModels' ? [current.media, current.inheritedMedia]
+    : field === 'modelAccounts' ? [current.modelAccounts ?? {}, current.inheritedAccounts ?? {}]
+    : [current.models, current.inherited]
+  const enabled = field === 'mediaModels' ? (values: Visibility, key: string) => values[key] === true : isEnabled
   const changes: SettingsPathOpView[] = []
   for (const id of new Set(ids)) {
-    if (isEnabled(flags, id) === value) continue
+    if (enabled(flags, id) === value) continue
     const path = [field, id]
-    changes.push(value === isEnabled(inherited, id) ? { op: 'unset', path } : { op: 'set', path, value })
+    changes.push(value === enabled(inherited, id) ? { op: 'unset', path } : { op: 'set', path, value })
   }
   if (!changes.length) return current
   const result = await remote.settings.mutate(section, changes, current.revision)
   if (!result.ok) throw new Error(result.error.message)
   return { ...snapshot(result.value, current.writable), defaults: current.defaults }
-}
-
-export async function setMediaModel(remote: Remote, current: Snapshot, key: string, value: boolean) {
-  if (!current.writable) throw new Error('Read-only profile')
-  const path = ['mediaModels', key]
-  const change: SettingsPathOpView = value === (current.inheritedMedia[key] === true)
-    ? { op: 'unset', path }
-    : { op: 'set', path, value }
-  const result = await remote.settings.mutate(section, [change], current.revision)
-  if (!result.ok) throw new Error(result.error.message)
 }
 
 export async function setContextWindow(remote: Remote, current: Snapshot, key: string, bounds: PlanWindow, value: number) {

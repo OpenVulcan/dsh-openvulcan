@@ -144,6 +144,7 @@ export const es: typeof en = {
   mediaVideoRead: 'Comprensión de vídeo',
   mediaAudioRead: 'Comprensión de audio',
   mediaEmpty: 'Los proveedores configurados no tienen modelos compatibles con esta función.',
+  allProviders: 'Todos los proveedores',
   mediaQuery: 'Buscar por proveedor, modelo o ID',
   mediaImage: 'Generación de imágenes',
   mediaVideo: 'Generación de vídeo',

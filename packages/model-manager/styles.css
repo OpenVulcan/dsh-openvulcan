@@ -460,16 +460,32 @@ html:not([data-ov-skin]) [data-ov-settings] .ov-models {
 }
 .ov-media .vk-ms-main { min-width: 0; padding-bottom: 16px; }
 .ov-media .vk-ms-main p { font-size: var(--vk-fs-sm); margin-block: 8px; }
-.ov-media .vk-ms-main .ov-heading {
-  justify-content: flex-start;
-  gap: 7px;
-  padding-block: 10px;
-  font-size: var(--vk-fs-md);
+.ov-media .ov-media-select { display: flex; align-items: center; gap: 10px; min-height: 42px; font-size: var(--vk-fs-sm); }
+.ov-media .vk-ms-bulk-bar { min-width: 0; }
+.ov-media .ov-media-select label { display: flex; gap: 10px; align-items: center; cursor: pointer; }
+.ov-media .ov-row, .ov-media .ov-media-select { padding-inline: 10px; }
+.ov-media .ov-row { padding-block: 10px; border-color: var(--vk-line); }
+.ov-media .ov-media-model { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ov-media .ov-media-name, .ov-media .ov-media-info, .ov-media .ov-media-price {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px;
 }
-.ov-media .ov-row { padding: 10px 0; border-color: var(--vk-line); }
-.ov-media .ov-row > div { min-width: 0; overflow-wrap: anywhere; }
-.ov-media .ov-row small { display: block; margin-top: 2px; color: var(--vk-ink-2); font-size: var(--vk-fs-sm); }
-.ov-media .ov-row .ov-badge { margin-left: 8px; font-size: var(--vk-fs-xs); }
+.ov-media .ov-media-name .ov-badge, .ov-media .ov-media-brand {
+  padding: 1px 6px; font-size: var(--vk-fs-xs); line-height: 1.55;
+}
+.ov-media .ov-media-brand {
+  background: color-mix(in srgb, var(--vk-signal) 9%, transparent);
+  color: var(--vk-signal);
+}
+.ov-media .ov-media-info { margin-top: 4px; color: var(--vk-ink-2); font-size: var(--vk-fs-sm); }
+.ov-media .ov-media-price { font-variant-numeric: tabular-nums; gap: 4px; }
+.ov-media .ov-media-price .vk-mcat-modality-group { white-space: nowrap; flex: none; }
+.ov-media .ov-media-price .vk-mcat-modality-icon { width: 17px; height: 17px; }
+.ov-media .ov-media-features { flex: none; margin-right: 10px; }
+@container (max-width: 520px) {
+  .ov-media .ov-row { gap: 6px; padding-inline: 6px; }
+  .ov-media .ov-media-features { margin-right: 0; }
+  .ov-media .ov-media-select { padding-inline: 6px; }
+}
 .ov-media .ov-actions select { max-width: 100%; min-width: 0; }
 .ov-media .vk-ms-rail-sections > select {
   display: none;
@@ -512,7 +528,7 @@ html:not([data-ov-skin]) [data-ov-settings] .ov-models {
 .ov-library .ov-account-dialog .ov-actions button.ov-danger { color: var(--vk-bad); }
 .ov-library .ov-account-dialog .ov-name-editor, .ov-library .ov-account-dialog [role=alert] { margin-top: 10px; }
 .ov-library .ov-account-dialog [role=alert] { color: var(--vk-bad); }
-.ov-models .ov-catalog-rows .ov-row[data-selected=true] {
+.ov-models :is(.ov-catalog-rows, .ov-media) .ov-row[data-selected=true] {
   background: var(--vk-select, var(--vk-signal-soft));
   box-shadow: inset 2px 0 0 var(--vk-ember, var(--vk-signal));
 }
@@ -524,15 +540,15 @@ html:not([data-ov-skin]) .ov-models .vk-ms-bulk-bar { --vk-ground: var(--dsw-ali
 .ov-models .vk-ms-bulk-bar button:disabled { opacity: .52; cursor: default; }
 .ov-models .vk-ms-bulk-bar > button:last-child { margin-left: auto; }
 .ov-models .ov-catalog-rows { container: model-rows / inline-size; }
-.ov-models .ov-catalog-rows input.vk-check {
+.ov-models input.vk-check {
   appearance: none; display: inline-grid; place-items: center; flex: none; width: 14px; height: 14px;
   border: 1px solid var(--vk-line-strong, var(--vk-line)); background: var(--vk-sunken); cursor: pointer;
 }
-.ov-models .ov-catalog-rows input.vk-check:hover { border-color: var(--vk-ink-3); }
-.ov-models .ov-catalog-rows input.vk-check:is(:checked, :indeterminate) {
+.ov-models input.vk-check:hover { border-color: var(--vk-ink-3); }
+.ov-models input.vk-check:is(:checked, :indeterminate) {
   background: var(--vk-signal); border-color: var(--vk-signal);
 }
-.ov-models .ov-catalog-rows input.vk-check:disabled { opacity: .5; cursor: default; }
+.ov-models input.vk-check:disabled { opacity: .5; cursor: default; }
 .ov-models .vk-check:checked::after {
   content: ""; width: 4px; height: 8px; border: solid var(--vk-ink-inverse, white);
   border-width: 0 2px 2px 0; transform: translateY(-12%) rotate(45deg);

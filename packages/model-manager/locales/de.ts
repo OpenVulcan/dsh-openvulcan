@@ -144,6 +144,7 @@ export const de: typeof en = {
   mediaVideoRead: 'Videoanalyse',
   mediaAudioRead: 'Audioanalyse',
   mediaEmpty: 'Kein Modell der eingerichteten Anbieter unterstützt diese Funktion.',
+  allProviders: 'Alle Anbieter',
   mediaQuery: 'Anbieter, Modell oder ID suchen',
   mediaImage: 'Bilderzeugung',
   mediaVideo: 'Videoerzeugung',

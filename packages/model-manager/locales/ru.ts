@@ -144,6 +144,7 @@ export const ru: typeof en = {
   mediaVideoRead: 'Анализ видео',
   mediaAudioRead: 'Анализ аудио',
   mediaEmpty: 'У настроенных поставщиков нет моделей с этой функцией.',
+  allProviders: 'Все поставщики',
   mediaQuery: 'Поиск по поставщику, модели или ID',
   mediaImage: 'Генерация изображений',
   mediaVideo: 'Генерация видео',

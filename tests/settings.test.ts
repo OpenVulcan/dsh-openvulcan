@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import type { SettingsNamespaceView, SettingsPathOpView } from '@deepseek-ai/dsh-settings/types'
 import { section } from '../packages/core/catalog.ts'
-import { readSettings, setContextWindow, setMediaModel, setModel, setModels, type Remote } from '../packages/harness/settings.ts'
+import { readSettings, setContextWindow, setModel, setModels, type Remote } from '../packages/harness/settings.ts'
 
 function profile(mutate: Remote['settings']['mutate'], writable = true) {
   const view: SettingsNamespaceView = {
@@ -68,10 +68,11 @@ test('media is opt-in, scoped to a single model and separate from chat preferenc
   const key = 'openai/images/gpt-image-test'
   const current = await readSettings(remote)
   assert.deepEqual(current.media, {})
-  await setMediaModel(remote, current, key, true)
-  await setMediaModel(remote, current, key, false)
+  await setModel(remote, current, key, true, 'mediaModels')
+  view.value = { models: {}, mediaModels: { [key]: true } }
+  await setModel(remote, await readSettings(remote), key, false, 'mediaModels')
   view.base = { models: {}, mediaModels: { [key]: true } }
-  await setMediaModel(remote, await readSettings(remote), key, false)
+  await setModel(remote, await readSettings(remote), key, false, 'mediaModels')
   assert.deepEqual(changes, [
     { op: 'set', path: ['mediaModels', key], value: true },
     { op: 'unset', path: ['mediaModels', key] },
@@ -79,6 +80,28 @@ test('media is opt-in, scoped to a single model and separate from chat preferenc
   ])
   view.value = { models: {}, mediaModels: { [key]: 'true' } }
   await assert.rejects(readSettings(remote))
+})
+
+test('bulk media edits keep default-off semantics and commit distinct changes in one revision', async () => {
+  let writes = 0
+  const { remote, view } = profile(async (ns, changes, revision) => {
+    assert.equal(ns, section)
+    assert.equal(revision, view.revision)
+    writes++
+    assert.deepEqual(changes, [
+      { op: 'set', path: ['mediaModels', 'a/image'], value: true },
+      { op: 'unset', path: ['mediaModels', 'b/image'] },
+    ])
+    return { ok: true, value: view }
+  })
+  view.value = { models: {}, mediaModels: { 'b/image': false, 'c/image': true } }
+  view.base = { models: {}, mediaModels: { 'b/image': true } }
+  const current = await readSettings(remote)
+  await setModels(remote, current, ['a/image', 'b/image', 'a/image', 'c/image'], true, 'mediaModels')
+  await setModels(remote, current, ['a/image', 'b/image'], false, 'mediaModels')
+  await setModels(remote, current, [], true, 'mediaModels')
+  await assert.rejects(setModels(remote, { ...current, writable: false }, ['a/image'], true, 'mediaModels'))
+  assert.equal(writes, 1)
 })
 
 test('revision conflicts never retry an old write', async () => {

@@ -144,6 +144,7 @@ export const ja: typeof en = {
   mediaVideoRead: '動画理解',
   mediaAudioRead: '音声理解',
   mediaEmpty: '設定済みのプロバイダーにこの機能に対応するモデルはありません。',
+  allProviders: 'すべてのプロバイダー',
   mediaQuery: 'プロバイダー、モデル名、ID で検索',
   mediaImage: '画像生成',
   mediaVideo: '動画生成',

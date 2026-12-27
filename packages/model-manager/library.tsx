@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import type { LibraryRow } from '../harness/directory.ts'
 import type { Brand, Service } from './brands.ts'
 import { ProviderIcon } from './icon.tsx'
+import { Modalities } from './modality.tsx'
 import type { Translate } from './locales.ts'
 
 export function SearchIcon() {
@@ -117,39 +118,49 @@ export function PickerView({ t, brands, caption, choose, toggle, batch }: {
   </div>
 }
 
-const icons = {
-  down: 'M12 3v18m-6-6 6 6 6-6',
-  up: 'M12 21V3m-6 6 6-6 6 6',
-  text: 'M5 7V4h14v3m-7-3v16m-4 0h8',
-  image: 'M3 3h18v18H3ZM3 17l5-5 4 4 4-5 5 5M10 8a1.5 1.5 0 1 1-3 0a1.5 1.5 0 1 1 3 0',
-}
-
-export function Modality({ icon, label }: { icon: keyof typeof icons; label?: string }) {
-  return <span className={'vk-mcat-modality-icon' + (label ? '' : ' muted')} title={label}
-    aria-hidden={!label || undefined} role={label ? 'img' : undefined} aria-label={label}>
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"
-      strokeLinejoin="round" aria-hidden="true"><path d={icons[icon]} /></svg>
-  </span>
-}
-
-export function Modalities({ row, t }: { row: LibraryRow; t: Translate }) {
-  const inputs = row.inputModalities
-  if (!inputs?.length) return null
-  return <span className="vk-mcat-modality-summary">
-    <span className="vk-mcat-modality-group">
-      <Modality icon="down" />
-      {inputs.includes('text') && <Modality icon="text" label={t('textIn')} />}
-      {inputs.includes('image') && <Modality icon="image" label={t('imageIn')} />}
-    </span>
-    <span className="vk-mcat-modality-group">
-      <Modality icon="up" /><Modality icon="text" label={t('textOut')} />
-    </span>
-  </span>
-}
-
 export interface Batch {
   locked: boolean
-  apply(keys: string[], value: boolean, done: () => void): void
+  apply(keys: string[], value: boolean, done?: () => void): void
+}
+
+// Keep selection local to the displayed keys. A scope change must never carry
+// hidden choices over to another provider, filter or capability.
+// 仅操作当前可见的模型。账号、筛选或用途变化时不保留隐藏的勾选。
+export function useModelSelection(t: Translate, scopeId: string, eligible: { key: string; visible: boolean }[],
+  batch: Batch, label: string) {
+  const [selection, setSelection] = useState(() => ({ scopeId, keys: new Set<string>() }))
+  const keys = selection.scopeId === scopeId ? selection.keys : new Set<string>()
+  if (selection.scopeId !== scopeId) setSelection({ scopeId, keys })
+  const picked = eligible.filter(row => keys.has(row.key))
+  const clear = () => setSelection({ scopeId, keys: new Set() })
+  const allKeys = eligible.map(row => row.key)
+  function checkbox(ids: string[], name: string) {
+    const count = ids.filter(id => keys.has(id)).length
+    const all = count > 0 && count === ids.length
+    return <span className="vk-ms-select-cell">
+      <input className="vk-check" type="checkbox" aria-label={name}
+        ref={node => { if (node) node.indeterminate = count > 0 && !all }}
+        checked={all} disabled={batch.locked || !ids.length} onChange={() => {
+          const next = new Set(keys)
+          for (const id of ids) {
+            if (all) next.delete(id)
+            else next.add(id)
+          }
+          setSelection({ scopeId, keys: next })
+        }} />
+    </span>
+  }
+  const change = (value: boolean) => <button type="button"
+    disabled={batch.locked || picked.every(row => row.visible === value)}
+    onClick={() => batch.apply(picked.map(row => row.key), value, clear)}>{t(value ? 'enableSelected' : 'disableSelected')}</button>
+  const toolbar = picked.length ? <div className="vk-ms-bulk-bar" role="toolbar" aria-label={label}>
+    <strong>{t('selectionCount').replace('{count}', String(picked.length))}</strong>
+    <button type="button" disabled={batch.locked || picked.length === eligible.length}
+      onClick={() => setSelection({ scopeId, keys: new Set(allKeys) })}>{t('selectFiltered')} ({eligible.length})</button>
+    <span className="vk-ms-bulk-group"><span>{label}</span>{change(true)}{change(false)}</span>
+    <button type="button" disabled={batch.locked} onClick={clear}>{t('clearSelection')}</button>
+  </div> : null
+  return { keys, checkbox, selectAll: checkbox(allKeys, t('selectFiltered')), toolbar }
 }
 
 export function ModelTable({ t, models, picker, scope, scopeKey, filters, batch, children }: {
@@ -167,17 +178,7 @@ export function ModelTable({ t, models, picker, scope, scopeKey, filters, batch,
     : enabled(row) === (filter === 'active'))) &&
     (!needle || [row.id, row.name, picker?.(row) ?? ''].some(value => value.toLowerCase().includes(needle))))
   const scopeId = JSON.stringify([scopeKey, filter, needle])
-  const [selection, setSelection] = useState(() => ({ scopeId, keys: new Set<string>() }))
-  function select(keys: Set<string>) { setSelection({ scopeId, keys }) }
-  if (selection.scopeId !== scopeId) select(new Set())
-  const eligible = rows.filter(row => row.accountEnabled !== false)
-  const picked = eligible.filter(row => selection.keys.has(row.key))
-  const all = !!picked.length && picked.length === eligible.length
-  const selectAll = () => select(new Set(eligible.map(row => row.key)))
-  const clear = () => select(new Set())
-  const change = (value: boolean) => <button type="button"
-    disabled={batch.locked || picked.every(row => row.visible === value)}
-    onClick={() => batch.apply(picked.map(row => row.key), value, clear)}>{t(value ? 'enableSelected' : 'disableSelected')}</button>
+  const selection = useModelSelection(t, scopeId, rows.filter(row => row.accountEnabled !== false), batch, t('modelConversation'))
   return <section className="vk-ms-section vk-ms-models">
     <h3 className="vk-ms-section-title">{t(picker ? 'picker' : 'modelName')} <small>{picker ? models.filter(enabled).length : models.length}</small></h3>
     {scope}
@@ -191,31 +192,17 @@ export function ModelTable({ t, models, picker, scope, scopeKey, filters, batch,
         <option value="other">{t('filterOther')}</option>
         <option value="image">{t('imageIn')}</option>
       </select>
-      {picked.length ? <div className="vk-ms-bulk-bar" role="toolbar" aria-label={t('modelConversation')}>
-        <strong>{t('selectionCount').replace('{count}', String(picked.length))}</strong>
-        <button type="button" disabled={batch.locked || all} onClick={selectAll}>{t('selectFiltered')} ({eligible.length})</button>
-        <span className="vk-ms-bulk-group"><span>{t('modelConversation')}</span>{change(true)}{change(false)}</span>
-        <button type="button" disabled={batch.locked} onClick={clear}>{t('clearSelection')}</button>
-      </div> : <small className="vk-mcat-filter-summary vk-ms-catalog-status">{t('modelCount')} · {rows.length} / {models.length}</small>}
+      {selection.toolbar ?? <small className="vk-mcat-filter-summary vk-ms-catalog-status">{t('modelCount')} · {rows.length} / {models.length}</small>}
     </div>
     <div className="ov-catalog-rows vk-mcat-catalog">
       <div className="ov-catalog-labels vk-mcat-catalog-heading">
-        <span className="vk-ms-select-cell"><input className="vk-check" type="checkbox" aria-label={t('selectFiltered')}
-          ref={node => { if (node) node.indeterminate = !!picked.length && !all }}
-          checked={all} disabled={batch.locked || !eligible.length} onChange={all ? clear : selectAll} /></span>
+        {selection.selectAll}
         <span>{t('modelName')}</span><span>{t('modelState')}</span><span>{t('modelConversation')}</span>
       </div>
       {rows.map(row => {
-        const checked = row.accountEnabled !== false && selection.keys.has(row.key)
-        return children(row, <span className="vk-ms-select-cell">
-          <input className="vk-check" type="checkbox" aria-label={t('selectModel') + ' · ' + row.name + ' · ' + (picker?.(row) ?? row.id)}
-            checked={checked} disabled={batch.locked || row.accountEnabled === false} onChange={event => {
-              const next = new Set(selection.keys)
-              if (event.target.checked) next.add(row.key)
-              else next.delete(row.key)
-              select(next)
-            }} />
-        </span>, checked)
+        const ids = row.accountEnabled === false ? [] : [row.key]
+        const name = t('selectModel') + ' · ' + row.name + ' · ' + (picker?.(row) ?? row.id)
+        return children(row, selection.checkbox(ids, name), ids.length > 0 && selection.keys.has(row.key))
       })}
       {!rows.length && <p className="ov-missing">{t('noResults')} <button type="button"
         onClick={() => { setSearch(''); setFilter('all') }}>{t('reset')}</button></p>}

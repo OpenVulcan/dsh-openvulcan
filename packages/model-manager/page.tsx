@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { section } from '../core/catalog.ts'
 import { groupsFor, readInputs, type Directory, type LibraryRow } from '../harness/directory.ts'
 import { MediaManager } from './media.tsx'
-import { readSettings, setContextWindow, setDefault, setMediaModel, setModel, setModels } from '../harness/settings.ts'
+import { readSettings, setContextWindow, setDefault, setModel, setModels } from '../harness/settings.ts'
 import type { Translate } from './locales.ts'
 import { planProvider, usePlan } from './plan.tsx'
 import { planId } from '../provider-chatgpt/contracts.ts'
@@ -16,7 +16,8 @@ import { Providers } from './providers.tsx'
 import { Auxiliary } from './auxiliary.tsx'
 import { ProviderIcon } from './icon.tsx'
 import type { ModelWorkspace } from './navigation.ts'
-import { enabled, ModelTable, Modalities, ProviderRail, PickerView, type Batch } from './library.tsx'
+import { Modalities } from './modality.tsx'
+import { enabled, ModelTable, ProviderRail, PickerView, type Batch } from './library.tsx'
 import { useSlidingTabIndicator, useTabStripOverflow } from '../settings/tabstrip.ts'
 import styles from './styles.css'
 import cards from './vulcan-cards.css'
@@ -259,16 +260,17 @@ export function ModelPage({ remote, t, lifetime, schema, workspace }: Props) {
     } else reset()
     void reload()
   }
-  const batch: Batch = {
+  const batchFor = (field: 'models' | 'mediaModels'): Batch => ({
     locked: busy || !view?.writable,
     apply(keys, value, done) {
       if (!view) return
       void write(async () => {
-        await setModels(remote, view, keys, value)
-        done()
+        await setModels(remote, view, keys, value, field)
+        done?.()
       })
     },
-  }
+  })
+  const batch = batchFor('models')
   function toggle(row: LibraryRow) {
     return <button type="button" role="switch" className="vk-switch" data-state={row.visible ? 'checked' : 'unchecked'}
       aria-label={row.name} aria-checked={row.visible} title={row.isDefault && row.visible ? t('hideDefault') : t('visibility')}
@@ -305,7 +307,7 @@ export function ModelPage({ remote, t, lifetime, schema, workspace }: Props) {
         const result = await remote.settings.mutate(ns.ns, [{ op: 'set', path: ['defaultProvider'], value }], ns.revision)
         if (!result.ok) throw new Error(result.error.message)
       })}
-      toggle={(key, value) => write(() => setMediaModel(remote, view, key, value))} />}
+      batch={batchFor('mediaModels')} />}
     {panel === 'catalog' && <ModelCatalog accounts={info} remote={remote} t={t} groups={groups} reload={reload}
       writable={!!view?.writable && !busy}
       enable={key => write(() => setModel(remote, view!, key, true))} />}

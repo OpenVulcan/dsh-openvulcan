@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react'
 import { modelKey } from '../core/catalog.ts'
 import { readInputs, type NativeModel } from '../harness/directory.ts'
 import { ProviderIcon } from './icon.tsx'
-import { Modality } from './library.tsx'
+import { Modality } from './modality.tsx'
 import type { Translate } from './locales.ts'
 import type { PickerCatalog } from './selector.ts'
 
