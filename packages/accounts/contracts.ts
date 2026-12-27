@@ -4,7 +4,28 @@ import type { UsageSpec } from '../model-catalog/runtime.ts'
 export const isStepPlan = (id: string) => id === 'stepfun-plan-cn' || id === 'stepfun-plan-global'
 export const accountPath = '/api/openvulcan/accounts'
 export const goSupplementId = 'openvulcan-opencode-go'
+// Only adapters explicitly sharing a credential belong to the same original account.
+// 只合并明确共用原账号的补充路由。服务名称、地址和模型相同都不能证明账号相同。
+export const supplementOwners: ReadonlyMap<string, string> = new Map([[goSupplementId, 'opencode-go']])
+export function originalAccountId(id: string, info?: AccountDirectory | null) {
+  const owner = supplementOwners.get(id)
+  return owner && !info?.sources.some(s => s.id === id) ? owner : id
+}
+
+export function accountRouteIds(id: string, info?: AccountDirectory | null) {
+  const ids = [id]
+  for (const [route, owner] of supplementOwners) {
+    if (id === owner && originalAccountId(route, info) === owner) ids.push(route)
+  }
+  return ids
+}
+
 export const accountPrefix = 'ov-account-'
+// A stale model snapshot may still contain an adapter whose account was just removed.
+// 账号目录不可用或刚删除账号时，旧模型快照里的内部路由不能成为独立入口。
+export function unboundAccount(id: string, info?: AccountDirectory | null) {
+  return id.startsWith(accountPrefix) && !info?.accounts.some(row => row.id === id) && !info?.sources.some(s => s.id === id)
+}
 export const originalScope = 'openvulcan-account-names'
 export const platformId = 'deepseek-account'
 export const codexId = 'openai-codex'
@@ -59,6 +80,7 @@ export interface AccountSource {
   name: string
   originalLabel?: string
   nativeCredential?: boolean
+  hasProfile?: boolean
   endpoint?: string
   binding: string
   key: boolean

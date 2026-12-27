@@ -5,6 +5,18 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { currentThreshold, defaultThreshold, fits, formatNode, nodesFor, parseNode, quickNodes, serviceFor } from '../packages/core/thresholds.ts'
 
+test('new profiles start at 200K and saved presets stay independent of model limits', () => {
+  const defaults = nodesFor({}, 1_000_000)
+  assert.equal(Math.min(...defaults), 200_000)
+  assert.deepEqual(quickNodes({}, 1_000_000, 0), defaults)
+  assert.deepEqual(nodesFor({}, 199_999), [])
+  assert.deepEqual(quickNodes({}, 131_072, 0), [])
+  const saved = { thresholdNodes: [64_000, 300_000] }
+  assert.deepEqual(nodesFor(saved, 500_000), saved.thresholdNodes)
+  assert.deepEqual(quickNodes(saved, 131_072, 0), [64_000])
+  assert.deepEqual(quickNodes({}, 131_072, 96_000), [96_000])
+})
+
 test('quick nodes are bounded by the actual model window and include eligible model defaults', () => {
   const config = { thresholdNodes: [200000, 500000, 373000, 200000, 0, 1.5, NaN] }
   assert.deepEqual(quickNodes(config, 373000, 256000), [200000, 256000, 373000])

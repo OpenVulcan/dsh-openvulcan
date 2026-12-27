@@ -1,3 +1,5 @@
+import { originalAccountId } from '../accounts/contracts.ts'
+
 export const section = 'openvulcan-models'
 
 export interface Model {
@@ -32,6 +34,12 @@ export function modelKey(provider: Pick<Provider, 'id'>, model: Pick<Model, 'id'
 
 export function isEnabled(flags: Visibility, key: string) {
   return flags[key] ?? true
+}
+
+// Older profiles may also have an explicit deny on the supplementary route.
+// 旧配置中补充路由可能单独关闭，用户操作账号开关前保留该设置。
+export function accountEnabled(flags: Visibility | undefined, id: string, owner = originalAccountId(id)) {
+  return flags?.[owner] !== false && flags?.[id] !== false
 }
 
 export function enabled(provider: Provider, model: Model, flags: Visibility) {

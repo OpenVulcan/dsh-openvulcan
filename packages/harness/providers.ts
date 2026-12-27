@@ -2,7 +2,7 @@ import type { LlmConfigurableProvider, LlmModelDiscoveryRequest, LlmDiscoveredMo
 import type { SettingsNamespaceView, SettingsPathOpView } from '@deepseek-ai/dsh-settings/types'
 import type { CredentialInfo } from '@deepseek-ai/dsh-credentials/types'
 import type { NativeRemote } from './native.ts'
-import { accountPrefix, platformId } from '../accounts/contracts.ts'
+import { accountPrefix, platformId, supplementOwners } from '../accounts/contracts.ts'
 import { planId } from '../provider-chatgpt/contracts.ts'
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: { message: string } }
@@ -115,7 +115,7 @@ export async function readProfiles(remote: ModelRemote, namespaces: SettingsName
 
 export function customProfile(namespace: SettingsNamespaceView, id: string, taken: Set<string>) {
   if (namespace.ns !== piNamespace || !/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(id)
-    || id.startsWith(accountPrefix) || id === planId || id === 'openvulcan-mock' || Object.hasOwn(Object.prototype, id)
+    || id.startsWith(accountPrefix) || supplementOwners.has(id) || id === planId || id === 'openvulcan-mock' || Object.hasOwn(Object.prototype, id)
     || [...taken].some(other => keyRef(other) === keyRef(id))) throw new Error('Invalid or duplicate provider ID.')
   const path = ['providers', id]
   if ([namespace.value, namespace.user, namespace.base].some(layer => at(layer, path) !== undefined)) {

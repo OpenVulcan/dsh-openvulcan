@@ -1,5 +1,6 @@
 import type { Model, Provider } from '../core/catalog.ts'
-import { isEnabled, modelKey } from '../core/catalog.ts'
+import { originalAccountId, type AccountDirectory } from '../accounts/contracts.ts'
+import { accountEnabled, isEnabled, modelKey } from '../core/catalog.ts'
 import type { Remote, Snapshot } from './settings.ts'
 
 export interface NativeModel {
@@ -26,6 +27,7 @@ export type DirectoryRemote = Remote & {
 
 export interface LibraryRow extends Model {
   key: string
+  routeProvider?: string
   accountEnabled?: boolean
   serviceHidden?: boolean
   visible: boolean
@@ -39,12 +41,13 @@ export interface Group extends Provider {
 }
 
 export function groupsFor(directory: Directory, managed: readonly Provider[], view: Snapshot,
-  inputs: ReadonlyMap<string, readonly string[]> = new Map()): Group[] {
+  inputs: ReadonlyMap<string, readonly string[]> = new Map(), info?: AccountDirectory): Group[] {
   const own = new Map(managed.map(p => [p.id, p]))
   const live = new Map(directory.groups.map(group => [group.id, group]))
   const others = directory.groups.filter(group => !own.has(group.id))
   return [...managed, ...others].map(provider => {
     const listed = new Map(live.get(provider.id)?.models.map(model => [model.id, model]))
+    const active = accountEnabled(view.modelAccounts, provider.id, originalAccountId(provider.id, info))
     return {
       id: provider.id,
       name: provider.name,
@@ -54,7 +57,7 @@ export function groupsFor(directory: Directory, managed: readonly Provider[], vi
         return {
           key, id: model.id, name: model.name, description: model.description ?? model.id,
           inputModalities: inputs.get(key) ?? model.inputModalities,
-          accountEnabled: isEnabled(view.modelAccounts ?? {}, provider.id),
+          accountEnabled: active,
           visible: isEnabled(view.models, key),
           available: !!entry, reasoning: entry?.reasoning,
           isDefault: directory.default.provider === provider.id && directory.default.model === model.id,

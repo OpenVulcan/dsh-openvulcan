@@ -368,7 +368,22 @@ const full = goSupplement(goModels, { getModels: () => [] })
     assert.deepEqual(key, credentialKey('llm-pi-ai', go.id))
     return { kind: 'api-key', key: 'go-original' }
   } } }, go)
+  assert(!await linked.read())
+  settings[go.id] = { headers: {} }
+  const configured = sources(ctx).find(s => s.id === go.id)
+  assert.equal(configured.binding, go.binding)
+  assert.equal(configured.legacyBinding, go.legacyBinding)
   assert.equal((await linked.read()).key, 'go-original')
+  for (const changed of [{ headers: { 'x-tenant': 'elsewhere' } }, { api: 'openai-completions' },
+    { baseURL: 'https://other.invalid/v1' }]) {
+    settings[go.id] = changed
+    const other = sources(ctx).find(s => s.id === go.id)
+    assert.notEqual(other.binding, go.binding)
+    assert.notEqual(other.legacyBinding, go.legacyBinding)
+    assert(!await linked.read())
+  }
+  delete settings[go.id]
+  assert(!await linked.read())
   settings[go.id] = { models: [{ id: 'restricted' }] }
   assert(!await linked.read())
   delete settings[go.id]

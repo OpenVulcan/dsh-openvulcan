@@ -1,5 +1,5 @@
 import type { AccountDirectory, AccountRow } from '../accounts/contracts.ts'
-import { goSupplementId, codexId, platformId } from '../accounts/contracts.ts'
+import { accountRouteIds, codexId, platformId, supplementOwners, unboundAccount } from '../accounts/contracts.ts'
 import { inLibrary, type Profile } from '../harness/providers.ts'
 import type { Group } from '../harness/directory.ts'
 import { planId } from '../provider-chatgpt/contracts.ts'
@@ -15,7 +15,7 @@ const families = [
   { id: 'cloudflare', name: 'Cloudflare', entries: ['cloudflare-ai-gateway', 'cloudflare-workers-ai'] },
   { id: 'minimax', name: 'MiniMax', entries: ['minimax', 'minimax-cn'] },
   { id: 'moonshotai', name: 'Moonshot AI', entries: ['moonshotai', 'moonshotai-cn', 'kimi-coding'] },
-  { id: 'opencode', name: 'OpenCode', entries: ['opencode', 'opencode-go', goSupplementId] },
+  { id: 'opencode', name: 'OpenCode', entries: ['opencode', ...accountRouteIds('opencode-go')] },
   { id: 'qwen-token-plan', name: 'Qwen', entries: ['qwen-token-plan', 'qwen-token-plan-cn',
     'qwen-token-plan-individual', 'qwen-token-plan-individual-cn'] },
   { id: 'xiaomi', name: 'Xiaomi', entries: ['xiaomi', 'xiaomi-token-plan-ams', 'xiaomi-token-plan-cn', 'xiaomi-token-plan-sgp'] },
@@ -62,7 +62,6 @@ export interface Brand {
 export function configuredGroups(groups: Group[], profiles: Map<string, Profile>, hasPlan: boolean) {
   const result = new Map(groups.map(group => [group.id, group]))
   if (!hasPlan) result.delete(planId)
-  if (!result.get(goSupplementId)?.models.length) result.delete(goSupplementId)
   for (const [id, row] of profiles) {
     // A built-in catalog and an empty account adapter do not constitute user configuration.
     // 内置目录和未登录的账号适配器都不能作为已配置的依据。
@@ -70,6 +69,19 @@ export function configuredGroups(groups: Group[], profiles: Map<string, Profile>
       if (!result.get(id)?.models.length) result.delete(id)
     } else if (!inLibrary(row)) result.delete(id)
     else if (!result.has(id)) result.set(id, { id, name: row.route.displayName, models: [] })
+  }
+  // Keep the real model route, but count each original account once. Explicit host profiles win.
+  // 保留模型实际路由，只统计一次原账号。宿主显式配置的独立入口优先。
+  for (const [id, owner] of supplementOwners) {
+    if (profiles.has(id)) continue
+    const supplement = result.get(id)
+    result.delete(id)
+    const original = result.get(owner)
+    if (original && supplement?.models.length) {
+      const native = new Set(original.models.map(m => m.id))
+      const missing = supplement.models.filter(m => !native.has(m.id)).map(m => ({ ...m, routeProvider: supplement.id }))
+      result.set(owner, { ...original, models: [...original.models, ...missing] })
+    }
   }
   return [...result.values()]
 }
@@ -111,7 +123,7 @@ export function brandsFor(groups: Group[], directory: AccountDirectory | undefin
   const needle = query.trim().toLowerCase()
   const matches = (...values: string[]) => values.some(v => v.toLowerCase().includes(needle))
   for (const id of new Set([...routes.keys(), ...byService.keys()])) {
-    if (extras.has(id)) continue
+    if (extras.has(id) || unboundAccount(id, directory)) continue
     const name = sources.get(id)?.name ?? routes.get(id)?.name ?? id
     const family = brand(id, name)
     const service: Service = { id, name, routes: [] }

@@ -30,10 +30,10 @@ export function ThresholdSettings({ config, disabled, save, t }: {
       e.preventDefault()
       if (valid && !disabled) { save([...nodes, value].sort((a, b) => a - b)); setInput('') }
     }}>
-      <input aria-label={t('thresholds')} value={input} placeholder="64000 / 64K" disabled={disabled}
+      <input aria-label={t('thresholds')} value={input} placeholder="300000 / 300K" disabled={disabled}
         aria-invalid={!!input && !valid} onChange={e => setInput(e.target.value)} />
       <button type="submit" className="ov-primary" disabled={!valid || disabled}>{t('addNode')}</button>
-      <button type="button" disabled={disabled} onClick={() => save()}>{t('reset')}</button>
+      <button type="button" disabled={disabled} onClick={() => save()}>{t('restoreEffort')}</button>
     </form>
     <small>{t('nodesHint')}</small>
   </article>

@@ -1,4 +1,4 @@
-import { goSupplementId, type AccountDirectory } from '../accounts/contracts.ts'
+import { originalAccountId, type AccountDirectory } from '../accounts/contracts.ts'
 import { ProviderIcon } from './icon.tsx'
 import { useEffect, useRef, useState } from 'react'
 import type { CatalogInfo, Entry, ModelSpec } from '../model-catalog/runtime.ts'
@@ -121,7 +121,7 @@ export function ModelCatalog({ t, remote, accounts, groups, writable, enable, re
             const group = groups.find(item => item.id === id)
             const aliases = accounts?.accounts.filter(a => a.ready && !a.blocked &&
               (a.provider === id || (id === 'open-design' && a.provider === 'open-design-account'))) ?? []
-            const routes = groups.filter(item => item.id === id || (id === 'opencode-go' && item.id === goSupplementId)
+            const routes = groups.filter(item => originalAccountId(item.id, accounts) === id
               || aliases.some(a => a.id === item.id))
             return <div key={entry.id}>
               <p>{group?.name ?? entry.binding.providerId} · {t(native ? 'native' : 'independent')} · {entry.models.length}</p>

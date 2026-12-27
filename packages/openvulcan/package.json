@@ -1,6 +1,6 @@
 {
   "name": "@openvulcan/dsh-openvulcan",
-  "version": "0.1.42",
+  "version": "0.1.43",
   "description": "DeepSeek Harness plugin for signed model catalogs, multiple accounts, multimodal tools, scoped environment variables and Vulcan themes.",
   "repository": {
     "type": "git",

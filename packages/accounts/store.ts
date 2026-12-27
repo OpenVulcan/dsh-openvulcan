@@ -54,7 +54,7 @@ export async function setOriginalName(store: Store, source: AccountSource, value
   return name
 }
 
-export async function accountRecords(store: Store, sources: AccountSource[]) {
+export async function accountRecords(store: Store, sources: (AccountSource & { legacyBinding?: string })[]) {
   const rows: Profile[] = []
   const names = new Map<string, string>()
   const native = new Set<string>()
@@ -70,12 +70,14 @@ export async function accountRecords(store: Store, sources: AccountSource[]) {
       // Old MiniMax device flows wrote a placeholder before authorization.
       // 旧版 MiniMax 登录会预写空账号，读取时忽略，不改写用户凭据。
       if ((isMiniMax(profile.provider) || isStepPlan(profile.provider)) && !auth) continue
-      rows.push(profile)
+      const source = sources.find(s => s.id === profile.provider)
+      rows.push(source?.legacyBinding && source.legacyBinding === profile.binding ? { ...profile, binding: source.binding } : profile)
       continue
     }
     const source = sources.find(source => source.id === id)
     if (source && record.kind === 'grant' && object(record.payload)
-      && record.payload.version === 1 && record.payload.binding === source.binding) {
+      && record.payload.version === 1 && (record.payload.binding === source.binding ||
+        (source.legacyBinding && record.payload.binding === source.legacyBinding))) {
       names.set(id, label(record.payload.name))
     }
   }

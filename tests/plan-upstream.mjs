@@ -226,6 +226,10 @@ globalThis.fetch = async (input, init) => {
   if (url === 'https://platform.stepfun.com/api/stdhttp/v1/cli-login/poll/ov-plan') {
     return Response.json({ state: 'ready', credential: { api_key: 'step-fixture-key' } })
   }
+  if (url === 'https://opencode.ai/console/api/go/status') {
+    assert.match(new Request(input, init).headers.get('authorization'), /^Bearer go-synthetic-(fixture|extra)$/)
+    return Response.json({ product: 'go', access: null })
+  }
   if (url === 'https://api.stepfun.com/step_plan/v1/usage') {
     assert.equal(new Request(input, init).headers.get('authorization'), 'Bearer step-fixture-key')
     return Response.json({ schema_version: 1, observed_at_ms: Date.now(),

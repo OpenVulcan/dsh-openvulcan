@@ -1,5 +1,6 @@
 import type { Remote } from '../harness/settings.ts'
 import type { Directory } from '../harness/directory.ts'
+import type { AccountDirectory } from '../accounts/contracts.ts'
 import { UsageStore } from './usage-store.ts'
 
 interface Navigation {
@@ -9,6 +10,7 @@ interface Navigation {
 export class ModelWorkspace {
   readonly selectedAccounts = new Map<string, string>()
   readonly usage = new UsageStore()
+  recoverPicker?: (value: AccountDirectory, generation: number) => void
   target?: { service: string; selection: Directory['default'] }
   last?: { brand: string; service: string; account: string }
 

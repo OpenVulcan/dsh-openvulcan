@@ -1,6 +1,6 @@
 import { serviceFor, type Thresholds } from '../core/thresholds.ts'
-import { isEnabled, modelKey, type Visibility } from '../core/catalog.ts'
-import type { AccountDirectory } from '../accounts/contracts.ts'
+import { accountEnabled, isEnabled, modelKey, type Visibility } from '../core/catalog.ts'
+import { originalAccountId, unboundAccount, type AccountDirectory } from '../accounts/contracts.ts'
 import type { Directory } from '../harness/directory.ts'
 
 type Catalog = Directory & { routableProviders: readonly string[] }
@@ -31,14 +31,20 @@ export function pickerGroups(live: Directory['groups'], flags: Visibility,
   let changed = false
   const groups = live.flatMap(group => {
     const service = serviceFor(group.id, accounts)
-    if (!group.models.length || unavailable.has(group.id) || services?.[service] === false || (enabledAccounts && !isEnabled(enabledAccounts, group.id))) {
+    const accountId = originalAccountId(group.id, accounts)
+    const route = sources.get(accountId)
+    const linked = accountId !== group.id
+    if (!group.models.length || unboundAccount(group.id, accounts) || unavailable.has(group.id) ||
+      (linked && route?.hasProfile === false) || services?.[service] === false ||
+      !accountEnabled(enabledAccounts, group.id, accountId)) {
       changed = true
       return []
     }
-    const models = group.models.filter(model => services?.[service + '/' + model.id] !== false
+    const original = linked ? live.find(g => g.id === accountId) : undefined
+    const models = group.models.filter(model => !original?.models.some(m => m.id === model.id)
+      && services?.[service + '/' + model.id] !== false
       && isEnabled(flags, modelKey(group, model)))
-    const route = sources.get(group.id)
-    const provider = group.name === group.id && route?.name ? route.name : group.name
+    const provider = (group.name === group.id || accountId !== group.id) && route?.name ? route.name : group.name
     const name = route?.originalLabel ? provider + ' · ' + route.originalLabel : provider
     if (name === group.name && models.length === group.models.length) return [group]
     changed = true

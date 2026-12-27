@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { SettingsNamespaceView } from '@deepseek-ai/dsh-settings/types'
 import { brandsFor, configuredGroups } from '../packages/model-manager/brands.ts'
 import { changes, commitProfile, customProfile, piNamespace, profileFor, removeProfile, type ModelRemote } from '../packages/harness/providers.ts'
-import { codexId, platformId } from '../packages/accounts/contracts.ts'
+import { codexId, goSupplementId, platformId } from '../packages/accounts/contracts.ts'
 import { planId } from '../packages/provider-chatgpt/contracts.ts'
 
 function namespace(): SettingsNamespaceView {
@@ -47,7 +47,7 @@ test('a named native account stays searchable on its original route without addi
 })
 
 test('provider creation rejects reserved ids, existing and colliding keys, even without a catalog entry', () => {
-  for (const id of ['custom', codexId, 'bad/id', 'ov-account-one', planId, 'same-key', 'constructor..']) {
+  for (const id of ['custom', codexId, 'bad/id', 'ov-account-one', goSupplementId, planId, 'same-key', 'constructor..']) {
     assert.throws(() => customProfile(namespace(), id, new Set(['same_key'])))
   }
   assert.deepEqual(changes(profile('openai'), {}, false), [{ op: 'set', path: ['providers', 'openai'], value: {} }])

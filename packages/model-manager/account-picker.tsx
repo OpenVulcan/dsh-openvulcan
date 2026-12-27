@@ -1,9 +1,9 @@
 import { ThresholdDock } from './threshold-dock.tsx'
 import { useCallback, useSyncExternalStore, type ComponentType } from 'react'
-import { goSupplementId, accountPrefix, codexId, type AccountDirectory } from '../accounts/contracts.ts'
+import { accountRouteIds, originalAccountId, unboundAccount, codexId, type AccountDirectory } from '../accounts/contracts.ts'
 import { planId } from '../provider-chatgpt/contracts.ts'
 import type { Directory } from '../harness/directory.ts'
-import { isEnabled, modelKey, section } from '../core/catalog.ts'
+import { accountEnabled, isEnabled, modelKey, section } from '../core/catalog.ts'
 import { bindSelector, type PickerAccounts, type PickerCatalog, type Preferences } from './selector.ts'
 import { ProviderIcon } from './icon.tsx'
 import { accounts } from './accounts.tsx'
@@ -53,9 +53,14 @@ interface Scope {
 
 // One account snapshot for the menu, original group labels and usage dock.
 // 菜单、原有账号分组名和底栏共用一次查询，过期结果不能覆盖新凭据。
-function pickerAccounts(usage: ModelWorkspace['usage']) {
+function pickerAccounts(workspace: ModelWorkspace) {
+  const { usage } = workspace
   const listeners = new Set<() => void>()
   let data: AccountDirectory | null | undefined
+  function publish(value: AccountDirectory | null) {
+    data = value
+    for (const listener of listeners) listener()
+  }
   return {
     subscribe: (listener: () => void) => {
       listeners.add(listener)
@@ -69,14 +74,17 @@ function pickerAccounts(usage: ModelWorkspace['usage']) {
         if (revision === current) return
         revision = current
         void accounts().catch(() => null).then(value => {
-          if (revision !== current) return
-          data = value
-          for (const listener of listeners) listener()
+          if (revision === current) publish(value)
         })
+      }
+      // A successful settings reload can recover a failed picker lookup without another credential event.
+      // 设置页重试成功时，选择器无需等下次凭据变动就能恢复。
+      workspace.recoverPicker = (value, generation) => {
+        if (data === null && revision === generation) publish(value)
       }
       update()
       const off = usage.subscribe(update)
-      return () => { revision = -1; off() }
+      return () => { revision = -1; off(); workspace.recoverPicker = undefined }
     },
   }
 }
@@ -87,25 +95,24 @@ function useChoices({ modelDirectory: { store }, translate: t, directory, prefer
   const flags = useSyncExternalStore(useCallback(fn => preferences.subscribe(fn), [preferences]),
     () => preferences.getSnapshot()).value
   const selected = info?.accounts.find(row => row.id === state.current?.provider)
-  const base = selected?.provider ?? (state.current?.provider === goSupplementId ? 'opencode-go' : state.current?.provider)
+  const base = selected?.provider ?? (state.current ? originalAccountId(state.current.provider, info) : undefined)
   const extra = info?.accounts.filter(row => row.provider === base) ?? []
   const source = info?.sources.find(s => s.id === base)
   const original = source?.originalLabel
-  const originalId = base === 'opencode-go' && state.groups.find(g => g.id === goSupplementId)
-    ?.models.some(m => m.id === state.current?.model) ? goSupplementId : base
+  const originalId = base && (accountRouteIds(base, info).find(id => state.groups.find(g => g.id === id)
+    ?.models.some(m => m.id === state.current?.model)) ?? base)
   const choices = base && flags?.selectorServices?.[base] !== false
     && flags?.selectorServices?.[base + '/' + state.current?.model] !== false && (extra.length || original) ? [
-    ...(source?.managed ? [] : [{ id: originalId!, label: original ?? t('originalAccount'), blocked: false, ready: true }]),
+    ...(source?.managed || source?.hasProfile === false ? [] : [{ id: originalId!, label: original ?? t('originalAccount'), blocked: false, ready: true }]),
     ...extra,
-  ].filter(row => !flags || !state.current || (isEnabled(flags.modelAccounts ?? {}, row.id)
+  ].filter(row => !flags || !state.current || (accountEnabled(flags.modelAccounts, row.id, originalAccountId(row.id, info))
     && isEnabled(flags.models, modelKey(row, { id: state.current.model })))) : []
-  return { ...state, info, choices, caption: selected?.label ?? original ?? t('originalAccount') }
+  return { ...state, info, base, choices, caption: selected?.label ?? original ?? t('originalAccount') }
 }
 
 function AccountOption(props: Props & Options) {
   const { translate: t, workspace, locked, openPane, dismiss } = props
-  const { choices, caption, info, current, groups } = useChoices(props)
-  const base = info?.accounts.find(a => a.id === current?.provider)?.provider ?? current?.provider
+  const { choices, caption, base, current, groups } = useChoices(props)
   const model = groups.find(g => g.id === current?.provider)?.models.find(m => m.id === current?.model)
   const scale = current && effortScale(base ?? current.provider, model?.reasoning, current.reasoningEffort, t)
   async function choose(index: number) {
@@ -182,21 +189,22 @@ function UsageLabel(props: Props) {
   if (!current || !groups.some(g => g.id === current.provider && g.models.some(m => m.id === current.model))) return null
   const id = current.provider
   const extra = info?.accounts.find(a => a.id === id)
-  const service = extra?.provider ?? (id === goSupplementId ? 'opencode-go' : id)
+  const account = originalAccountId(id, info)
+  const service = extra?.provider ?? account
   const source = info?.sources.find(s => s.id === service)
   const name = source?.name ?? groups.find(g => g.id === id)?.name ?? id
   const spec = extra && (!extra.ready || extra.blocked) ? undefined : source?.usage
-  if (!extra && id.startsWith(accountPrefix)) return null
+  if (unboundAccount(id, info)) return null
   const label = extra?.label ?? source?.originalLabel ??
     (service === planId ? 'ChatGPT' : service === codexId ? 'Codex' : brand(service, name).name)
-  return <UsageButton key={JSON.stringify([props.session, id, current.model])} id={id} store={store}
+  return <UsageButton key={JSON.stringify([props.session, id, current.model])} id={account} store={store}
     model={current.model} spec={spec?.bar === 'off' ? undefined : spec} namespace={source?.usageNamespace}
     name={name} label={label} service={service} t={t} />
 }
 
 export function installPicker(scope: Scope, translate: Translate, workspace: ModelWorkspace) {
   const preferences = scope.configForms.get(section)
-  const directory = pickerAccounts(workspace.usage)
+  const directory = pickerAccounts(workspace)
   const inputs = pickerInputs(scope.modelDirectories.catalogState)
   scope.effect(inputs.attach, 'OpenVulcan picker inputs')
   scope.effect(directory.attach, 'OpenVulcan selector accounts')

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { accountPath, platformId, isStepPlan, type AccountDirectory, type AccountRow, type AccountSource, type Challenge } from '../accounts/contracts.ts'
-import { commitProfile, type ModelRemote, type Profile } from '../harness/providers.ts'
+import { commitProfile, removeProfile, type ModelRemote, type Profile } from '../harness/providers.ts'
 import { planId } from '../provider-chatgpt/contracts.ts'
 import type { Translate } from './locales.ts'
 import { isEnabled, type Visibility } from '../core/catalog.ts'
@@ -118,7 +118,9 @@ function AccountDialog({ title, busy, close, t, children }: {
   </dialog>
 }
 
-function CredentialMenu({ t, disabled, remove }: { t: Translate; disabled: boolean; remove(): void }) {
+function CredentialMenu({ t, disabled, remove, detach }: {
+  t: Translate; disabled: boolean; remove?: () => void; detach?: () => void
+}) {
   const [open, show] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -144,16 +146,17 @@ function CredentialMenu({ t, disabled, remove }: { t: Translate; disabled: boole
   }}>
     <Shortcut icon="more" label={t('accountDetails')} open={open} onClick={() => show(!open)} />
     {open && <div role="menu" aria-label={t('accountDetails')}>
-      <button type="button" role="menuitem" disabled={disabled} onClick={() => {
-        box.current?.querySelector('button')?.focus({ preventScroll: true })
-        show(false)
-        remove()
-      }}>
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-          strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7" />
-        </svg>{t('deleteCredential')}
-      </button>
+      {([['removeAccount', detach], ['deleteCredential', remove]] as const).map(([label, action]) => action &&
+        <button type="button" key={label} role="menuitem" disabled={disabled} onClick={() => {
+          box.current?.querySelector('button')?.focus({ preventScroll: true })
+          show(false)
+          action()
+        }}>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7" />
+          </svg>{t(label)}
+        </button>)}
     </div>}
   </div>
 }
@@ -167,7 +170,7 @@ interface CardsProps {
 }
 
 type CardProps = CardsProps & { route: Service['routes'][number] }
-type Editor = 'rename' | 'credential' | 'remove'
+type Editor = 'rename' | 'credential' | 'remove' | 'detach'
 
 function AccountCard({ entry, info, base, current, disabled, title, profile, remote, reload, plan, t, workspace,
   saved, choose, flags, toggle, route: { group, label } }: CardProps) {
@@ -200,6 +203,12 @@ function AccountCard({ entry, info, base, current, disabled, title, profile, rem
     typeof profile.data.apiKeyEnv === 'string' && profile.data.apiKeyEnv
   const native = original && base.nativeCredential
   const canRemove = !!row || !!reference || native || (chat && (ready || plan.status?.problem === 'storage'))
+  const shared = info?.accounts.some(account => account.provider === id)
+  const canDetach = original && profile?.removable && !chat && id !== platformId &&
+    (!shared || (profile.route.declared === false && !profile.data.baseURL && !profile.data.api &&
+      !Object.keys(profile.data.headers ?? {}).length))
+  const removing = editor === 'remove' || editor === 'detach'
+  const actionLabel = editor === 'detach' ? 'removeAccount' : editor === 'remove' ? 'deleteCredential' : 'editCredential'
   const acceptsKey = !!base?.key && !row?.blocked && (row ? !row.ready || row.hasKey : original && !!profile && !native)
   const canSignIn = !!row && (base?.interactive || base?.oauth)
   function open(next?: Editor) {
@@ -217,6 +226,9 @@ function AccountCard({ entry, info, base, current, disabled, title, profile, rem
         saved(await accounts(row ? { action: 'rename', id, label: value } : {
           action: 'name-original', provider: id, binding: base!.binding, previous: label ?? null, label: value,
         }))
+      } else if (editor === 'detach' && canDetach) {
+        await removeProfile(remote, profile)
+        await reload()
       } else if (editor === 'remove' && canRemove) {
         if (row) saved(await accounts({ action: 'remove', id }))
         else if (chat) {
@@ -252,7 +264,8 @@ function AccountCard({ entry, info, base, current, disabled, title, profile, rem
         <strong title={name}>{name}</strong>
         {(original || row) && <Shortcut icon="edit" label={renameTitle} disabled={locked} onClick={() => open('rename')} />}
       </div>
-      {canRemove && <CredentialMenu t={t} disabled={locked || (chat && !!plan.status?.pending)} remove={() => open('remove')} />}
+      {(canRemove || canDetach) && <CredentialMenu t={t} disabled={locked || (chat && !!plan.status?.pending)}
+        detach={canDetach ? () => open('detach') : undefined} remove={canRemove ? () => open('remove') : undefined} />}
     </div>
     {email && <div className="ov-account-identity" title={email}>{email}</div>}
     <AccountUsage state={usage} t={t} spec={spec} />
@@ -276,7 +289,7 @@ function AccountCard({ entry, info, base, current, disabled, title, profile, rem
       </div>
     </footer>
     {editor && <AccountDialog t={t} busy={locked} close={() => open()}
-      title={editor === 'rename' ? renameTitle : t(editor === 'remove' ? 'deleteCredential' : 'editCredential') + ' · ' + name}>
+      title={editor === 'rename' ? renameTitle : t(actionLabel) + ' · ' + name}>
       {editor === 'credential' && <fieldset className="ov-card-controls" disabled={locked}>
         {base?.endpoint && !row?.blocked && <small className="ov-endpoint">{base.endpoint}</small>}
         {chat ? <AccountControls t={t} plan={plan} /> : row && info &&
@@ -284,12 +297,12 @@ function AccountCard({ entry, info, base, current, disabled, title, profile, rem
         {!chat && !row?.blocked && !acceptsKey && !canSignIn && <p>{t('externalCredential')}</p>}
         {failure && <p role="alert">{t('accountFail')}</p>}
       </fieldset>}
-      {editor === 'remove' ? <>
-        <p>{t(row ? 'confirmRemove' : chat ? 'confirm' : native ? 'originalKeyHint' : 'removeKeyHint')}</p>
+      {removing ? <>
+        <p>{t(editor === 'detach' ? 'removeHint' : row ? 'confirmRemove' : chat ? 'confirm' : native ? 'originalKeyHint' : 'removeKeyHint')}</p>
         <div className="ov-actions">
           <button type="button" disabled={locked} onClick={() => open()}>{t('cancel')}</button>
-          <button type="button" className="ov-danger" disabled={locked || !canRemove}
-            onClick={() => void confirm()}>{t('deleteCredential')}</button>
+          <button type="button" className="ov-danger" disabled={locked || !(editor === 'detach' ? canDetach : canRemove)}
+            onClick={() => void confirm()}>{t(actionLabel)}</button>
         </div>
       </> : (editor === 'rename' || (acceptsKey && !info?.challenge)) &&
         <form className="ov-name-editor" onSubmit={e => { e.preventDefault(); void confirm() }}>

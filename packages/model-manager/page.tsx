@@ -13,7 +13,7 @@ import { piNamespace, profileOptions, readProfiles, type Profile, type ModelRemo
 import { ModelCatalog } from './catalog.tsx'
 import { Details } from './details.tsx'
 import { AccountCards, accounts } from './accounts.tsx'
-import { codexId, goSupplementId, platformId, type AccountSource, type AccountDirectory } from '../accounts/contracts.ts'
+import { codexId, accountRouteIds, originalAccountId, platformId, type AccountSource, type AccountDirectory } from '../accounts/contracts.ts'
 import { availableEntries, brand, brandsFor, configuredGroups, moveProvider, providerRail, type Service } from './brands.ts'
 import { Providers } from './providers.tsx'
 import { Auxiliary } from './auxiliary.tsx'
@@ -56,7 +56,7 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
   const plan = usePlan()
   const [target] = useState(() => workspace.target)
   const initial = target ? { brand: brand(target.service, target.service).id, service: target.service,
-    account: target.selection.provider } : workspace.last
+    account: target.selection.provider === target.service ? target.service : originalAccountId(target.selection.provider) } : workspace.last
   // A host provider refresh can remount this slot during browser authorization.
   // 宿主刷新供应商时可能重挂设置页。只保留页签导航，不在组件外保存密钥或表单。
   const [panel, show] = useState<Panel>(() => target ? 'library' : initialPanel())
@@ -100,6 +100,7 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
   const reload = useCallback(async () => {
     if (lifetime.aborted || !mounted.current) return
     const request = ++generation.current
+    const accountGeneration = workspace.usage.generation()
     try {
       // Remote service lookup can throw synchronously when Harness replaces the settings context.
       // 宿主重建设置时，访问失效的服务会同步抛错。两个操作都转成受 Promise.all 监管的任务。
@@ -116,6 +117,7 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
         if (!lifetime.aborted && request === generation.current) setInputs(undefined)
       })
       setInfo(available)
+      if (available) workspace.recoverPicker?.(available, accountGeneration)
       setProfiles(rows)
       setView(next)
       // Keep account and configuration repair available even when discovery is down.
@@ -129,7 +131,7 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
         setError(String(reason))
       }
     }
-  }, [remote, lifetime])
+  }, [remote, lifetime, workspace])
 
   const [pollFailed, failPoll] = useState(false)
   useEffect(() => {
@@ -206,7 +208,7 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
     if (!source.managed || !source.models?.length) return []
     return [{ id: row.id, name: source.name, models: source.models.map(m => ({ ...m, description: m.id })) }]
   }) ?? []
-  const groups = directory && view ? groupsFor(directory, [planProvider(plan.status), ...managed], view, inputs) : []
+  const groups = directory && view ? groupsFor(directory, [planProvider(plan.status), ...managed], view, inputs, info) : []
   for (const group of groups) {
     const id = serviceFor(group.id, info)
     const flags = view?.selectorServices
@@ -221,7 +223,7 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
   const available = availableEntries(profiles, info, allBrands, t('chatgpt'))
   const active = brands.find(b => b.id === filter) ?? brands[0]
   const entry = active?.services.find(e => e.id === service) ?? active?.services[0]
-  const entryId = entry ? serviceFor(entry.id) : ''
+  const entryId = entry?.id ?? ''
   const [editingService, setEditingService] = useState('')
   const entryRoutes = allBrands.find(b => b.id === active?.id)?.services.find(s => s.id === entry?.id)?.routes
   const serviceRows = entryId && editingService === entryId ? [...new Map(entryRoutes?.flatMap(r => r.group.models.map(row => {
@@ -235,7 +237,7 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
   // Keep the full union for entry settings. Only admitted models belong to account controls.
   // 入口设置保留全部账号的并集，账号列表只展示入口允许的模型。
   const accountModels = group?.models.filter(row => !row.serviceHidden) ?? []
-  const base = entry && info?.sources.find(s => s.id === (entry.id === goSupplementId ? 'opencode-go' : entry.id))
+  const base = entry && info?.sources.find(s => s.id === entry.id)
   const profile = entry && profiles.get(entry.id)
   const pi = view?.namespaces.find(n => n.ns === piNamespace)
   const control = view?.namespaces.find(n => n.ns === section)
@@ -365,7 +367,7 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
     {panel === 'catalog' && <ModelCatalog accounts={info} remote={remote} t={t} groups={groups} reload={reload}
       writable={!!view?.writable && !busy}
       enable={key => write(() => setModel(remote, view!, key, true))} />}
-    {(error || writeError) && <p role="alert">{error || writeError} <button type="button"
+    {(error || writeError || (view && !info)) && <p role="alert">{error || writeError || t('requestFailed')} <button type="button"
       onClick={() => { setWriteError(''); void reload() }}>{t('retry')}</button></p>}
     {directory?.failures.map(failure => <p role="alert" key={failure.id}>{failure.name} · {failure.message}</p>)}
     {!view && !error && <p>{t('loading')}</p>}
@@ -432,7 +434,8 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
           <AccountCards entry={entry} info={info} base={base} current={group.id} disabled={busy || !view.writable}
             title={caption(entry)} profile={profile} remote={remote} reload={reload} plan={plan} t={t} workspace={workspace}
             saved={accountSaved} flags={view.modelAccounts}
-            toggle={(id, value) => void write(() => setModel(remote, view, id, value, 'modelAccounts'))}
+            toggle={(id, value) => void write(() => setModels(remote, view,
+              accountRouteIds(id, info), value, 'modelAccounts'))}
             choose={id => {
               setFilter(active.id)
               setService(entry.id)
@@ -453,6 +456,7 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
                 }}>
                 {label ?? t('originalAccount')} · {route.models.filter(enabled).length}</button>)}
             </div>}>{(row, checkbox, picked) => {
+            const provider = row.routeProvider ?? group.id
             const expanded = row.key === selected && enabled(row)
             const bounds = isPlan ? planModels?.find(model => model.id === row.id)?.window : undefined
             const limits = base?.modelLimits && Object.hasOwn(base.modelLimits, row.id) ? base.modelLimits[row.id] : undefined
@@ -467,7 +471,7 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
                   disabled={!enabled(row)} onClick={() => { setSelected(expanded ? '' : row.key); setSaved('') }}>
                   <span><strong>{row.name}</strong>
                     {row.isDefault && <span className="ov-default">{t('defaultLabel')}</span>}
-                    {target?.selection.provider === group.id && target.selection.model === row.id &&
+                    {target?.selection.provider === provider && target.selection.model === row.id &&
                       <span className="ov-current">{t('currentModel')}</span>}
                     <small className="vk-mcat-id">{row.id}</small>
                   </span>
@@ -480,7 +484,7 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
                 {toggle(row)}
               </div>
               {expanded && <Details key={JSON.stringify([row.key, row.isDefault, effort])} t={t}
-                catalog={directory} row={row} provider={group.id}
+                catalog={directory} row={row} provider={provider}
                 options={targetModel ? {
                   target: targetModel,
                   levels: targetModel.pi && profile
@@ -499,7 +503,7 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
                   change: value => void write(() => setContextWindow(remote, view, row.key, bounds, value), t('windowSaved')),
                 }}
                 effort={effort} editable={view.writable && !!view.defaults} busy={busy}
-                onSave={level => void write(() => setDefault(remote, view, group.id, row.id, level), t('saved'))} />}
+                onSave={level => void write(() => setDefault(remote, view, provider, row.id, level), t('saved'))} />}
             </div>
           }}</ModelTable>}
         </article> : query ? <p>{t('noResults')} <button type="button" onClick={reset}>{t('reset')}</button></p>

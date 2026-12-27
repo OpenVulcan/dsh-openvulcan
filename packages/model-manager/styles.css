@@ -656,7 +656,7 @@ html[data-ov-skin] .ov-provider-preview .vk-ms-rail-meta {
   box-shadow: 0 8px 24px rgb(0 0 0 / 16%);
 }
 .ov-library .ov-credential-menu [role=menuitem] {
-  display: flex; align-items: center; gap: 8px; padding: 6px 12px; white-space: nowrap;
+  display: flex; width: 100%; align-items: center; gap: 8px; padding: 6px 12px; white-space: nowrap;
   cursor: pointer; font-size: var(--vk-fs-sm); color: var(--vk-bad);
 }
 .ov-library .ov-credential-menu [role=menuitem]:hover { background: color-mix(in srgb, var(--vk-bad) 9%, transparent); }

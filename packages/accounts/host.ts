@@ -82,7 +82,7 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
 
   function reconcile(rows: Profile[], available: Source[]) {
     const go = available.find(s => s.id === 'opencode-go')
-    if (go?.supplement && !available.some(s => s.id === goSupplementId)) {
+    if (go?.hasProfile && go.supplement && !available.some(s => s.id === goSupplementId)) {
       try {
         mount({ id: goSupplementId, provider: go.id, label: 'OpenVulcan', binding: go.binding },
           { ...go, gateway: go.supplement })
@@ -233,7 +233,7 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
       default: throw new Error('Unknown operation.')
     }
     return {
-      sources: available.map(({ gateway, supplement, config: _config, mediaBase: _base, reference: _ref, environment: _env, ...source }) =>
+      sources: available.map(({ gateway, supplement, legacyBinding: _legacy, config: _config, mediaBase: _base, reference: _ref, environment: _env, ...source }) =>
         ({ ...source,
           usage: source.id === platformId ? platformUsage : source.usage,
           modelLimits: (gateway ?? supplement) && Object.fromEntries((gateway ?? supplement)!.models.map(m =>

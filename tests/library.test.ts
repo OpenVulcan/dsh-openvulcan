@@ -2,8 +2,10 @@ import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import type { Context } from '@deepseek-ai/cordis'
 import { installDetails } from '../packages/harness/details.ts'
-import type { SettingsPathOpView } from '@deepseek-ai/dsh-settings/types'
-import { brandsFor, moveProvider, providerRail } from '../packages/model-manager/brands.ts'
+import type { SettingsNamespaceView, SettingsPathOpView } from '@deepseek-ai/dsh-settings/types'
+import { accountRouteIds, goSupplementId } from '../packages/accounts/contracts.ts'
+import { pickerGroups } from '../packages/model-manager/selector.ts'
+import { brand, brandsFor, configuredGroups, moveProvider, providerRail } from '../packages/model-manager/brands.ts'
 import { groupsFor, type Directory } from '../packages/harness/directory.ts'
 import { setDefault, type Snapshot } from '../packages/harness/settings.ts'
 
@@ -75,6 +77,80 @@ function session() {
   }
   return { remote, writes }
 }
+
+test('Go supplement is part of the original account without changing its model routing keys', () => {
+  const go = 'opencode-go'
+  assert.equal(brand(goSupplementId, 'Supplement').id, brand(go, 'Go').id)
+  const extra = 'ov-account-second'
+  const missing = { ...model, id: 'vendor/future' }
+  const catalog = { ...directory, default: { provider: goSupplementId, model: missing.id }, groups: [
+    { id: go, name: 'Go', models: [model] },
+    { id: goSupplementId, name: 'Supplement', models: [model, missing] },
+    { id: extra, name: 'Second', models: [model, missing] },
+  ] }
+  const info = { sources: [], accounts: [{ id: extra, provider: go, label: 'Second', ready: true, blocked: false }] }
+  const groups = groupsFor(catalog, [], snapshot)
+  const library = configuredGroups(groups, new Map(), false)
+  const services = brandsFor(library, info, '').flatMap(b => b.services)
+  assert.deepEqual(services.map(s => s.id), [go])
+  const routes = services.flatMap(s => s.routes)
+  assert.deepEqual(routes.map(r => r.group.id).sort(), [go, extra].sort())
+  const original = routes.find(r => r.group.id === go)!.group
+  const supplement = original.models.find(m => m.id === missing.id)
+  assert.equal(original.models.length, 2)
+  assert.equal(supplement?.routeProvider, goSupplementId)
+  assert.equal(supplement?.key, goSupplementId + '/' + missing.id)
+  assert(supplement?.isDefault)
+  assert.equal(groups.find(g => g.id === go)?.models.length, 1)
+  assert.deepEqual(pickerGroups(catalog.groups, {}, info).find(g => g.id === goSupplementId)?.models, [missing])
+  const removed = { ...info, sources: [{ id: go, name: 'Go', binding: 'x', key: true, oauth: false,
+    interactive: false, hasProfile: false }] }
+  assert(!pickerGroups(catalog.groups, {}, removed).some(g => g.id === goSupplementId))
+  assert.deepEqual(configuredGroups(groups.filter(g => g.id !== go), new Map(), false).map(g => g.id), [extra])
+  const flags = { [go]: false }
+  assert.deepEqual(pickerGroups(catalog.groups, {}, info, flags).map(g => g.id), [extra])
+  assert(groupsFor(catalog, [], { ...snapshot, modelAccounts: flags })
+    .find(g => g.id === goSupplementId)?.models.every(m => !m.accountEnabled))
+  assert(!pickerGroups(catalog.groups, {}, info, { [goSupplementId]: false }).some(g => g.id === goSupplementId))
+})
+
+test('internal account routes never become providers when the directory is late, unavailable or stale', () => {
+  const services = ['minimax', 'minimax-cn', 'open-design', 'open-design-account',
+    'stepfun-cn', 'stepfun-global', 'stepfun-plan-cn', 'stepfun-plan-global', 'custom']
+  const accounts = services.map(provider => ({
+    id: 'ov-account-' + provider, provider, label: 'Work', ready: true, blocked: false,
+  }))
+  const originals = ['minimax-cn', 'custom']
+  const live = [...originals, ...accounts.map(a => a.id)].map(id => ({ id, name: 'Vendor', models: [model] }))
+  const groups = groupsFor({ ...directory, groups: live }, [], snapshot)
+  for (const info of [undefined, { accounts: [], sources: [] }, { accounts: accounts.slice(1), sources: [] },
+    { accounts, sources: [] }]) {
+    const entries = brandsFor(groups, info, '').flatMap(b => b.services)
+    const known = info?.accounts ?? []
+    assert.deepEqual(entries.map(e => e.id).sort(), [...new Set([...originals, ...known.map(a => a.provider)])].sort())
+    for (const entry of entries) {
+      const expected = [...originals.filter(id => id === entry.id), ...known.filter(a => a.provider === entry.id).map(a => a.id)]
+      assert.deepEqual(entry.routes.map(r => r.group.id).sort(), expected.sort())
+    }
+    assert.deepEqual(pickerGroups(live, {}, info).map(g => g.id), [...originals, ...known.map(a => a.id)])
+  }
+})
+
+test('a host-configured provider that owns a reserved supplement ID stays independent', () => {
+  const native = 'opencode-go'
+  const id = goSupplementId
+  const route = { provider: id, displayName: id, settingsNs: 'pi', settingsPath: ['providers', id], declared: true }
+  const profile = { route, configured: true, data: {}, namespace: {} as SettingsNamespaceView, removable: true }
+  const info = { sources: [{ id, name: id, key: true, binding: 'x', interactive: false, oauth: false }], accounts: [] }
+  const live = [native, id].map(id => ({ id, name: 'Vendor', models: [model] }))
+  const flags = { [native]: false }
+  const groups = groupsFor({ ...directory, groups: live }, [], { ...snapshot, modelAccounts: flags }, undefined, info)
+  const library = configuredGroups(groups, new Map([[id, profile]]), false)
+  assert.deepEqual(library.map(g => g.id), [native, id])
+  assert(library.find(g => g.id === id)?.models.every(row => row.accountEnabled))
+  assert.deepEqual(accountRouteIds(native, info), [native])
+  assert.deepEqual(pickerGroups(live, {}, info, flags).map(g => g.id), [id])
+})
 
 test('supplier grouping keeps same-name models under their service and selected account', () => {
   const ids = ['openai-codex', 'openai', 'openvulcan-chatgpt', 'ov-account-work', 'my-openai']

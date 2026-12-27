@@ -172,6 +172,22 @@ test('naming a native account persists a binding-scoped name, never a second cre
   assert.deepEqual(data, before)
 })
 
+test('a native account with an equivalent previous binding stays usable without rewriting its grant', async () => {
+  const { store, data } = memory()
+  const source = { id: 'opencode-go', binding: 'current', legacyBinding: 'previous',
+    name: 'Go', key: true, oauth: false, interactive: false }
+  const row = await add(store, source.id, source.legacyBinding, 'Extra', { type: 'api_key', key: 'fixture' })
+  await setOriginalName(store, { ...source, binding: source.legacyBinding }, 'Owner')
+  const before = structuredClone(data)
+  const current = await accountRecords(store, [source])
+  assert.deepEqual(current.rows, [{ ...row, binding: source.binding }])
+  assert.equal(current.names.get(source.id), 'Owner')
+  const changed = await accountRecords(store, [{ ...source, binding: 'other', legacyBinding: undefined }])
+  assert.deepEqual(changed.rows, [row])
+  assert.equal(changed.names.size, 0)
+  assert.deepEqual(data, before)
+})
+
 test('rotating, renaming and removing one account never writes other grants or returns credentials in the directory', async () => {
   const { store, data } = memory()
   const original = credentialKey('openvulcan', 'chatgpt')

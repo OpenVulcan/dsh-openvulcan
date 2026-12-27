@@ -26,6 +26,7 @@ export interface Source extends AccountSource {
   usage?: UsageSpec
   gateway?: Gateway
   supplement?: Gateway
+  legacyBinding?: string
   config: PiAiProviderProfile
   mediaBase?: string
   reference?: string
@@ -69,7 +70,13 @@ export function sources(ctx: Context, catalog?: Pick<Catalog, 'info'>): Source[]
       endpoint = target.origin
       if (id === platformId && endpoint !== new URL(PUBLIC_BASE_URL).origin) continue
     }
-    const binding = fingerprint([id, route.declared, url, config.api, config.headers])
+    // DSH materializes {} for headers on configured native routes. Removing that profile
+    // must not invalidate extra accounts. Accept the prior absent-header hash only for this exact route.
+    // 原生配置会补出空请求头。移除配置时附加账号仍绑定同一路由，只兼容该路由原先未设置请求头的指纹。
+    const routeKey = [id, route.declared, url, config.api]
+    const emptyHeaders = route.declared === false && !Object.keys(config.headers ?? {}).length
+    const binding = fingerprint([...routeKey, emptyHeaders ? {} : config.headers])
+    const legacyBinding = emptyHeaders ? fingerprint([...routeKey, undefined]) : undefined
     const auth = native?.auth
     const name = route.displayName === id && native?.name ? native.name : route.displayName
     const official = id === officialId ? url === PUBLIC_BASE_URL : route.declared === false && !!native
@@ -82,7 +89,8 @@ export function sources(ctx: Context, catalog?: Pick<Catalog, 'info'>): Source[]
         ?.installed?.entries.find(e => e.protocol === 'pi-ai.v1' && e.binding.kind === 'native' &&
         e.binding.providerId === id)?.models ?? [], native) : undefined
     const deviceLogin = isMiniMax(id) && official && !config.api && !Object.keys(config.headers ?? {}).length
-    result.push({ id, name, endpoint, binding, config, usage, reference, supplement,
+    result.push({ id, name, endpoint, binding, config, usage, reference, supplement, legacyBinding,
+      hasProfile: route.declared === false ? value !== undefined : undefined,
       maintained: official && !config.api && !config.models?.length && !!docs?.some(p => p.installed?.entries.some(e =>
         e.binding.kind === 'native' && e.binding.providerId === id)) || undefined,
       mediaBase: config.baseURL || !route.baseURLEnv?.length ? url : undefined,
@@ -119,7 +127,7 @@ export function linkedGoStore(ctx: Context, original: Source): CredentialStore {
   return { list: async () => [], modify: unavailable, delete: unavailable,
     async read() {
       const live = sources(ctx).find(s => s.id === 'opencode-go')
-      if (!live || live.binding !== original.binding || live.reference !== original.reference ||
+      if (!live?.hasProfile || live.binding !== original.binding || live.reference !== original.reference ||
           live.environment !== original.environment || live.config.models?.length) return
       const saved = !live.reference && await ctx.credentials.readRecord(credentialKey('llm-pi-ai', live.id))
       if (saved) return saved.kind === 'api-key' ? { type: 'api_key', key: saved.key } : undefined

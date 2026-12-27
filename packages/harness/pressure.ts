@@ -3,7 +3,7 @@ import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import type {} from '@deepseek-ai/dsh-subagent'
 import type { TokenMeter } from '@deepseek-ai/dsh-token-meter'
 import { toolPairingBalancedAfter, toolPairingBalancedBefore } from '@deepseek-ai/dsh-compaction'
-import { currentThreshold, serviceFor } from '../core/thresholds.ts'
+import { currentThreshold } from '../core/thresholds.ts'
 import { planId } from '../provider-chatgpt/contracts.ts'
 
 type Session = Parameters<TokenMeter['measure']>[0]
@@ -21,7 +21,7 @@ export function installPressure(ctx: Context, service: (provider: string) => str
     child.on('agent/pre-step', async ({ agent, modelSelection, signal }, next) => {
       const session = agent.session
       const { provider, model } = modelSelection
-      const base = serviceFor(service(provider))
+      const base = service(provider)
       // ChatGPT already requests inline compaction. Never send a second summary for that route.
       // ChatGPT 已在请求内压缩，不再为同一路由发送额外摘要请求。
       const route = base + '/' + model

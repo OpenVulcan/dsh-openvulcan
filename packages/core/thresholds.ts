@@ -1,11 +1,10 @@
-import { goSupplementId, type AccountDirectory } from '../accounts/contracts.ts'
+import { originalAccountId, type AccountDirectory } from '../accounts/contracts.ts'
 
 // Match Vulcan Code's compaction nodes, independently of the ChatGPT window presets.
 // 与 Vulcan Code 的压缩档位对齐，独立于 ChatGPT 模型窗口预设。
-const smallNodes = [32_000, 64_000, 96_000, 128_000]
 const standardNodes = [200_000, 256_000, 272_000, 373_000, 500_000]
 export const million = 1_000_000
-export const initialNodes = [...smallNodes, ...standardNodes, million]
+export const initialNodes = [...standardNodes, million]
 export interface SessionNode { route: string; tokens: number }
 export interface Thresholds {
   thresholdNodes?: readonly number[]
@@ -14,7 +13,7 @@ export interface Thresholds {
 }
 
 export function serviceFor(provider: string, info?: AccountDirectory | null) {
-  return info?.accounts.find(a => a.id === provider)?.provider ?? (provider === goSupplementId ? 'opencode-go' : provider)
+  return info?.accounts.find(a => a.id === provider)?.provider ?? originalAccountId(provider, info)
 }
 
 export function fits(value: number, window?: number) {
@@ -39,9 +38,12 @@ export function nodesFor(config: Thresholds, window?: number, ...selected: numbe
     .filter(n => fits(n, window)).sort((a, b) => a - b)
 }
 
+// Keep the old quick-menu filter for users who saved the previous preset list.
+// 已保存旧节点列表的用户继续沿用原来的快捷菜单筛选规则。
+const legacySmallNodes = [32_000, 64_000, 96_000, 128_000]
 export function quickNodes(config: Thresholds, window: number, base: number) {
   return nodesFor(config, window, base)
-    .filter(n => window < standardNodes[0]! || n === base || !smallNodes.includes(n))
+    .filter(n => window < standardNodes[0]! || n === base || !legacySmallNodes.includes(n))
 }
 
 export function parseNode(raw: string) {
