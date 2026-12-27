@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
+import { credentialKey, credentialRef, isCredentialRefName } from '@deepseek-ai/dsh-credentials'
 import type { CredentialStore, Provider } from '@earendil-works/pi-ai'
 import { builtinProviders } from '@earendil-works/pi-ai/providers/all'
 import { PiAiAdapter, type PiAiProviderProfile } from '@deepseek-ai/dsh-llm-pi-ai'
@@ -15,11 +16,14 @@ import type { AccountSource } from './contracts.ts'
 import type { Catalog } from '../model-catalog/runtime.ts'
 import type { Profile } from './store.ts'
 import { localAuth } from './login.ts'
+import { compileGateway, gateways, type Gateway } from './services.ts'
 import { resolveProfiles } from './resolver.mjs'
 import { officialId, platformId, PlatformLogin } from './deepseek.ts'
 
 const builtins = new Map(builtinProviders().map(provider => [provider.id as string, provider]))
 export interface Source extends AccountSource {
+  gateway?: Gateway
+  supplement?: Gateway
   config: PiAiProviderProfile
   reference?: string
   environment?: string
@@ -29,7 +33,8 @@ function fingerprint(value: unknown) {
 }
 
 export function sources(ctx: Context, catalog?: Pick<Catalog, 'info'>): Source[] {
-  const queries = new Map(catalog?.info().providers.flatMap(p =>
+  const docs = catalog?.info().providers
+  const queries = new Map(docs?.flatMap(p =>
     p.installed?.usage?.map(rule => [rule.providerId, rule] as const) ?? []))
   const rows = ctx.llm.listConfigurableProviders()
   const settings = new Map(ctx.settings.describe().map(s => [String(s.ns), s.value]))
@@ -69,13 +74,53 @@ export function sources(ctx: Context, catalog?: Pick<Catalog, 'info'>): Source[]
     const rule = queries.get(id)
     const usage = official && !config.api && !Object.keys(config.headers ?? {}).length
       && (rule?.protocol !== 'codex.v1' || (!!auth?.oauth && !config.baseURL && !reference)) ? rule : undefined
-    result.push({ id, name, endpoint, binding, config, usage, reference,
+    const supplement = id === 'opencode-go' && official && !config.api && !config.models?.length &&
+      !Object.keys(config.headers ?? {}).length && native ? goSupplement(docs?.find(p => p.id === 'opencode')
+        ?.installed?.entries.find(e => e.protocol === 'pi-ai.v1' && e.binding.kind === 'native' &&
+        e.binding.providerId === id)?.models ?? [], native) : undefined
+    result.push({ id, name, endpoint, binding, config, usage, reference, supplement,
       usageNamespace: usage ? route.settingsNs : undefined,
       environment: id === officialId ? 'DEEPSEEK_API_KEY' : route.nativeAuth?.env[0],
       key: id !== platformId && (!!auth?.apiKey || !native), interactive: id === platformId || !!auth?.apiKey?.login,
       oauth: !!auth?.oauth && id !== 'openai' && !config.baseURL && !config.api })
   }
+  if (catalog) for (const gateway of gateways(catalog)) {
+    const { id, name, baseURL } = gateway
+    if (rows.some(r => r.provider === id)) continue
+    const oauth = id === 'open-design-account'
+    result.push({ id, name, config: {}, gateway, managed: true, endpoint: new URL(baseURL).origin,
+      binding: fingerprint(['service', id, baseURL]), usage: queries.get(id), key: !oauth, oauth, interactive: false })
+  }
   return result
+}
+
+// The mixed Go catalog cannot accept a missing model through DSH's single-protocol override.
+// Supply only missing IDs and keep the original credential address, including on removal.
+// 混合协议目录无法写入未知模型，只补宿主缺失项，凭据始终从当前原生账号获取。
+export function goSupplement(models: Gateway['models'], native: Provider): Gateway | undefined {
+  const known = new Set(native.getModels().map(m => m.id))
+  const missing = models.filter(m => !known.has(m.id))
+  if (!missing.length) return
+  return { owner: 'opencode', id: 'opencode-go', name: 'OpenCode Go',
+    baseURL: 'https://opencode.ai/inference/go', apis: ['openai-completions', 'openai-responses', 'anthropic-messages', 'google-generative-ai'],
+    models: missing }
+}
+
+export function linkedGoStore(ctx: Context, original: Source): CredentialStore {
+  async function unavailable(): Promise<never> { throw new Error('Manage credentials on the native Go provider.') }
+  return { list: async () => [], modify: unavailable, delete: unavailable,
+    async read() {
+      const live = sources(ctx).find(s => s.id === 'opencode-go')
+      if (!live || live.binding !== original.binding || live.reference !== original.reference ||
+          live.environment !== original.environment || live.config.models?.length) return
+      const saved = !live.reference && await ctx.credentials.readRecord(credentialKey('llm-pi-ai', live.id))
+      if (saved) return saved.kind === 'api-key' ? { type: 'api_key', key: saved.key } : undefined
+      const ref = live.reference ?? live.environment
+      if (!ref || !isCredentialRefName(ref)) return
+      const key = (await ctx.credentials.resolve(credentialRef(ref)))?.value
+      return key ? { type: 'api_key', key } : undefined
+    },
+  }
 }
 
 function attachmentOptions(ctx: Context) {
@@ -153,20 +198,24 @@ export function nativeAccount(ctx: Context, row: Profile, source: Source, store:
   // Compile under the original id to retain the exact protocol, model overrides
   // and limits. Only the registration and credential address belong to the alias.
   // 按原供应商编译协议、模型覆盖和限制，仅路由与凭据使用账号独立标识。
-  const resolved = resolveProfiles({ [row.provider]: source.config }).get(row.provider)
+  const resolved = source.gateway ? compileGateway(source.gateway) : resolveProfiles({ [row.provider]: source.config }).get(row.provider)
   const base = resolved?.piProvider
   if (!base || !resolved) throw new Error('Unavailable account profile.')
-  const models = base.getModels().map(m => ({ ...m, provider: id }))
+  const extra = source.supplement && !source.gateway ? compileGateway(source.supplement) : undefined
+  const extensions = new Set(extra?.piProvider.getModels().map(m => m.id))
+  const route = (model: string) => extra && extensions.has(model) ? extra.piProvider : base
+  const models = [...base.getModels(), ...extra?.piProvider.getModels() ?? []].map(m => ({ ...m, provider: id }))
   const provider: Provider = {
     id, name: displayName, baseUrl: base.baseUrl, getModels: () => models, auth: base.auth,
-    stream: (model, context, options) => base.stream({ ...model, provider: row.provider }, context, options),
+    stream: (model, context, options) => route(model.id).stream({ ...model, provider: row.provider }, context, options),
     streamSimple: (model, context, options) => {
       signal.throwIfAborted()
-      return base.streamSimple({ ...model, provider: row.provider }, context, { ...options,
+      return route(model.id).streamSimple({ ...model, provider: row.provider }, context, { ...options,
         signal: options?.signal ? AbortSignal.any([options.signal, signal]) : signal })
     },
   }
-  const routes = new Map([[id, { ...resolved, provider: id, displayName, piProvider: provider }]])
+  const routes = new Map([[id, { ...resolved, provider: id, displayName, piProvider: provider,
+    configuredMaxTokens: new Map([...resolved.configuredMaxTokens, ...extra?.configuredMaxTokens ?? []]) }]])
   const adapter = new PiAiAdapter({
     profiles: () => routes,
     resolveApiKey: async () => { await requireCredential(); return undefined },

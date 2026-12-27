@@ -10,7 +10,7 @@ import { piNamespace, readProfiles, type Profile, type ModelRemote, type Setting
 import { ModelCatalog } from './catalog.tsx'
 import { Details } from './details.tsx'
 import { Accounts, accounts, OriginalName } from './accounts.tsx'
-import { codexId, type AccountDirectory } from '../accounts/contracts.ts'
+import { codexId, goSupplementId, type AccountDirectory } from '../accounts/contracts.ts'
 import { brand, brandsFor, configuredGroups, type Service } from './brands.ts'
 import { Providers } from './providers.tsx'
 import { Auxiliary } from './auxiliary.tsx'
@@ -162,7 +162,12 @@ export function ModelPage({ remote, t, lifetime, schema, workspace, close }: Pro
     } finally { setBusy(false) }
   }
 
-  const groups = directory && view ? groupsFor(directory, [planProvider(plan.status)], view) : []
+  const managed = info?.accounts.flatMap(row => {
+    const source = info.sources.find(s => s.id === row.provider)
+    if (!row.ready || row.blocked || !source?.managed || !source.models?.length) return []
+    return [{ id: row.id, name: source.name, models: source.models.map(m => ({ ...m, description: m.id })) }]
+  }) ?? []
+  const groups = directory && view ? groupsFor(directory, [planProvider(plan.status), ...managed], view) : []
   const hasPlan = !!(plan.status?.signedIn || plan.status?.registrations.length || plan.status?.problem === 'storage')
   const configured = configuredGroups(groups, profiles, hasPlan)
   const brands = brandsFor(configured, info, query, caption)
@@ -170,7 +175,7 @@ export function ModelPage({ remote, t, lifetime, schema, workspace, close }: Pro
   const entry = active?.services.find(e => e.id === service) ?? active?.services[0]
   const current = entry?.routes.find(r => r.group.id === account) ?? entry?.routes[0]
   const group = current?.group
-  const base = entry && info?.sources.find(s => s.id === entry.id)
+  const base = entry && info?.sources.find(s => s.id === (entry.id === goSupplementId ? 'opencode-go' : entry.id))
   const profile = group && profiles.get(group.id)
   const pi = view?.namespaces.find(n => n.ns === piNamespace)
   const auxiliary = view?.namespaces.find(n => n.ns === 'auxiliary-model')
@@ -197,6 +202,7 @@ export function ModelPage({ remote, t, lifetime, schema, workspace, close }: Pro
     if (id) {
       setQuery('')
       choose(brand(id, id).id, id, id)
+      if (id === 'open-design-account') setPanel('accounts')
       if (!keyError && id !== planId) setSaved(t('serviceSaved'))
     } else reset()
     void reload()
@@ -220,8 +226,13 @@ export function ModelPage({ remote, t, lifetime, schema, workspace, close }: Pro
     {panel === 'accounts' && view && <Accounts t={t} writable={view.writable} initial={base?.id}
       configured={new Set(configured.map(g => g.id))} saved={setInfo} />}
     {panel === 'media' && view && <MediaManager t={t} view={view} busy={busy}
+      speech={view.namespaces.find(n => n.ns === 'text-to-speech')}
+      selectSpeaker={(ns, value) => write(async () => {
+        const result = await remote.settings.mutate(ns.ns, [{ op: 'set', path: ['defaultProvider'], value }], ns.revision)
+        if (!result.ok) throw new Error(result.error.message)
+      })}
       toggle={(key, value) => write(() => setMediaModel(remote, view, key, value))} />}
-    {panel === 'catalog' && <ModelCatalog remote={remote} t={t} groups={groups} reload={reload}
+    {panel === 'catalog' && <ModelCatalog accounts={info} remote={remote} t={t} groups={groups} reload={reload}
       writable={!!view?.writable && !busy}
       enable={key => write(() => setModel(remote, view!, key, true))} />}
     {(error || writeError) && <p role="alert">{error || writeError} <button type="button"
@@ -283,9 +294,9 @@ export function ModelPage({ remote, t, lifetime, schema, workspace, close }: Pro
           {base && <button type="button" onClick={() => setPanel('accounts')}>{t('manage')}</button>}
         </div>
         {isPlan && <AccountControls t={t} plan={plan} />}
-        {base?.usage && <AccountUsage key={group.id} id={group.id} spec={base.usage}
+        {base?.usage && (!base.managed || info?.accounts.find(a => a.id === group.id)?.ready) && <AccountUsage key={group.id} id={group.id} spec={base.usage}
           namespace={base.usageNamespace} t={t} store={workspace.usage} />}
-        {!isPlan && !group.models.length && <p className="ov-missing">{t('notConfigured')}</p>}
+        {!isPlan && base?.id !== 'tavily' && !group.models.length && <p className="ov-missing">{t('notConfigured')}</p>}
         {group.models.map(row => {
           const expanded = row.key === selected && row.available && row.visible
           const bounds = isPlan ? plan.status?.models.find(model => model.id === row.id)?.window : undefined

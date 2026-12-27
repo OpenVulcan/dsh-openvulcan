@@ -16,10 +16,19 @@ DeepSeek Harness 独立插件。0.1.17 起要求 DeepSeek Harness 0.4.0-rc.1 或
 
 在模型库的「原有账号」旁点击「命名」，或在「多账号管理」中为已配置的账号命名。保存后可用名称搜索、查看用量或在会话中切换账号。同一服务下的名称不能重复。名称跟随原有服务入口，沿用该入口当前的凭据；改名和恢复默认名称都保留原有登录、模型和历史会话。要保留两套凭据，请使用「添加账号」。
 
+### 0.1.18 的新增线路
+
+在「模型库 → 添加供应商」选择入口。CommandCode、OpenDesign API、StepFun 国内外 API 和 Step Plan、NODEAI 的两种协议都支持为账号命名和单独控制模型可见性。在会话中切换账号时，仅能选择也支持当前模型和思考档位的账号。OpenDesign Account 采用设备授权，推理和钱包分别使用运行密钥和管理密钥。普通 OpenDesign API Key 仅用于推理。Tavily 仅提供用量卡。
+
+OpenCode Go 沿用宿主账号。未限制模型目录的官方线路按签名清单补充宿主缺少的模型，保留原有模型和凭据。自定义地址、请求头和模型白名单不会自动补充。独立入口按每个模型的声明选择协议，目录不代表当前账号的购买权限。
+
 ### 账号用量
 
 | 服务 | 用量卡片与会话摘要 |
 | --- | --- |
+| CommandCode、OpenDesign Account | 订阅周期、用量或钱包余额。OpenDesign 需通过设备授权登录 |
+| Step Plan 国内版和国际版 | 套餐配额、重置和有效期，接口缺失的时间不显示 |
+| NODEAI、Tavily | NODEAI 余额、Tavily 账号和密钥用量 |
 | MiniMax 国际版、国内版 | 当前周期和周额度。优先匹配当前模型，其次使用清单指定的通用额度 |
 | OpenCode Go、Kimi Coding、Codex 订阅 | 分周期查看余量与重置时间，底栏显示剩余比例最低的适用周期。Codex 的附加限制只在卡片展示 |
 | Xiaomi MiMo Token Plan | 中国区、新加坡、阿姆斯特丹的当期积分与重置时间 |
@@ -34,11 +43,19 @@ DeepSeek Harness 独立插件。0.1.17 起要求 DeepSeek Harness 0.4.0-rc.1 或
 请先核对目标 Web 或 Desktop 随附的 DSH 版本。0.3.x 和 0.4.0-alpha 系列不再支持安装新插件。原先使用 0.1.16 的用户请先升级宿主，再升级插件。先退出当前 Web 实例，使用插件归档的实际路径。已有用户可在原配置上安装新版。
 
 ~~~powershell
-dsh plugin --profile web add "file:D:/openvulcan/dsh-openvulcan/dist/openvulcan-dsh-openvulcan-0.1.17.tgz"
+dsh plugin --profile web add "file:D:/openvulcan/dsh-openvulcan/dist/openvulcan-dsh-openvulcan-0.1.18.tgz"
 dsh web
 ~~~
 
 使用 Windows Desktop 时，请退出应用，用随附的 CLI 执行安装命令，将上面的 `--profile web` 改成 `--profile desktop`，然后重新打开 Desktop。两个配置相互独立。
+
+## MiniMax 多模态与原生语音
+
+在「设置 → 模型 → 多模态管理」手动启用各项。新模型默认关闭。MiniMax 国内版、国际版的密钥和账号分别管理。API 调用可能收费。缺少计价依据时保留上游用量，费用返回 `null`。
+
+- MiniMax 图片生成与参考图使用 `image_gen`，看图使用 `media_read`，视频使用 `video_gen`，语音文件使用 `speech_gen`。先用 `vulcan_tools_call` 的 `type=help` 获取可用模型、账号和文件要求。多个账号需显式指定。视频提交后保留账号、模型和 `task_id`，重启后用 `operation=status` 查询和保存结果，避免重复提交。
+- 看图和搜索需要 MiniMax Coding Plan 密钥。搜索注册到宿主 Web 服务，在网络设置中选择。使用「朗读回复」时，先启用 DSH 自带朗读插件，再启用语音模型，在多模态管理中选「朗读服务」。保存选择前不会更改已有默认服务。停用当前模型前先选择其他朗读服务。
+- 启用 DSH 的语音输入插件和 OpenAI API 的 `gpt-transcribe`，在原生语音输入设置选择 OpenAI。录音使用单声道 PCM16 WAV，最大 25 MiB。按独立 API Key 计费，不读取 ChatGPT 套餐凭据。
 
 ## OpenAI 生图与编辑
 
@@ -66,7 +83,7 @@ dsh web
 
 ## 模型目录与更新
 
-在「设置 → 模型 → 模型目录」查看供应商、清单接口版本、用量支持和每个模型的推荐窗口与上限。清单是 OpenVulcan 的数据插件，DSH 只安装一个主插件。清单接口 5 支持独立更新用量读取路径、卡片类型、底栏额度选择和刷新周期。签名文件只能选择受支持的供应商协议与同一 API 范围内的只读路径。新增鉴权或响应协议须升级主插件。旧插件仍保留本地兼容版。
+在「设置 → 模型 → 模型目录」查看供应商、清单接口版本、用量支持和每个模型的推荐窗口与上限。清单是 OpenVulcan 的数据插件，DSH 只安装一个主插件。清单接口 6 增加逐模型协议、媒体能力和入口绑定，继续支持独立更新用量读取路径、卡片类型、底栏额度选择和刷新周期。签名文件只能选择受支持的供应商协议与同一 API 范围内的只读路径。新增鉴权或响应协议须升级主插件。旧插件仍保留本地兼容版。
 
 - 启动时在后台从 npm 公共仓库检查已安装清单。点击「下载更新」可手动更新，或用「安装清单」获取新增的兼容供应商。网络故障时继续使用已验证的数据。
 - 离线时，使用「导入清单文件」选择发布包中的签名 JSON。程序验证内置公钥、目录、版本和供应商文件摘要后再启用。供应商清单不能引入脚本或更换登录地址。

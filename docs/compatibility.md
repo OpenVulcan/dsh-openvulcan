@@ -1,3 +1,12 @@
+# dsh-openvulcan 0.1.18 · DSH 0.4.0-rc.1
+
+插件包 `openvulcan-dsh-openvulcan-0.1.18.tgz`，SHA-256 为 `654130ae8a7bb4dabf49e4f5f3c6d2fadc04104a002d1324ecc249be1166e259`。锁定依赖安装、类型检查和 118 项单元测试通过。签名目录 `2026.12.27.1` 的 12 个供应商文件与随包数据逐字节一致。清单仓库 24 项测试通过。
+
+- RC1 有两种已验证的 pi-ai 依赖组合。本机 Desktop 使用 1.11.0，隔离 Web 安装使用 1.12.0。两套 SDK 都使用模拟上游检查了 18 组请求序列化与凭据、19 条用量路由、原生供应商多账号、OpenDesign 设备授权及推理与钱包密钥隔离。Go 入口在 1.11.0 缺少三个模型，在 1.12.0 已齐全。测试还模拟了一个未来模型以验证追加逻辑。
+- Web 验收使用独立配置和模拟密钥。覆盖 OpenDesign API 的界面添加、账号命名、隐藏和重启恢复模型，以及原有账号选择、用量、手动及请求内压缩、工具回传、主题和卸载。原生 Web、语音输入和朗读使用 RC1 服务验证注册、调用和注销。模拟视频下载只查询已有任务，媒体下载不发送 API 密钥。未进行付费推理、真实文件生成、麦克风收音、扬声器播放或生产环境设备登录。
+- 只读目录核对使用 [OpenCode Go](https://opencode.ai/inference/go/v1/models)、[CommandCode](https://api.commandcode.ai/provider/v1/models)、[OpenDesign](https://amr-link.open-design.ai/v1/models) 和 [MiniMax 国内](https://api.minimaxi.com/anthropic/v1/models) 等入口。Go 42 项中 34 项用于对话，CommandCode 119 项为公开候选，OpenDesign 21 项中 20 项用于对话。OpenDesign 的 1214 型号沿用既有 128000 输出实测值，目录值为 32000。MiniMax 国内目录 12 项中仅纳入 7 项具备可核实参数的对话模型。国际 MiniMax 和 Step Plan 没有对应的在线目录授权。
+- MiniMax 国内、OpenCode Go、DeepSeek 和小米 MiMo 的用量接口使用真实授权进行只读核对。OpenVulcan 核心账号的内部钱包依赖 Vulcan Code 专属身份，未读取该产品的凭据。TokenRhythm 清单未声明可用的账号查询。
+
 # dsh-openvulcan 0.1.17 · DSH 0.4.0-rc.1
 
 安装包 `openvulcan-dsh-openvulcan-0.1.17.tgz` 的 SHA-256 为 `ee9583a1e8913e0fd9fe03948b52cdc7c7a489a00c7f4d2b708ad10e132fbfb9`。空目录锁定安装、类型检查和 86 项测试均通过。

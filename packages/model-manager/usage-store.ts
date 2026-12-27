@@ -63,6 +63,7 @@ export class UsageStore {
 }
 
 export function windowFor(data: Quota, spec: UsageSpec, model: string) {
+  if (spec.bar === 'balance') return
   const windows = spec.bucket && spec.bar !== 'model'
     ? data.windows.filter(w => w.name === spec.bucket) : data.windows
   if (spec.bar === 'model') {

@@ -1,13 +1,14 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Provider } from '@earendil-works/pi-ai'
 import { normalizeApiKey } from '@deepseek-ai/dsh-credentials'
+import { isEnabled, type Visibility } from '../core/catalog.ts'
 import type { PlanAccount } from '../provider-chatgpt/account.ts'
 import { planId } from '../provider-chatgpt/contracts.ts'
 import { object } from '../provider-chatgpt/protocol.ts'
-import { accountPath, usagePath, type AccountDirectory } from './contracts.ts'
+import { goSupplementId, accountPath, usagePath, type AccountDirectory } from './contracts.ts'
 import type { Catalog } from '../model-catalog/runtime.ts'
 import { accountUsage, UsageLoginRequired } from './usage.ts'
-import { nativeAccount, sources, type Source } from './native.ts'
+import { linkedGoStore, nativeAccount, sources, type Source } from './native.ts'
 import { ProviderLogin } from './login.ts'
 import { platformId, platformKey, type PlatformLogin } from './deepseek.ts'
 import { accountRecords, add, isolated, label, planKey, remove, rename, setOriginalName, type Profile } from './store.ts'
@@ -21,7 +22,8 @@ interface Mounted {
   dispose(): void
 }
 
-export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row: Profile) => { plan: PlanAccount; dispose(): void }) {
+export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row: Profile) => { plan: PlanAccount; dispose(): void },
+  flags: () => Visibility) {
   const mounted = new Map<string, Mounted>()
   const login = new ProviderLogin()
   const store = ctx.credentials
@@ -35,7 +37,7 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
   }
   function mount(row: Profile, source: Source) {
     if (source.binding !== row.binding || disposed) return
-    const snapshot = JSON.stringify(source.config)
+    const snapshot = JSON.stringify([source.config, source.gateway, source.supplement, source.reference, row.binding])
     const previous = mounted.get(row.id)
     if (previous?.snapshot === snapshot) {
       if (previous.profile.label !== row.label) {
@@ -49,17 +51,37 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
       mounted.set(row.id, { profile: row, snapshot, ...mountPlan(row) })
       return
     }
+    if (source.gateway?.models.length === 0) {
+      mounted.set(row.id, { profile: row, snapshot, dispose() {} })
+      return
+    }
     const life = new AbortController()
     try {
-      const { adapter, provider, platform } = nativeAccount(ctx, row, source, isolated(store, row), life.signal)
+      const { adapter, provider, platform } = nativeAccount(ctx, row, source,
+        row.id === goSupplementId ? linkedGoStore(ctx, source) : isolated(store, row), life.signal)
       adapter.providerInfo = () => ({ id: row.id, name: source.name + ' · ' + row.label })
+      if (source.managed) {
+        const listing = adapter.listModels.bind(adapter)
+        adapter.listModels = async id => {
+          const models = await listing(id)
+          const visible = flags()
+          return models.filter(model => isEnabled(visible, row.id + '/' + model.id))
+        }
+      }
       const unregister = ctx.llm.registerAdapter([row.id], adapter)
       mounted.set(row.id, { profile: row, snapshot, provider, platform, dispose() { life.abort(); unregister() } })
     } catch (error) { life.abort(); throw error }
   }
 
   function reconcile(rows: Profile[], available: Source[]) {
-    for (const id of mounted.keys()) if (!rows.some(row => row.id === id)) unmount(id)
+    const go = available.find(s => s.id === 'opencode-go')
+    if (go?.supplement && !available.some(s => s.id === goSupplementId)) {
+      try {
+        mount({ id: goSupplementId, provider: go.id, label: 'OpenVulcan', binding: go.binding },
+          { ...go, gateway: go.supplement })
+      } catch { unmount(goSupplementId); ctx.logger.warn('Cannot mount the OpenCode Go supplement.') }
+    } else unmount(goSupplementId)
+    for (const id of mounted.keys()) if (id !== goSupplementId && !rows.some(row => row.id === id)) unmount(id)
     for (const row of rows) {
       const source = available.find(s => s.id === row.provider && s.binding === row.binding)
       if (!source) { unmount(row.id); continue }
@@ -87,7 +109,7 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
       case 'status': break
       case 'name-original': {
         const source = available.find(s => s.id === body.provider && s.binding === body.binding)
-        if (!source || body.id !== undefined || body.key !== undefined ||
+        if (!source || source.managed || body.id !== undefined || body.key !== undefined ||
           (names.get(source.id) ?? null) !== body.previous) throw new Error('Original account changed.')
         const next = await setOriginalName(store, source, body.label === null ? null : name(source.id, source.id))
         if (next) names.set(source.id, next)
@@ -154,8 +176,8 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
       default: throw new Error('Unknown operation.')
     }
     return {
-      sources: available.map(({ config: _, reference: _ref, environment: _env, ...source }) =>
-        ({ ...source, originalLabel: names.get(source.id) })),
+      sources: available.map(({ gateway, supplement: _, config: _config, reference: _ref, environment: _env, ...source }) =>
+        ({ ...source, models: gateway?.models.map(({ id, name }) => ({ id, name })), originalLabel: names.get(source.id) })),
       accounts: await Promise.all(rows.map(async row => {
         const item = mounted.get(row.id)
         const ready = !!item && (item.plan ? !!item.plan.subject : item.platform
@@ -173,8 +195,14 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
     return result
   }
   const refresh = () => { void enqueue({ action: 'status' }).catch(() => ctx.logger.warn('Cannot load OpenVulcan accounts.')) }
+  let lastVisibility = JSON.stringify(flags())
   ctx.on('loader/volatile-update', () => {
-    if (mounted.size) reconcile([...mounted.values()].map(item => item.profile), sources(ctx))
+    const visibility = JSON.stringify(flags())
+    if (visibility !== lastVisibility) {
+      lastVisibility = visibility
+      for (const item of mounted.values()) if (item.provider && !item.plan) notify(item.profile.id)
+    }
+    if (mounted.size) reconcile([...mounted.values()].filter(item => item.profile.id !== goSupplementId).map(item => item.profile), sources(ctx, catalog))
   })
   ctx.effect(() => () => {
     disposed = true
@@ -192,11 +220,11 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
         const item = mounted.get(id)
         const route = () => sources(ctx, catalog).find(s => s.id === (item?.profile.provider ?? id))
         const source = route()
-        if (!source?.usage || (item && item.profile.binding !== source.binding)) {
+        if (!source?.usage || (source.managed && !item) || (item && item.profile.binding !== source.binding)) {
           return new Response(null, { status: 409, headers })
         }
         try {
-          const quota = await accountUsage(store, source, item?.profile, request.signal)
+          const quota = await accountUsage(store, source, id === goSupplementId ? undefined : item?.profile, request.signal)
           const live = route()
           if (disposed || mounted.get(id) !== item || live?.binding !== source.binding || live.usage !== source.usage
             || live.reference !== source.reference) return new Response(null, { status: 409, headers })
@@ -221,6 +249,7 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
   })
   refresh()
   return {
+    refresh,
     lookup: (id: string) => mounted.get(id)?.plan,
     plans: () => [...mounted.values()].flatMap(item => item.plan ? [item.plan] : []),
   }

@@ -8,6 +8,7 @@ import { brand } from './brands.ts'
 import { ProviderIcon } from './icon.tsx'
 import type { Translate } from './locales.ts'
 import { ProviderEditor } from './provider-editor.tsx'
+import { accounts } from './accounts.tsx'
 import { AccountControls, type usePlan } from './plan.tsx'
 
 interface Props {
@@ -32,6 +33,10 @@ export function Providers(props: Props) {
   const [busy, lock] = useState(false)
   const [target, select] = useState(initial?.route.provider)
   const [query, search] = useState('')
+  const [label, setLabel] = useState('')
+  const [key, setKey] = useState('')
+  const [failed, fail] = useState(false)
+  const managed = info?.sources.find(s => s.managed && s.id === target)
   const chat = target === planId
   const row = target ? profiles.get(target) : undefined
   // Freeze the form's settings revision when the user selects an entry.
@@ -61,17 +66,18 @@ export function Providers(props: Props) {
     if (chat && plan.status?.signedIn) done(planId)
   }, [chat, plan.status?.signedIn, done])
 
-  const choices = [...profiles].filter(([id, profile]) => id !== platformId && !inLibrary(profile))
+  const choices = [...(info?.sources.filter(s => s.managed && !info.accounts.some(a => a.provider === s.id && !a.blocked))
+    .map(({ id, name }) => ({ id, name, family: brand(id, name) })) ?? []), ...[...profiles].filter(([id, profile]) => id !== platformId && !inLibrary(profile))
     .map(([id, profile]) => {
       const name = info?.sources.find(s => s.id === id)?.name ?? profile.route.displayName
       return { id, name, family: brand(id, name) }
-    }).sort((a, b) => Number(b.family.id === 'openai') - Number(a.family.id === 'openai') ||
+    })].sort((a, b) => Number(b.family.id === 'openai') - Number(a.family.id === 'openai') ||
       a.family.name.localeCompare(b.family.name) || a.family.entries.indexOf(a.id) - b.family.entries.indexOf(b.id))
   if (!hasPlan) choices.unshift({ id: planId, name: t('chatgpt'), family: brand(planId, t('chatgpt')) })
   const needle = query.toLowerCase().trim()
   const shown = choices.filter(({ id, name, family }) =>
     [id, name, family.name, caption(id, name)].some(label => label.toLowerCase().includes(needle)))
-  const title = chat ? t('chatgpt') : row || draft ? (draft ?? row)!.route.displayName
+  const title = managed ? managed.name : chat ? t('chatgpt') : row || draft ? (draft ?? row)!.route.displayName
     : target === '' ? t('customService') : t('addService')
   function dismiss() {
     if (busy || (chat && plan.busy)) return
@@ -108,7 +114,32 @@ export function Providers(props: Props) {
         </button>)}
       </div>
       {!shown.length && needle && <p>{t('noResults')}</p>}
-    </> : chat ? <AccountControls t={t} plan={plan} />
+    </> : managed ? <form onSubmit={async e => {
+      e.preventDefault()
+      if (busy || !label.trim() || (managed.key && !key.trim())) return
+      lock(true)
+      fail(false)
+      try {
+        const pending = accounts({ action: 'add', provider: managed.id, binding: managed.binding,
+          label, key: managed.key ? key : undefined })
+        setKey('')
+        await pending
+        done(managed.id)
+      } catch { fail(true) }
+      finally { lock(false) }
+    }}>
+      <p>{managed.endpoint}</p>
+      <p>{t(managed.oauth ? 'serviceLogin' : 'serviceKey')}</p>
+      <div className="ov-actions">
+        <input aria-label={t('accountLabel')} autoComplete="off" placeholder={t('accountLabel')} value={label}
+          onChange={e => setLabel(e.target.value)} required maxLength={48} disabled={busy} />
+        {managed.key && <input type="password" autoComplete="off" aria-label={t('accountKey')} required
+          placeholder={t('accountKey')} value={key} onChange={e => setKey(e.target.value)} disabled={busy} />}
+        <button className="ov-primary" type="submit" disabled={busy || !label.trim() || (managed.key && !key.trim())}>
+          {t('addAccount')}</button>
+      </div>
+      {failed && <p role="alert">{t('accountFail')}</p>}
+    </form> : chat ? <AccountControls t={t} plan={plan} />
       : <ProviderEditor {...props} {...options} pi={pi} row={draft} busy={busy} lock={lock} />}
   </dialog>
 }

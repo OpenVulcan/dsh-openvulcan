@@ -85,7 +85,8 @@ export function AccountUsage(props: Props) {
         {w.remaining !== undefined && <meter min={0} max={100} value={w.remaining}
           aria-label={w.name + ' ' + period(w, t)} />}
         <div>{counts(w, t) && <small>{counts(w, t)}</small>}
-          {w.reset && <small>{t('resetAt')} · {date(w.reset)}</small>}</div>
+          {w.reset && <small>{t('resetAt')} · {date(w.reset)}</small>}
+          {w.expires && <small>{t('expiresAt')} · {date(w.expires)}</small>}</div>
       </div>)}
     </div>}
   </section>
@@ -100,6 +101,7 @@ export function UsageBar(props: Props & { model: string }) {
   const tooltip = [data.plan, balance, ...data.windows.map(item => [
     item.name, period(item, t), summary(item, t), counts(item, t),
     item.reset && t('resetAt') + ' ' + date(item.reset),
+    item.expires && t('expiresAt') + ' ' + date(item.expires),
   ].filter(Boolean).join(' · ')), date(data.observed)].filter(Boolean).join('\n')
   return <span title={tooltip} className="ov-reading">
     {w?.remaining !== undefined && <meter min={0} max={100} value={w.remaining} aria-label={period(w, t)} />}

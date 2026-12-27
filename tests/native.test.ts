@@ -2,8 +2,9 @@ import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import type { LlmConfigurableProvider } from '@deepseek-ai/dsh-llm/types'
 import type { SettingsNamespaceView, SettingsPathOpView } from '@deepseek-ai/dsh-settings/types'
-import { addNative, type NativeRemote } from '../packages/harness/native.ts'
-import type { Entry, ModelSpec } from '../packages/model-catalog/runtime.ts'
+import { addNative, canSupplementNative, type NativeCatalog, type NativeRemote } from '../packages/harness/native.ts'
+import type { Entry, ModelApi, ModelSpec } from '../packages/model-catalog/runtime.ts'
+import { nativeModels } from '../packages/model-catalog/host.ts'
 
 const model: ModelSpec = {
   id: 'demo/new', name: 'New', contextWindow: 4096, maxContextWindow: 8192,
@@ -157,4 +158,102 @@ test('only a confirmed native API can fill a missing profile, never replace anot
   view.value = { providers: { sample: { api: 'openai-completions' } } }
   await assert.rejects(addNative(remote, entry, model, [entry.binding.providerId]))
   assert.equal(writes.length, 1)
+})
+
+function nativeSession(api: ModelApi, known = true, spec: ModelSpec = { ...model, api }) {
+  const result = session({ api, modelOverrides: { a: { name: 'Preserve sibling' } } })
+  if (known) result.installed.push({ id: spec.id, maxTokens: 512 })
+  const selected: Entry = { ...entry, protocol: 'pi-ai.v1', models: [spec] }
+  const native: NativeCatalog = { sample: { api, baseURL: 'https://example.invalid',
+    models: [...result.installed.map(item => ({ id: item.id, api }))] } }
+  return { ...result, selected, spec, native }
+}
+
+test('native pi-ai supplements exact installed IDs across all four protocols without replacing user settings', async () => {
+  for (const api of ['openai-completions', 'openai-responses', 'anthropic-messages', 'google-generative-ai'] as const) {
+    const state = nativeSession(api)
+    state.view.user = { providers: { sample: { modelOverrides: { [model.id]: { name: 'User name' } } } } }
+    state.view.value = { providers: { sample: { api, baseURL: 'https://example.invalid',
+      modelOverrides: { a: { name: 'Preserve sibling' }, [model.id]: { name: 'User name', input: [] } } } } }
+    await addNative(state.remote, state.selected, state.spec, [], state.native)
+    assert(canSupplementNative(state.selected, state.spec, state.native))
+    assert.equal(state.writes.length, 1)
+    const fields = state.writes[0]!.ops
+    assert(fields.every(op => op.path.includes(model.id)))
+    assert(!fields.some(op => ['api', 'models', 'name', 'baseURL', 'apiKeyEnv'].includes(op.path.at(-1)!)))
+    assert(fields.some(op => op.path.at(-1) === 'input'))
+  }
+})
+
+test('mixed native catalogs only supplement a known model with its exact protocol', async () => {
+  const state = nativeSession('anthropic-messages')
+  state.view.value = { providers: { sample: { modelOverrides: { a: { name: 'Preserve sibling' } } } } }
+  state.native.sample = { models: state.installed.map(item => ({ id: item.id,
+    api: item.id === model.id ? 'anthropic-messages' : 'openai-completions' })) }
+  assert(canSupplementNative(state.selected, state.spec, state.native))
+  await addNative(state.remote, state.selected, state.spec, [], state.native)
+  assert.equal(state.writes.length, 1)
+  state.native.sample.models.find(item => item.id === model.id)!.api = 'openai-responses'
+  assert(!canSupplementNative(state.selected, state.spec, state.native))
+  await assert.rejects(addNative(state.remote, state.selected, state.spec, [], state.native))
+  assert.equal(state.writes.length, 1)
+})
+
+test('missing native models require one shared protocol and exact endpoint without displacing overrides', async () => {
+  const state = nativeSession('openai-completions', false)
+  const reset = () => { state.view.value = { providers: { sample: { api: 'openai-completions', baseURL: 'https://example.invalid' } } } }
+  await assert.rejects(addNative(state.remote, state.selected, state.spec, [], state.native))
+  assert.equal(state.writes.length, 0)
+  reset()
+  await addNative(state.remote, state.selected, state.spec, [], state.native)
+  assert.equal(state.writes.length, 1)
+  assert.equal(state.writes[0]!.ops[0]!.path.at(-1), 'models')
+  for (const facts of [
+    { models: state.native.sample!.models },
+    { models: state.native.sample!.models, api: 'anthropic-messages' as const, baseURL: 'https://example.invalid' },
+    { models: state.native.sample!.models, api: 'openai-completions' as const },
+  ]) {
+    assert(!canSupplementNative(state.selected, state.spec, { sample: facts }))
+    await assert.rejects(addNative(state.remote, state.selected, state.spec, [], { sample: facts }))
+  }
+  state.view.value = { providers: { sample: { api: 'openai-completions', baseURL: 'https://other.invalid' } } }
+  await assert.rejects(addNative(state.remote, state.selected, state.spec, [], state.native))
+  assert.equal(state.writes.length, 1)
+})
+
+test('shared context/output ceilings and undisclosed output do not become request token reservations', async () => {
+  for (const limit of [undefined, model.contextWindow, model.maxContextWindow]) {
+    const spec = { ...model, api: 'openai-completions' as const, maxOutputTokens: limit }
+    const state = nativeSession('openai-completions', true, spec)
+    await addNative(state.remote, state.selected, state.spec, [], state.native)
+    assert(!state.writes.flatMap(w => w.ops).some(op => ['maxTokens', 'defaultMaxTokens'].includes(op.path.at(-1)!)))
+  }
+  const spec = { ...model, api: 'openai-completions' as const, maxOutputTokens: 1024 }
+  const state = nativeSession('openai-completions', true, spec)
+  await addNative(state.remote, state.selected, state.spec, [], state.native)
+  assert(state.writes.flatMap(w => w.ops).some(op => op.path.at(-1) === 'maxTokens' && op.op === 'set' && op.value === 1024))
+})
+
+test('a native catalog change between listing and supplementation cannot rewrite another model', async () => {
+  const state = nativeSession('anthropic-messages')
+  state.installed.splice(state.installed.findIndex(item => item.id === model.id), 1)
+  await assert.rejects(addNative(state.remote, state.selected, state.spec, [], state.native))
+  assert.equal(state.writes.length, 0)
+})
+
+test('host metadata identifies exact mixed-model protocols without offering a missing model route', () => {
+  const catalog = { info: () => ({ providers: [{ installed: { entries: [
+    { binding: { kind: 'native', providerId: 'opencode-go' } },
+    { binding: { kind: 'native', providerId: 'minimax-cn' } },
+  ] } }] }) } as Parameters<typeof nativeModels>[0]
+  const metadata = nativeModels(catalog)
+  const go = metadata['opencode-go']
+  assert(go?.models.length)
+  assert(new Set(go.models.map(item => item.api)).size > 1)
+  assert.equal(go.api, undefined)
+  assert.equal(go.baseURL, undefined)
+  const mini = metadata['minimax-cn']
+  assert(mini?.models.length)
+  assert.equal(mini.api, 'anthropic-messages')
+  assert.equal(mini.baseURL, 'https://api.minimaxi.com/anthropic')
 })

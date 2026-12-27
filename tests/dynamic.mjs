@@ -9,8 +9,10 @@ import { PlanAccount } from '../packages/provider-chatgpt/account.ts'
 import { PlanAdapter, supported } from '../packages/provider-chatgpt/adapter.ts'
 import { planId } from '../packages/provider-chatgpt/contracts.ts'
 import { api } from '../packages/provider-chatgpt/protocol.ts'
-import { planKey } from '../packages/accounts/store.ts'
-import { nativeAccount, sources } from '../packages/accounts/native.ts'
+import { planKey, add } from '../packages/accounts/store.ts'
+import { credentialKey } from '@deepseek-ai/dsh-credentials'
+import { designLogin } from '../packages/accounts/open-design.ts'
+import { goSupplement, linkedGoStore, nativeAccount, sources } from '../packages/accounts/native.ts'
 import { accountUsage } from '../packages/accounts/usage.ts'
 import { builtinProviders, getBuiltinModels, getAllBuiltinModels } from '@earendil-works/pi-ai/providers/all'
 
@@ -133,6 +135,7 @@ const quotaContext = { ...ctx, llm: { listConfigurableProviders: () => [
   { provider: 'deepseek-official', displayName: 'DeepSeek API', settingsNs: 'pi', settingsPath: ['deepseek-official'] },
 ] } }
 settings['deepseek-official'] = { apiKeyEnv: 'DEEPSEEK_API_KEY' }
+const designScope = { workspaceId: 'workspace/opaque', workspaceMemberId: 'fixture-member' }
 const responses = {
   'codex.v1': { rate_limit: { primary_window: { used_percent: 21 } } },
   'minimax.v1': { base_resp: { status_code: 0 }, model_remains: [{ model_name: 'general',
@@ -145,35 +148,129 @@ const responses = {
   'go.v1': { product: 'go', access: null },
   'kimi.v1': { usage: { limit: '100', used: 73 } },
   'openrouter.v1': { data: { total_credits: 300, total_usage: 10.5 } },
+  'stepfun.v1': { schema_version: 1, observed_at_ms: 1800000000000,
+    plan: { state: 'known', name: 'Step Plan' }, quota: { state: 'known', allowed: true,
+      credit_buckets: [{ type: 'paid', total: '90071992547409931', remaining: '90071992547409930',
+        resets_at_ms: 1800000001000, expires_at_ms: 1800000002000 }] } },
+  'nodeai.v1': { isValid: true, mode: 'unrestricted', balance: -0.005, unit: 'CNY' },
+  'tavily.v1': { account: { current_plan: 'fixture', plan_usage: 20, plan_limit: 100,
+    paygo_usage: 2, paygo_limit: null, search_usage: 19, extract_usage: 3 },
+  key: { usage: 8, limit: null, search_usage: 5, extract_usage: 3 } },
+}
+const coveredProtocols = new Set(usages.map(rule => rule.protocol))
+for (const protocol of [...Object.keys(responses), 'commandcode.v1', 'open-design.v1']) {
+  assert(coveredProtocols.has(protocol), 'The shipped signed catalog must exercise usage protocol ' + protocol)
 }
 for (const rule of usages) {
   const source = () => sources(quotaContext, shipped).find(s => s.id === rule.providerId)
-  assert.deepEqual(source()?.usage, rule)
+  const selected = source()
+  assert.deepEqual(selected?.usage, rule, rule.providerId)
+  if (selected.managed) {
+    assert(selected.gateway && !vendors.some(vendor => vendor.id === selected.id), selected.id)
+    // An installed gateway must not confer its identity or quota authority on a same-named custom route.
+    // 独立线路不能把账号或用量权限赋给同名自定义线路，即使其地址碰巧相同。
+    for (const baseURL of ['https://other.invalid/v1', selected.gateway.baseURL]) {
+      const shadowContext = {
+        ...quotaContext,
+        llm: { listConfigurableProviders: () => [...quotaContext.llm.listConfigurableProviders(), {
+          provider: selected.id, displayName: 'Custom route', declared: true, settingsNs: 'pi', settingsPath: [selected.id],
+        }] },
+        settings: { describe: () => [{ ns: 'pi', value: { ...settings, [selected.id]: { api: 'openai-completions', baseURL } } }] },
+      }
+      const shadowed = sources(shadowContext, shipped).filter(s => s.id === selected.id)
+      assert.equal(shadowed.length, 1)
+      assert.equal(shadowed[0].managed, undefined)
+      assert.equal(shadowed[0].usage, undefined)
+      assert.notEqual(shadowed[0].binding, selected.binding)
+    }
+  } else {
+    settings[rule.providerId] = { baseURL: 'https://other.invalid/v1' }
+    assert.equal(source()?.usage, undefined)
+    settings[rule.providerId] = { headers: { 'x-tenant': 'other' } }
+    assert.equal(source()?.usage, undefined)
+    if (rule.providerId === 'deepseek-official') settings[rule.providerId] = { apiKeyEnv: 'DEEPSEEK_API_KEY' }
+    else delete settings[rule.providerId]
+  }
   const key = (rule.protocol === 'mimo-plan.v1' ? 'tp-' : 'sk-') + 'fixture-' + rule.providerId
+  function auth(value) {
+    return rule.protocol === 'codex.v1' ? {
+      type: 'oauth', access: value, refresh: 'fixture-refresh', accountId: 'fixture', expires: Date.now() + 60000,
+    } : rule.protocol === 'open-design.v1' ? {
+      type: 'oauth', access: 'runtime-' + value, refresh: '', controlKey: value,
+      userId: 'fixture-owner', email: 'owner@example.invalid', expires: Number.MAX_SAFE_INTEGER,
+    } : { type: 'api_key', key: value }
+  }
+  const records = new Map()
   const store = {
-    readRecord: async () => rule.protocol === 'codex.v1' ? { kind: 'grant', payload: {
-      type: 'oauth', access: key, refresh: 'fixture-refresh', accountId: 'fixture', expires: Date.now() + 60000,
-    } } : { kind: 'api-key', key },
+    listRecords: async () => Array.from(records, ([key, value]) => ({ key, kind: value.kind })),
+    readRecord: async key => records.get(key),
+    modifyRecord: async (key, update) => {
+      const next = await update(records.get(key))
+      if (next) records.set(key, next)
+      return next
+    },
+    deleteRecord: async key => { records.delete(key) },
     resolve: async ref => { assert.equal(ref, 'DEEPSEEK_API_KEY'); return { value: key } },
   }
+  const nativeKey = credentialKey('llm-pi-ai', rule.providerId)
+  const credential = auth(key)
+  records.set(nativeKey, credential.type === 'oauth' ? { kind: 'grant', payload: credential } : { kind: 'api-key', key })
+  let expected = key, requests = 0
   globalThis.fetch = async (url, init) => {
     const request = new Request(url, init)
+    requests++
     assert.equal(request.method, 'GET')
     assert.equal(request.redirect, 'error')
-    assert.equal(request.headers.get('authorization'), 'Bearer ' + key)
+    assert.equal(request.headers.get('authorization'), 'Bearer ' + expected)
+    if (rule.protocol === 'commandcode.v1') {
+      const target = new URL(request.url)
+      assert.equal(target.origin, 'https://api.commandcode.ai')
+      if (target.pathname === '/alpha/whoami') return Response.json({ success: true, user: { id: 'fixture-owner' }, org: { id: 'fixture&org' } })
+      assert.equal(target.searchParams.get('orgId'), 'fixture&org')
+      if (target.pathname === '/alpha/billing/credits') return Response.json({
+        credits: { belowThreshold: false, monthlyCredits: 70, purchasedCredits: 2.5, freeCredits: 0.25 },
+        windowLimits: { limited: true, fiveHour: { used: 1.25, cap: 14, exceeded: false, resetAt: 1800000000000 } },
+      })
+      if (target.pathname === '/alpha/billing/subscriptions') return Response.json({ success: true,
+        data: { status: 'active', planId: 'individual-goat', currentPeriodStart: '2026-12-01T00:00:00Z', currentPeriodEnd: '2027-01-01T00:00:00Z' } })
+      assert.equal(target.pathname, '/alpha/usage/summary')
+      assert.equal(target.searchParams.get('since'), '2026-12-01T00:00:00Z')
+      return Response.json({ totalCost: 7, totalMonthlyCredits: 5, totalPurchasedCredits: 1.25, totalFreeCredits: 0.75 })
+    }
+    if (rule.protocol === 'open-design.v1') {
+      const target = new URL(request.url)
+      assert.equal(target.origin, 'https://amr-api.open-design.ai')
+      if (target.pathname === '/api/v1/wallet/balance') return Response.json(designScope)
+      assert.equal(target.pathname, '/api/v1/workspaces/workspace%2Fopaque/billing/preflight')
+      return Response.json({ schemaVersion: 1, ...designScope, modelId: null, balanceUsd: '1.005',
+        codingPlan: { workspaceId: designScope.workspaceId, eligible: true, tier: 'go', windows: [{
+          policyId: 'fixture-policy', durationSeconds: 18000, resetMode: 'anchored_recurring',
+          usedCredits: '7', limitCredits: '10', remainingCredits: '3', windowStart: null, resetsAt: null,
+        }] } })
+    }
     const origin = rule.protocol === 'codex.v1' ? 'https://chatgpt.com'
-      : rule.protocol === 'go.v1' ? 'https://opencode.ai' : source().endpoint
-    assert.equal(url, origin + rule.path)
+      : rule.protocol === 'go.v1' ? 'https://opencode.ai' : selected.endpoint
+    assert.equal(request.url, origin + rule.path)
     return Response.json(responses[rule.protocol])
   }
-  const result = await accountUsage(store, source(), undefined, new AbortController().signal)
-  assert(!JSON.stringify(result).includes(key))
-  assert(result.windows.length || result.balances?.length || result.available === false)
-  settings[rule.providerId] = { baseURL: 'https://other.invalid/v1' }
-  assert.equal(source()?.usage, undefined)
-  settings[rule.providerId] = { headers: { 'x-tenant': 'other' } }
-  assert.equal(source()?.usage, undefined)
-  delete settings[rule.providerId]
+  function checked(result) {
+    assert(!JSON.stringify(result).includes(key))
+    assert(result.windows.length || result.balances?.length || result.available === false)
+  }
+  checked(await accountUsage(store, selected, undefined, new AbortController().signal))
+  const extra = await add(store, selected.id, selected.binding, 'Extra', auth(key + '-extra'))
+  expected = key + '-extra'
+  checked(await accountUsage(store, selected, extra, new AbortController().signal))
+  const before = requests
+  for (const row of [{ ...extra, provider: 'foreign-provider' }, { ...extra, binding: 'foreign-binding' }]) {
+    await assert.rejects(accountUsage(store, selected, row, new AbortController().signal))
+  }
+  assert.equal(requests, before, 'Foreign account identities must be refused before network dispatch')
+  if (rule.protocol === 'open-design.v1') {
+    records.set(nativeKey, { kind: 'api-key', key: 'runtime-only' })
+    await assert.rejects(accountUsage(store, selected, undefined, new AbortController().signal))
+    assert.equal(requests, before, 'An OpenDesign runtime key cannot query account-control endpoints')
+  }
 }
 console.log('Signed quota routes and credential boundaries checked:', usages.length)
 const routes = new Map()
@@ -222,3 +319,98 @@ for (const route of routes.values()) {
 }
 assert.deepEqual(nativeCalls.sort(), ['Bearer fixture-one', 'Bearer fixture-two'])
 console.log('Native accounts checked:', vendors.length, 'and concurrent API key isolation passed')
+
+// Exercise the actual SDK serializers. Stop at the HTTP boundary without invoking a model.
+// 运行宿主 SDK 序列化，截获出站请求，不触发推理计费。
+const shippedSources = sources(ctx, shipped)
+const go = shippedSources.find(s => s.id === 'opencode-go')
+const goModels = shipped.provider('opencode').entries.find(e => e.binding.providerId === go.id).models
+const full = goSupplement(goModels, { getModels: () => [] })
+{
+  const known = getBuiltinModels(go.id)
+  assert.deepEqual(go.supplement?.models ?? [], goModels.filter(model => !known.some(m => m.id === model.id)))
+  const linked = linkedGoStore({ ...ctx, credentials: { readRecord: async key => {
+    assert.deepEqual(key, credentialKey('llm-pi-ai', go.id))
+    return { kind: 'api-key', key: 'go-original' }
+  } } }, go)
+  assert.equal((await linked.read()).key, 'go-original')
+  settings[go.id] = { models: [{ id: 'restricted' }] }
+  assert(!await linked.read())
+  delete settings[go.id]
+  const existing = new Set(known.map(m => m.id))
+  assert(!go.supplement?.models.some(m => existing.has(m.id)))
+  const mock = { info: () => ({ providers: [{ id: 'opencode', installed: { entries: [{
+    binding: { kind: 'native', providerId: go.id }, protocol: 'pi-ai.v1', models: [{ ...goModels[0], id: 'future-go' }],
+  }] } }] }) }
+  const missing = sources(ctx, mock).find(s => s.id === go.id)
+  const row = { id: 'ov-account-go', provider: go.id, label: 'Go', binding: go.binding }
+  const extra = nativeAccount(ctx, row, missing, { read: async () => ({ type: 'api_key', key: 'go-key' }) },
+    new AbortController().signal)
+  const combined = await extra.adapter.listModels(row.id)
+  assert.deepEqual(new Set(combined.map(m => m.id)), new Set([...existing, 'future-go']))
+}
+const services = shippedSources.filter(s => s.gateway?.models.length)
+services.push({ ...go, gateway: full })
+let requests = 0
+for (const service of services) {
+  const row = { id: 'ov-account-' + service.id, label: 'Work', provider: service.id, binding: service.binding }
+  const key = 'key-' + service.id
+  const auth = service.oauth ? { type: 'oauth', access: key, refresh: '', controlKey: 'never-forward',
+    expires: Number.MAX_SAFE_INTEGER } : { type: 'api_key', key }
+  const { adapter } = nativeAccount(ctx, row, service, { read: async () => auth }, new AbortController().signal)
+  const offered = await adapter.listModels(row.id)
+  assert.deepEqual(new Set(offered.map(m => m.id)), new Set(service.gateway.models.map(m => m.id)))
+  for (const model of new Map(service.gateway.models.map(m => [m.api, m])).values()) {
+    const seen = []
+    globalThis.fetch = async (input, init) => {
+      const r = new Request(input, init)
+      seen.push({ url: r.url, headers: r.headers, body: await r.json(), redirect: r.redirect })
+      return Response.json({ error: { message: 'end of interception' } }, { status: 400 })
+    }
+    const call = await adapter.prepareCall(row.id, model.id)
+    let error
+    try {
+      await Array.fromAsync(call.stream({ ...options, provider: row.id, model: model.id, reasoningEffort: undefined }))
+    } catch (e) { error = e }
+    const route = service.id + '/' + model.api
+    assert.equal(seen.length, 1, route + ': ' + error)
+    const r = seen[0]
+    assert(!JSON.stringify([...r.headers]).includes('never-forward'))
+    assert.equal(r.redirect, 'error', route)
+    const suffix = { 'openai-completions': '/chat/completions', 'openai-responses': '/responses',
+      'anthropic-messages': '/messages' }[model.api]
+    const root = service.id === go.id ? (model.api === 'anthropic-messages'
+      ? '/anthropic/v1' : '/openai/v1') : ''
+    if (model.api === 'google-generative-ai') {
+      assert(r.url.startsWith(service.gateway.baseURL + '/google/v1beta/models/' + model.id + ':streamGenerateContent'), r.url)
+      assert.equal(r.headers.get('x-goog-api-key'), key)
+    } else {
+      assert(suffix)
+      assert.equal(r.url.split('?')[0], service.gateway.baseURL + root + suffix, route)
+      assert.equal(r.body.model, model.id, route)
+      assert(r.body.stream, route)
+      const node = service.id === 'nodeai-anthropic'
+      assert.equal(r.headers.get('authorization'), node ? null : 'Bearer ' + key, route)
+      assert.equal(r.headers.get('x-api-key'), node ? key : null, route)
+    }
+    requests++
+  }
+}
+assert(services.length)
+console.log('Managed inference serialization checked:', requests)
+const challenge = { status: 'pending', deviceId: 'test', deviceSecret: 'hidden', userCode: '1234',
+  activationUrl: 'https://open-design.ai/cloud/cli/activate?deviceId=test&userCode=1234',
+  expiresAt: new Date(Date.now() + 50000).toISOString(), pollIntervalSeconds: 1 }
+const login = () => designLogin.login({ signal: new AbortController().signal, notify(event) {
+  assert.equal(event.type, 'device_code')
+  assert(!JSON.stringify(event).includes('hidden'))
+} })
+globalThis.fetch = async () => Response.json({ ...challenge, deviceId: 'another' })
+await assert.rejects(login)
+globalThis.fetch = async (url, init) => {
+  const token = url.endsWith('/test/token')
+  if (token) assert.deepEqual(JSON.parse(init.body), { deviceSecret: 'hidden' })
+  return Response.json(token ? { status: 'approved', user: { id: 'user', email: 'user@example.invalid' },
+    runtimeKey: 'for-inference', controlKey: 'for-wallet' } : challenge)
+}
+assert.deepEqual(await designLogin.toAuth(await login()), { apiKey: 'for-inference' })

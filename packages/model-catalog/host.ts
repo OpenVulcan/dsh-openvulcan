@@ -1,10 +1,12 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-connection'
 import type {} from '@deepseek-ai/dsh-llm'
+import type {} from '@deepseek-ai/dsh-text-to-speech'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { builtinProviders, getBuiltinModels } from '@earendil-works/pi-ai/providers/all'
 import type { MediaProvider } from '../media/catalog.ts'
+import type { NativeCatalog } from '../harness/native.ts'
 import { planId } from '../provider-chatgpt/contracts.ts'
 import { Catalog, type Index, type Snapshot } from './runtime.ts'
 import seed from './builtin.json' with { type: 'json' }
@@ -23,9 +25,34 @@ export function nativeResponses(catalog: Catalog) {
   })
 }
 
+// Per-model APIs come from the running pi-ai catalog. A missing model may only
+// inherit a single protocol and the exact same endpoint from every installed model.
+// 按当前宿主内置目录核对每个型号的协议，缺失型号只能继承一致的协议和完整基础地址。
+export function nativeModels(catalog: Pick<Catalog, 'info'>): NativeCatalog {
+  const targets = new Set(catalog.info().providers.flatMap(item =>
+    item.installed?.entries.filter(e => e.binding.kind === 'native').map(e => e.binding.providerId) ?? []))
+  return Object.fromEntries(builtinProviders().flatMap(provider => {
+    if (!targets.has(provider.id)) return []
+    const models = getBuiltinModels(provider.id as Parameters<typeof getBuiltinModels>[0])
+    const first = models[0]
+    const api = first && ['openai-completions', 'openai-responses', 'anthropic-messages', 'google-generative-ai'].includes(first.api)
+      && models.every(model => model.api === first.api) ? first.api : undefined
+    const baseURL = api && first && models.every(model => model.baseUrl === first.baseUrl)
+      && provider.baseUrl === first.baseUrl ? first.baseUrl : undefined
+    return [[provider.id, { models: models.map(model => ({ id: model.id, api: model.api })),
+      ...(api ? { api } : {}), ...(baseURL ? { baseURL } : {}) }]]
+  }))
+}
+
 export function installCatalog(ctx: Context, onChange: () => void, media: () => Promise<MediaProvider[]>) {
   const home = resolve(process.env.DSH_HOME || join(homedir(), '.dsh'))
   let active = true
+  let speakers: (() => { id: string; name: string }[]) | undefined
+  ctx.inject(['textToSpeech'], child => {
+    const list = () => child.textToSpeech.snapshot().providers.map(({ id, name }) => ({ id, name }))
+    speakers = list
+    child.effect(() => () => { if (speakers === list) speakers = undefined }, 'OpenVulcan read-aloud choices')
+  })
   const catalog = new Catalog(home, seed.publicKey, seed.index as Index, seed.documents, () => {
     if (!active) return
     ctx.emit('llm/models-updated', planId)
@@ -44,6 +71,9 @@ export function installCatalog(ctx: Context, onChange: () => void, media: () => 
           const raw = await request.text()
           if (Buffer.byteLength(raw) > maxImportBytes) return new Response(null, { status: 413 })
           const body = JSON.parse(raw)
+          if (body.action === 'speakers') {
+            return Response.json(speakers?.() ?? [], { headers: { 'Cache-Control': 'no-store' } })
+          }
           if (body.action === 'media') {
             await catalog.restore()
             return Response.json(await media(), { headers: { 'Cache-Control': 'no-store' } })
@@ -56,7 +86,7 @@ export function installCatalog(ctx: Context, onChange: () => void, media: () => 
             const { provider } = JSON.parse(snapshot.document)
             await catalog.importSnapshot(provider, snapshot)
           } else return new Response(null, { status: 400 })
-          return Response.json({ ...catalog.info(), nativeResponses: nativeResponses(catalog) }, { headers: { 'Cache-Control': 'no-store' } })
+          return Response.json({ ...catalog.info(), nativeResponses: nativeResponses(catalog), nativeModels: nativeModels(catalog) }, { headers: { 'Cache-Control': 'no-store' } })
         } catch { return new Response(null, { status: 409 }) }
       },
     }))

@@ -6,6 +6,7 @@ import type { Source } from './native.ts'
 import { parseQuota } from './quota.ts'
 import { codexId, type Quota } from './contracts.ts'
 import { isolated, type Profile } from './store.ts'
+import { queryCommandCodeUsage, queryOpenDesignUsage } from './provider-usage.ts'
 
 const key = credentialKey('llm-pi-ai', codexId)
 const timeout = 15_000
@@ -167,30 +168,69 @@ async function token(store: UsageStore, source: Source, profile: Profile | undef
   return key.value
 }
 
+async function openDesignControl(store: UsageStore, source: Source, profile: Profile | undefined) {
+  if (source.id !== 'open-design-account' || source.reference !== undefined) throw new UsageLoginRequired()
+  const alias = profile && isolated(store, profile)
+  const record = alias ? undefined : await store.readRecord(credentialKey('llm-pi-ai', source.id))
+  const auth = profile && alias ? await alias.read(profile.id) : record?.kind === 'grant' ? record.payload : undefined
+  if (!object(auth) || auth.type !== 'oauth' || !text(auth.access) || !text(auth.controlKey)
+    || !text(auth.userId) || !text(auth.email) || !positive(auth.expires) || Number(auth.expires) <= Date.now()) {
+    throw new UsageLoginRequired()
+  }
+  const control = normalizeApiKey(String(auth.controlKey))
+  if (!control.ok) throw new UsageLoginRequired()
+  return { secret: control.value, identity: JSON.stringify([auth.userId, auth.email, auth.access, auth.controlKey]) }
+}
+
+const regionalUsage = {
+  'commandcode.v1': { commandcode: 'https://api.commandcode.ai' },
+  'stepfun.v1': { 'stepfun-plan-cn': 'https://api.stepfun.com', 'stepfun-plan-global': 'https://api.stepfun.ai' },
+  'nodeai.v1': { nodeai: 'https://nodeai.cc', 'nodeai-anthropic': 'https://nodeai.cc' },
+  'tavily.v1': { tavily: 'https://api.tavily.com' },
+  'open-design.v1': { 'open-design-account': 'https://amr-link.open-design.ai' },
+} as const
+
 export async function accountUsage(store: UsageStore, source: Source, profile: Profile | undefined, signal: AbortSignal) {
   const spec = source.usage
   if (!spec || spec.providerId !== source.id || (profile &&
     (profile.provider !== source.id || profile.binding !== source.binding))) throw new UsageLoginRequired()
   if (spec.protocol === 'codex.v1') return codexUsage(store, profile, signal, spec.path)
+  const pinned = Object.hasOwn(regionalUsage, spec.protocol)
+    ? regionalUsage[spec.protocol as keyof typeof regionalUsage] as Record<string, string> : undefined
+  if (pinned && (!pinned[source.id] || pinned[source.id] !== source.endpoint)) throw new UsageLoginRequired()
   // OpenCode Go inference uses different paths per model and has no single pi-ai base URL.
   // Go 的推理路径按模型区分，宿主没有统一的 base URL。
   const origin = spec.protocol === 'go.v1' ? 'https://opencode.ai' : source.endpoint
   if (!origin || !origin.startsWith('https://')) throw new UsageLoginRequired()
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(timeout)])
+  const protocol = spec.protocol
+  async function get(url: URL, secret: string) {
+    const allowedOrigin = protocol === 'open-design.v1' ? 'https://amr-api.open-design.ai' : origin
+    if (url.origin !== allowedOrigin) throw new UsageLoginRequired()
+    const response = await fetch(url.href, {
+      headers: { Authorization: 'Bearer ' + secret, Accept: 'application/json' },
+      signal: deadline, cache: 'no-store', redirect: 'error',
+    })
+    if (!response.ok) {
+      await response.body?.cancel()
+      if (response.status === 401 || response.status === 403) throw new UsageLoginRequired()
+      throw new Error('Account usage unavailable.')
+    }
+    return readBody(response)
+  }
+  if (spec.protocol === 'open-design.v1') {
+    const control = await openDesignControl(store, source, profile)
+    const quota = await queryOpenDesignUsage(url => get(url, control.secret))
+    if ((await openDesignControl(store, source, profile)).identity !== control.identity) throw new UsageLoginRequired()
+    return quota
+  }
   const read = () => token(store, source, profile, deadline)
   const secret = await read()
   if ((spec.protocol === 'mimo-balance.v1' && !/^sk-.+/.test(secret)) ||
     (spec.protocol === 'mimo-plan.v1' && !/^tp-.+/.test(secret))) throw new UsageLoginRequired()
-  const response = await fetch(origin + spec.path, {
-    headers: { Authorization: 'Bearer ' + secret, Accept: 'application/json' },
-    signal: deadline, cache: 'no-store', redirect: 'error',
-  })
-  if (!response.ok) {
-    await response.body?.cancel()
-    if (response.status === 401) throw new UsageLoginRequired()
-    throw new Error('Account usage unavailable.')
-  }
-  const quota = parseQuota(spec.protocol, await readBody(response))
+  const quota = spec.protocol === 'commandcode.v1'
+    ? await queryCommandCodeUsage(url => get(url, secret))
+    : parseQuota(spec.protocol, await get(new URL(origin + spec.path), secret))
   if (await read() !== secret) throw new UsageLoginRequired()
   return quota
 }

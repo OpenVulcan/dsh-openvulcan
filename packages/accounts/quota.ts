@@ -1,6 +1,7 @@
 import type { UsageSpec } from '../model-catalog/runtime.ts'
 import { object } from '../provider-chatgpt/protocol.ts'
 import type { Quota } from './contracts.ts'
+import { parseExtendedQuota } from './extended-quota.ts'
 
 type Window = Quota['windows'][number]
 
@@ -137,6 +138,8 @@ function go(data: Record<string, unknown>, quota: Quota) {
 // balances even when a JSON number exceeds the precision of a JavaScript number.
 // 直接使用 JSON 数字的原始文本，避免大整数积分和小数余额发生精度损失。
 export function parseQuota(protocol: Exclude<UsageSpec['protocol'], 'codex.v1'>, body: string): Quota {
+  const extended = parseExtendedQuota(protocol, body)
+  if (extended) return extended
   const value: unknown = JSON.parse(body, (_k: string, v: unknown, context?: { source?: string }) =>
     typeof v === 'number' ? context?.source : v)
   const quota: Quota = { observed: Date.now(), windows: [] }

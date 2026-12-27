@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore, type ComponentType } from 'react'
-import { accountPrefix, codexId, type AccountDirectory } from '../accounts/contracts.ts'
+import { goSupplementId, accountPrefix, codexId, type AccountDirectory } from '../accounts/contracts.ts'
 import { planId } from '../provider-chatgpt/contracts.ts'
 import type { Directory } from '../harness/directory.ts'
 import { ProviderIcon } from './icon.tsx'
@@ -45,11 +45,15 @@ function useChoices(directory: ModelDirectory, t: Translate, revision = 0) {
     return () => { active = false }
   }, [directory, revision])
   const selected = info?.accounts.find(row => row.id === state.current?.provider)
-  const base = selected?.provider ?? state.current?.provider
+  const base = selected?.provider ?? (state.current?.provider === goSupplementId ? 'opencode-go' : state.current?.provider)
   const extra = info?.accounts.filter(row => row.provider === base) ?? []
-  const original = info?.sources.find(s => s.id === base)?.originalLabel
+  const source = info?.sources.find(s => s.id === base)
+  const original = source?.originalLabel
+  const originalId = base === 'opencode-go' && state.groups.find(g => g.id === goSupplementId)
+    ?.models.some(m => m.id === state.current?.model) ? goSupplementId : base
   const choices = base && (extra.length || original) ? [
-    { id: base, label: original ?? t('originalAccount'), blocked: false, ready: true }, ...extra,
+    ...(source?.managed ? [] : [{ id: originalId!, label: original ?? t('originalAccount'), blocked: false, ready: true }]),
+    ...extra,
   ] : []
   return { ...state, info, choices, caption: selected?.label ?? original ?? t('originalAccount') }
 }
@@ -105,7 +109,7 @@ function UsageDock({ modelDirectory, translate: t, workspace }: Props) {
   if (!current || !groups.some(g => g.id === current.provider && g.models.some(m => m.id === current.model))) return null
   const id = current.provider
   const extra = info?.accounts.find(a => a.id === id)
-  const service = extra?.provider ?? id
+  const service = extra?.provider ?? (id === goSupplementId ? 'opencode-go' : id)
   const source = info?.sources.find(s => s.id === service)
   const name = source?.name ?? groups.find(g => g.id === id)?.name ?? id
   const spec = extra && (!extra.ready || extra.blocked) ? undefined : source?.usage

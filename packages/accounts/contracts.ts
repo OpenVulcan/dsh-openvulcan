@@ -1,6 +1,7 @@
 import type { UsageSpec } from '../model-catalog/runtime.ts'
 
 export const accountPath = '/api/openvulcan/accounts'
+export const goSupplementId = 'openvulcan-opencode-go'
 export const accountPrefix = 'ov-account-'
 export const originalScope = 'openvulcan-account-names'
 export const platformId = 'deepseek-account'
@@ -25,6 +26,7 @@ export interface Quota {
     available?: boolean
     seconds?: number
     reset?: number
+    expires?: number
   }[]
 }
 export interface AccountRow {
@@ -35,6 +37,8 @@ export interface AccountRow {
   blocked: boolean
 }
 export interface AccountSource {
+  managed?: boolean
+  models?: { id: string; name: string }[]
   id: string
   name: string
   originalLabel?: string

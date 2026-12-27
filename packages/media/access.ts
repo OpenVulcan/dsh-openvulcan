@@ -87,7 +87,7 @@ function components(path: string) {
   return parts
 }
 
-export async function imageFiles(ctx: Context, exec: ToolRunContext, output: string) {
+export async function imageFiles(ctx: Context, exec: ToolRunContext, output?: string) {
   const { agent, host, signal } = exec
   if (!agent || host !== undefined) throw new Error('Image operations require a local agent session.')
   const { session } = agent
@@ -129,7 +129,7 @@ export async function imageFiles(ctx: Context, exec: ToolRunContext, output: str
     return target
   }
 
-  const initial = await checked(output, true)
+  const initial = output === undefined ? undefined : await checked(output, true)
   return {
     async read(path: string, maxBytes: number): Promise<Uint8Array> {
       policy()
@@ -146,6 +146,7 @@ export async function imageFiles(ctx: Context, exec: ToolRunContext, output: str
       return data
     },
     async write(data: Uint8Array): Promise<void> {
+      if (output === undefined || initial === undefined) throw new Error('A media output path is required.')
       const target = await checked(output, true)
       if (target.targetKey !== initial.targetKey) throw new Error('The image output location changed.')
       await fs.writeBytes(target, data, { kind: 'createIfAbsent' }, signal, policy())

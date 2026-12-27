@@ -1,0 +1,105 @@
+import type { Provider } from '@earendil-works/pi-ai'
+import type { PiAiProviderProfile, ResolvedPiAiProviderProfile } from '@deepseek-ai/dsh-llm-pi-ai'
+import type { Catalog, ModelSpec, ModelApi } from '../model-catalog/runtime.ts'
+import { resolveProfiles } from './resolver.mjs'
+import { designLogin } from './open-design.ts'
+
+// Endpoints and authentication stay in code. A signed update can change the catalog, never the credential destination.
+// 地址和认证由插件固定。签名清单可以更新模型，不能更改密钥接收方。
+const chat = 'openai-completions'
+const messages = 'anthropic-messages'
+const responses = 'openai-responses'
+type Service = { owner: string; id: string; name: string; baseURL: string; apis: ModelApi[]; entry?: string }
+const services: Service[] = [
+  { owner: 'commandcode', id: 'commandcode', name: 'CommandCode', baseURL: 'https://api.commandcode.ai/provider/v1', apis: [chat, messages, responses] },
+  { owner: 'open-design', id: 'open-design', name: 'OpenDesign API', baseURL: 'https://amr-link.open-design.ai/v1', apis: [chat, messages, responses] },
+  { owner: 'open-design', id: 'open-design-account', name: 'OpenDesign Account', entry: 'open-design',
+    baseURL: 'https://amr-link.open-design.ai/v1', apis: [chat, messages, responses] },
+  { owner: 'nodeai', id: 'nodeai', name: 'NODEAI Responses', baseURL: 'https://nodeai.cc/v1', apis: [responses] },
+  { owner: 'nodeai', id: 'nodeai-anthropic', name: 'NODEAI Anthropic', baseURL: 'https://nodeai.cc/v1', apis: [messages] },
+  { owner: 'stepfun', id: 'stepfun-cn', name: 'StepFun API · CN', baseURL: 'https://api.stepfun.com/v1', apis: [chat] },
+  { owner: 'stepfun', id: 'stepfun-global', name: 'StepFun API · Global', baseURL: 'https://api.stepfun.ai/v1', apis: [chat] },
+  { owner: 'stepfun', id: 'stepfun-plan-cn', name: 'Step Plan · CN', baseURL: 'https://api.stepfun.com/step_plan/v1', apis: [chat] },
+  { owner: 'stepfun', id: 'stepfun-plan-global', name: 'Step Plan · Global', baseURL: 'https://api.stepfun.ai/step_plan/v1', apis: [chat] },
+  { owner: 'tavily', id: 'tavily', name: 'Tavily', baseURL: 'https://api.tavily.com', apis: [] },
+]
+export type Gateway = Service & { models: ModelSpec[] }
+
+export function gateways(catalog: Pick<Catalog, 'info'>) {
+  const docs = new Map(catalog.info().providers.map(p => [p.id, p.installed]))
+  return services.flatMap(service => {
+    const doc = docs.get(service.owner)
+    if (!doc) return []
+    const entry = doc.entries.find(e => e.binding.kind === 'plugin' && e.protocol === 'pi-ai.v1' &&
+      e.binding.providerId === (service.entry ?? service.id))
+    if (!entry && !(service.id === 'tavily' && doc.usage?.some(u => u.providerId === service.id))) return []
+    return [{ ...service, models: entry?.models ?? [] }]
+  })
+}
+
+function fields(m: ModelSpec) {
+  const item: NonNullable<PiAiProviderProfile['models']>[number] = {
+    id: m.id, name: m.name, input: m.input, contextWindow: m.contextWindow,
+    reasoningEfforts: m.reasoningEfforts.length ?
+      Object.fromEntries(m.reasoningEfforts.map(e => [e === 'none' ? 'off' : e, e])) : false,
+  }
+  if (m.maxOutputTokens) item.maxTokens = m.maxOutputTokens
+  return item
+}
+
+// A mixed gateway owns one account and one picker entry. Compile each wire format
+// separately so a new model cannot select a protocol by its spelling.
+// 混合线路共用一个账号，按声明对每种协议分别编译，不根据模型名称推断协议。
+export function compileGateway(service: Gateway) {
+  const key = 'ov-service-' + service.id
+  const dispatch = new Map<string, Provider>()
+  const limits = new Map<string, number>()
+  const models: ReturnType<Provider['getModels']>[number][] = []
+  let first: ResolvedPiAiProviderProfile | undefined
+  for (const api of service.apis) {
+    const bucket = service.models.filter(m => m.api === api)
+    if (!bucket.length) continue
+    const baseURL = service.id === 'opencode-go'
+      ? service.baseURL + (api === messages ? '/anthropic' : api === 'google-generative-ai' ? '/google/v1beta' : '/openai/v1')
+      : api === messages ? service.baseURL.replace(/\/v1$/, '') : service.baseURL
+    const channel = resolveProfiles({ [key]: { baseURL, api, models: bucket.map(fields) } }).get(key)
+    const impl = channel?.piProvider
+    if (!channel || !impl || channel.catalogError || channel.modelErrors.size) throw new Error('Invalid service protocol.')
+    first ??= channel
+    for (const model of impl.getModels()) {
+      dispatch.set(model.id, impl)
+      models.push(model)
+    }
+    for (const [id, max] of channel.configuredMaxTokens) {
+      // A shared context/output ceiling is a capability, never an output reservation.
+      // 输入输出共享窗口时，不能按整个窗口为输出预留空间。
+      if (max < bucket.find(m => m.id === id)!.contextWindow) limits.set(id, max)
+    }
+  }
+  if (!first || dispatch.size !== service.models.length) throw new Error('Unsupported service model protocol.')
+  const auth = service.id === 'open-design-account' ? { oauth: designLogin } : first.piProvider!.auth
+  const provider: Provider = {
+    id: key, name: service.name, auth, getModels: () => models,
+    stream: (model, context, options) => dispatch.get(model.id)!.stream(model, context, protect(model.api, options)),
+    streamSimple: (model, context, options) => dispatch.get(model.id)!.streamSimple(model, context, protect(model.api, options)),
+  }
+  function protect<T extends { fetch?: typeof fetch }>(api: string, options?: T) {
+    const send = options?.fetch ?? globalThis.fetch
+    const scoped: typeof fetch = async (input, init) => {
+      const request = new Request(input, init)
+      const url = new URL(request.url)
+      const root = new URL(service.baseURL)
+      if (url.origin !== root.origin || !url.pathname.startsWith(root.pathname + '/')) throw new Error('Invalid inference endpoint.')
+      if (api === messages && service.id !== 'nodeai-anthropic') {
+        const key = request.headers.get('x-api-key')
+        if (key) {
+          request.headers.delete('x-api-key')
+          request.headers.set('authorization', 'Bearer ' + key)
+        }
+      }
+      return send(request, { redirect: 'error' })
+    }
+    return Object.assign({}, options, { fetch: scoped })
+  }
+  return { ...first, configuredMaxTokens: limits, piProvider: provider }
+}

@@ -4,6 +4,8 @@ import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type { Visibility } from '../../core/catalog.ts'
 import { mediaProviders, type MediaProvider } from '../../media/catalog.ts'
+import { installNativeExtensions } from '../../extensions/index.ts'
+import { minimaxExtensions } from '../../media/minimax.ts'
 import { imageExtension } from '../../media/index.ts'
 import { installToolbox } from '../../toolbox/index.ts'
 import { installCatalog } from '../../model-catalog/host.ts'
@@ -37,11 +39,14 @@ export function apply(ctx: Context, config: {
   let refreshPlans: (() => void) | undefined
   const catalog = installCatalog(ctx, () => { refresh?.(); refreshPlans?.() }, async () => listMedia?.() ?? [])
   ctx.inject(['credentials', 'settings', 'fs', 'workingDirectory', 'sandboxPolicy'], child => {
-    const invalidate = installToolbox(child, [imageExtension(child, catalog, () => config.mediaModels.get())])
-    refresh = invalidate
+    const media = () => config.mediaModels.get()
+    const invalidate = installToolbox(child, [imageExtension(child, catalog, media), ...minimaxExtensions(child, catalog, media)])
+    const extensions = installNativeExtensions(child, catalog, media)
+    const refreshMedia = () => { invalidate(); void extensions() }
+    refresh = refreshMedia
     listMedia = () => mediaProviders(child, catalog)
     child.effect(() => () => {
-      if (refresh === invalidate) {
+      if (refresh === refreshMedia) {
         refresh = undefined
         listMedia = undefined
       }

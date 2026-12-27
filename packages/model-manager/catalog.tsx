@@ -1,23 +1,25 @@
+import { goSupplementId, type AccountDirectory } from '../accounts/contracts.ts'
 import { ProviderIcon } from './icon.tsx'
 import { useEffect, useRef, useState } from 'react'
 import type { CatalogInfo, Entry, ModelSpec } from '../model-catalog/runtime.ts'
 import { catalogPath, maxImportBytes } from '../model-catalog/routes.ts'
-import { addNative, type NativeRemote } from '../harness/native.ts'
+import { addNative, canSupplementNative, type NativeCatalog, type NativeRemote } from '../harness/native.ts'
 import type { Group } from '../harness/directory.ts'
 import type { Translate } from './locales.ts'
 
-type DirectoryInfo = CatalogInfo & { nativeResponses: string[] }
+type DirectoryInfo = CatalogInfo & { nativeResponses: string[]; nativeModels: NativeCatalog }
 
 interface Props {
   t: Translate
   remote: NativeRemote
+  accounts?: AccountDirectory
   groups: Group[]
   writable: boolean
   enable(key: string): Promise<void>
   reload(): Promise<void>
 }
 
-export function ModelCatalog({ t, remote, groups, writable, enable, reload }: Props) {
+export function ModelCatalog({ t, remote, accounts, groups, writable, enable, reload }: Props) {
   const [info, setInfo] = useState<DirectoryInfo>()
   const [pending, setPending] = useState(false)
   const [notice, setNotice] = useState('')
@@ -62,7 +64,7 @@ export function ModelCatalog({ t, remote, groups, writable, enable, reload }: Pr
     setError('')
     setNotice('')
     try {
-      await addNative(remote, entry, model, info?.nativeResponses)
+      await addNative(remote, entry, model, info?.nativeResponses, info?.nativeModels)
       await reload()
       setNotice(t('savedNative'))
     } catch (e) { setError(String(e)) }
@@ -104,19 +106,25 @@ export function ModelCatalog({ t, remote, groups, writable, enable, reload }: Pr
         {!!installed?.usage?.length && <p>{t('usage')} · {installed.usage.map(u => u.providerId).join(' · ')}</p>}
         {installed?.entries.map(entry => {
           const native = entry.binding.kind === 'native'
-          const group = groups.find(item => item.id === entry.binding.providerId)
+          const id = entry.binding.providerId
+          const group = groups.find(item => item.id === id)
+          const aliases = accounts?.accounts.filter(a => a.ready && !a.blocked &&
+            (a.provider === id || (id === 'open-design' && a.provider === 'open-design-account'))) ?? []
+          const routes = groups.filter(item => item.id === id || (id === 'opencode-go' && item.id === goSupplementId)
+            || aliases.some(a => a.id === item.id))
           return <div key={entry.id}>
             <p>{group?.name ?? entry.binding.providerId} · {t(native ? 'native' : 'independent')} · {entry.models.length}</p>
             {native && <p>{t('nativeHint')}</p>}
             {entry.models.map(model => {
-              const row = group?.models.find(item => item.id === model.id)
+              const rows = routes.flatMap(route => route.models.filter(item => item.id === model.id))
+              const row = rows.find(r => r.available) ?? rows[0]
               return <div key={model.id} className="ov-row">
                 <span><strong>{model.name}</strong><small>{model.id} · {model.contextWindow.toLocaleString()} / {model.maxContextWindow.toLocaleString()}
                   {model.maxOutputTokens && ' · ' + t('output') + ' ' + model.maxOutputTokens.toLocaleString()}</small></span>
-                {native ? <div className="ov-actions">
+                {native && canSupplementNative(entry, model, info.nativeModels) ? <div className="ov-actions">
                   <button type="button" disabled={pending || !writable}
                     onClick={() => void add(entry, model)}>{t(row ? 'supplement' : 'addModel')}</button>
-                </div> : row && !row.visible ? <div className="ov-actions">
+                </div> : native ? <small>{t('nativeManagedHint')}</small> : row && !row.visible && rows.length === 1 ? <div className="ov-actions">
                   <button type="button" disabled={pending || !writable}
                     onClick={() => void enable(row.key)}>{t('addModel')}</button>
                 </div> : <small>{t(row?.available ? 'enabled' : 'inactive')}</small>}

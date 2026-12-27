@@ -1,7 +1,7 @@
 import type { LlmConfigurableProvider, LlmDiscoveredModel } from '@deepseek-ai/dsh-llm/types'
 import type { PiAiModelOverride } from '@deepseek-ai/dsh-llm-pi-ai'
 import type { SettingsNamespaceView, SettingsPathOpView } from '@deepseek-ai/dsh-settings/types'
-import type { Entry, ModelSpec } from '../model-catalog/runtime.ts'
+import type { Entry, ModelApi, ModelSpec } from '../model-catalog/runtime.ts'
 import type { DirectoryRemote } from './directory.ts'
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: { message: string } }
@@ -10,6 +10,22 @@ export type NativeRemote = DirectoryRemote & {
     listConfigurableProviders(): Promise<Result<LlmConfigurableProvider[]>>
     discoverModels(ns: string, request: { provider: string }): Promise<Result<LlmDiscoveredModel[]>>
   }
+}
+
+export interface NativeCatalog {
+  [provider: string]: {
+    models: { id: string; api: string }[]
+    api?: ModelApi
+    baseURL?: string
+  }
+}
+
+export function canSupplementNative(entry: Entry, model: ModelSpec, native?: NativeCatalog) {
+  if (entry.binding.kind !== 'native') return false
+  if (entry.protocol === 'openai-responses.v1') return true
+  const defaults = native?.[entry.binding.providerId]
+  const known = defaults?.models.find(item => item.id === model.id)
+  return !!model.api && (known ? known.api === model.api : defaults?.api === model.api && !!defaults.baseURL)
 }
 
 type Value = SettingsNamespaceView['value']
@@ -30,7 +46,10 @@ function profileAt(value: Value | undefined, path: readonly string[]) {
 function fields(model: ModelSpec) {
   return {
     name: model.name, contextWindow: model.contextWindow, input: model.input,
-    ...(model.maxOutputTokens === undefined ? {} : { maxTokens: model.maxOutputTokens }),
+    // A shared input/output ceiling is capacity, not a per-request output reservation.
+    // 输入输出共享窗口属于能力上限，不能把整个窗口变成每次请求的输出预留。
+    ...(model.maxOutputTokens === undefined || model.maxOutputTokens >= model.contextWindow
+      ? {} : { maxTokens: model.maxOutputTokens }),
     reasoningEfforts: model.reasoningEfforts.length
       ? Object.fromEntries(model.reasoningEfforts.map(level => [level === 'none' ? 'off' : level, level])) : false,
   } satisfies PiAiModelOverride
@@ -61,13 +80,22 @@ function modelIndex(models: readonly unknown[]) {
 }
 
 async function edits(remote: NativeRemote, route: LlmConfigurableProvider, view: SettingsNamespaceView,
-  model: ModelSpec, nativeResponses: readonly string[]): Promise<SettingsPathOpView[]> {
+  entry: Entry, model: ModelSpec, nativeResponses: readonly string[], native: NativeCatalog): Promise<SettingsPathOpView[]> {
   const { settingsPath: path, provider } = route
   const parent = path.length ? profileAt(view.value, path.slice(0, -1)) : undefined
   const absent = parent && !Object.hasOwn(parent, provider)
   const profile = absent ? {} : profileAt(view.value, path)
-  if (!profile || (profile.api === undefined ? !nativeResponses.includes(provider) : profile.api !== 'openai-responses')) {
-    throw new Error('Cannot confirm the native OpenAI Responses protocol.')
+  const legacy = entry.protocol === 'openai-responses.v1'
+  const api = legacy ? 'openai-responses' : model.api
+  if (!profile || !api || (profile.api === undefined
+    ? legacy ? !nativeResponses.includes(provider) : !canSupplementNative(entry, model, native)
+    : profile.api !== api)) {
+    throw new Error('Cannot confirm the native model protocol.')
+  }
+  const known = native[provider]
+  if (!legacy && (!canSupplementNative(entry, model, native) ||
+    (profile.baseURL !== undefined && profile.baseURL !== known?.baseURL))) {
+    throw new Error('The native model catalog does not match this endpoint.')
   }
   const { models = [], modelOverrides = {} } = profile
   if (!Array.isArray(models) || !object(modelOverrides) || (models.length && Object.keys(modelOverrides).length)) {
@@ -94,6 +122,10 @@ async function edits(remote: NativeRemote, route: LlmConfigurableProvider, view:
   if (!defaults.size || Object.keys(modelOverrides).some(id => !defaults.has(id))) {
     throw new Error('The installed catalog does not match this provider.')
   }
+  if (!legacy && ([...defaults.keys()].some(id => !known?.models.some(item => item.id === id)) ||
+    (known?.models.some(item => item.id === model.id) && !defaults.has(model.id)))) {
+    throw new Error('The native model catalog changed before supplementation.')
+  }
   if (defaults.has(model.id)) {
     const target = [...path, 'modelOverrides', model.id]
     const current = Object.hasOwn(modelOverrides, model.id) ? modelOverrides[model.id] : {}
@@ -109,9 +141,9 @@ async function edits(remote: NativeRemote, route: LlmConfigurableProvider, view:
 }
 
 export async function addNative(remote: NativeRemote, entry: Entry, model: ModelSpec,
-  nativeResponses: readonly string[] = []): Promise<void> {
+  nativeResponses: readonly string[] = [], native: NativeCatalog = {}): Promise<void> {
   const spec = entry.models.find(item => item.id === model.id)
-  if (entry.binding.kind !== 'native' || entry.protocol !== 'openai-responses.v1' || !spec) {
+  if (entry.binding.kind !== 'native' || !['openai-responses.v1', 'pi-ai.v1'].includes(entry.protocol) || !spec) {
     throw new Error('Invalid native catalog selection.')
   }
   const directory = await remote.llm.listConfigurableProviders()
@@ -130,7 +162,7 @@ export async function addNative(remote: NativeRemote, entry: Entry, model: Model
   if (!settings.value.writable || namespaces.length !== 1 || !view || !Number.isSafeInteger(view.revision) || view.revision < 0) {
     throw new Error('Native provider settings are not editable.')
   }
-  const ops = await edits(remote, route, view, spec, nativeResponses)
+  const ops = await edits(remote, route, view, entry, spec, nativeResponses, native)
   if (!ops.length) return
   const result = await remote.settings.mutate(view.ns, ops, view.revision)
   if (!result.ok) throw new Error(result.error.message)

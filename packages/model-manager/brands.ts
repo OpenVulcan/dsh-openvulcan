@@ -1,5 +1,5 @@
 import type { AccountDirectory, AccountRow } from '../accounts/contracts.ts'
-import { codexId, platformId } from '../accounts/contracts.ts'
+import { goSupplementId, codexId, platformId } from '../accounts/contracts.ts'
 import { inLibrary, type Profile } from '../harness/providers.ts'
 import type { Group } from '../harness/directory.ts'
 import { planId } from '../provider-chatgpt/contracts.ts'
@@ -7,12 +7,15 @@ import { planId } from '../provider-chatgpt/contracts.ts'
 // Brand, protocol and credential identity are independent. Only group known IDs.
 // 仅按明确的供应商 ID 分组，品牌不会改写协议或账号路由。
 const families = [
+  { id: 'open-design', name: 'OpenDesign', entries: ['open-design', 'open-design-account'] },
+  { id: 'nodeai', name: 'NODEAI', entries: ['nodeai', 'nodeai-anthropic'] },
+  { id: 'stepfun', name: 'StepFun', entries: ['stepfun-plan-cn', 'stepfun-plan-global', 'stepfun-cn', 'stepfun-global'] },
   { id: 'openai', name: 'OpenAI', entries: [planId, 'openai', codexId] },
   { id: 'deepseek', name: 'DeepSeek', entries: ['deepseek-account', 'deepseek-official', 'deepseek'] },
   { id: 'google', name: 'Google', entries: ['google', 'google-vertex'] },
   { id: 'minimax', name: 'MiniMax', entries: ['minimax', 'minimax-cn'] },
   { id: 'moonshotai', name: 'Moonshot AI', entries: ['moonshotai', 'moonshotai-cn', 'kimi-coding'] },
-  { id: 'opencode', name: 'OpenCode', entries: ['opencode', 'opencode-go'] },
+  { id: 'opencode', name: 'OpenCode', entries: ['opencode', 'opencode-go', goSupplementId] },
   { id: 'qwen-token-plan', name: 'Qwen', entries: ['qwen-token-plan', 'qwen-token-plan-cn',
     'qwen-token-plan-individual', 'qwen-token-plan-individual-cn'] },
   { id: 'xiaomi', name: 'Xiaomi', entries: ['xiaomi', 'xiaomi-token-plan-ams', 'xiaomi-token-plan-cn', 'xiaomi-token-plan-sgp'] },
@@ -37,6 +40,7 @@ export interface Brand {
 export function configuredGroups(groups: Group[], profiles: Map<string, Profile>, hasPlan: boolean) {
   const result = new Map(groups.map(group => [group.id, group]))
   if (!hasPlan) result.delete(planId)
+  if (!result.get(goSupplementId)?.models.length) result.delete(goSupplementId)
   for (const [id, row] of profiles) {
     // A built-in catalog and an empty account adapter do not constitute user configuration.
     // 内置目录和未登录的账号适配器都不能作为已配置的依据。

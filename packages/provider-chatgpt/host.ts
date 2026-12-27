@@ -35,7 +35,7 @@ export function installPlan(ctx: Context, flags: () => Visibility, windows: () =
     secondary.providerInfo = () => ({ id: row.id, name: 'ChatGPT · ' + row.label })
     const unregister = ctx.llm.registerAdapter([row.id], secondary)
     return { plan, dispose() { plan.dispose(); unregister() } }
-  })
+  }, flags)
   installInline(ctx, id => (id === planId ? account : other.lookup(id))?.subject)
   ctx.llm.registerAdapter([planId], adapter)
   ctx.effect(() => () => account.dispose(), 'OpenVulcan ChatGPT')
@@ -61,6 +61,7 @@ export function installPlan(ctx: Context, flags: () => Visibility, windows: () =
     }
   })
   return () => {
+    other.refresh()
     for (const plan of [account, ...other.plans()]) {
       if (plan.subject) void plan.command('refresh').catch(() => ctx.logger.warn('ChatGPT catalog refresh unavailable.'))
     }
