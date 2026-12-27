@@ -65,7 +65,10 @@ export function connectTheme(ctx: ThemeContext, form: Form<Appearance>, media: M
     const choice = selectedSkin(state.value?.skin ?? appearanceDefaults.skin, media.matches)
     if (choice === 'dsh') restore()
     else select(choice)
-    const square = !!state.value?.squareCorners
+    // A Vulcan palette always includes its geometry. The independent option
+    // only applies to Harness skins, and must survive a round trip.
+    // Vulcan 主题固定直角，不覆盖用户在原生主题下保存的选择。
+    const square = choice !== 'dsh' || !!state.value?.squareCorners
     if (square && !corners) corners = theme.overrideTokens(section, squareCornerTokens())
     if (!square && corners) { corners(); corners = undefined }
     root.toggleAttribute('data-ov-square', square)
@@ -98,7 +101,7 @@ export function connectTheme(ctx: ThemeContext, form: Form<Appearance>, media: M
       !['light', 'dark', 'system'].includes(snapshot.preference)) return
     const event = window.event
     if (event?.isTrusted && event.type === 'click' && event.target instanceof Element &&
-      event.target.closest('[data-shortcut-modal=settings] button[aria-pressed]:not([data-ov-choice])') &&
+      event.target.closest('[data-ov-settings-section=general] button[aria-pressed]:not([data-ov-choice])') &&
       form.getSnapshot().writable) {
       nativeChoice = snapshot.preference
       acceptNative()

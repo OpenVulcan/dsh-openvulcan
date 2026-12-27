@@ -29,11 +29,22 @@ export async function checkTheme(page, home, host) {
   await panel.waitFor()
   assert.equal(await page.locator('html:is([data-ov-skin],[data-ov-square])').count(), 0)
   assert.equal(await panel.locator('[data-ov-choice][aria-pressed=true]').count(), 0)
+  const measurements = () => page.locator('[data-ov-settings]').evaluate(root => {
+    const selectors = ['nav', '.ov-settings-back', '.ov-settings-search input', '.ov-settings-group',
+      '.vk-nav-item', '.vk-nav-item svg', '.ov-settings-heading h1', '.ov-appearance', '.ov-swatches button[aria-pressed=false]']
+    return Object.fromEntries(selectors.map(selector => {
+      const el = root.querySelector(selector)
+      const style = getComputedStyle(el)
+      return [selector, [style.fontSize, style.fontWeight, style.lineHeight, el.clientWidth, el.clientHeight]]
+    }))
+  })
+  const nativeSize = await measurements()
   const choose = async (id, expected = id) => {
     const selector = '[data-ov-choice="vulcan-' + id + '"]'
     await panel.locator(selector).click()
     await panel.locator(selector + '[aria-pressed=true]').waitFor()
     await active(page, expected).waitFor()
+    assert.deepEqual(await measurements(), nativeSize, id + ' must preserve host typography and navigation size')
     assert.equal(await page.locator('body[data-ds-dark-theme]').count(), Number(expected !== 'light'))
   }
   await page.emulateMedia({ colorScheme: 'light' })
@@ -42,8 +53,11 @@ export async function checkTheme(page, home, host) {
   await active(page, 'dark').waitFor()
   await page.emulateMedia({ colorScheme: 'light' })
   await active(page, 'light').waitFor()
-  await panel.getByRole('switch').click()
   await page.locator('html[data-ov-square]').waitFor()
+  const square = panel.getByRole('switch')
+  assert(await square.isDisabled())
+  assert.equal(await square.getAttribute('aria-checked'), 'true')
+  assert.equal(await page.locator('.ov-settings-pane').evaluate(el => getComputedStyle(el).borderTopLeftRadius), '0px')
   const expected = hostTokens(host)
   const checkTokens = async () => {
     const actual = await page.evaluate(() => [...document.body.style].filter(k => k.startsWith('--dsw-')).sort())
@@ -59,6 +73,8 @@ export async function checkTheme(page, home, host) {
   await active(page, 'dark').waitFor()
   await panel.locator('[data-ov-choice=vulcan-dark][aria-pressed=true]').waitFor()
   await nativeLight(page).click()
+  await page.locator('html:not([data-ov-skin]):not([data-ov-square])').waitFor()
+  await panel.getByRole('switch').click()
   await page.locator('html:not([data-ov-skin])[data-ov-square]').waitFor()
   await panel.locator('.ov-skin-title button').waitFor({ state: 'detached' })
   assert.equal(await nativeLight(page).getAttribute('aria-pressed'), 'true')
@@ -77,8 +93,8 @@ export async function restoreTheme(page) {
   await button(page, 'General').click()
   const panel = controls(page)
   await panel.locator('[data-ov-choice=vulcan-command][aria-pressed=true]').waitFor()
-  await panel.locator('[role=switch][aria-checked=true]').waitFor()
   await panel.locator('.ov-skin-title button').click()
+  await panel.locator('[role=switch][aria-checked=true]').waitFor()
   await page.locator('html:not([data-ov-skin])[data-ov-square]').waitFor()
   assert.equal(await nativeLight(page).getAttribute('aria-pressed'), 'true')
   await panel.getByRole('switch').click()

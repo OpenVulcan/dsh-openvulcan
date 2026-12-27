@@ -1,0 +1,96 @@
+/* Fit the upstream UI kit to the Harness content track and existing controls.
+   将原版组件接入 Harness 主栏与现有表单。 */
+html[data-ov-skin] [data-ov-settings] {
+  color: var(--vk-ink);
+  background: var(--vk-ground-2);
+
+  > nav { background: var(--vk-ground-2); box-shadow: none; }
+  .ov-settings-search { background: var(--vk-panel); border-color: var(--vk-line-strong); }
+  .vk-nav-group, .vk-nav-item > svg { color: var(--vk-ink-3); }
+  .vk-nav-item { color: var(--vk-ink-2); }
+  .ov-settings-pane {
+    background-color: var(--vk-ground);
+    border-color: var(--vk-line);
+  }
+  [data-ov-settings-section="models"]:has(.vk-ms-page) {
+    .ov-settings-body { box-sizing: border-box; display: flex; flex-direction: column;
+      height: 100%; max-width: none; padding: 0 24px 24px; }
+    .ov-settings-heading {
+      flex: none; min-height: 46px; padding: 0 16px; margin: 0 -24px 8px; background: var(--vk-ground);
+      border-bottom: 1px solid var(--vk-line);
+      border-image: linear-gradient(90deg, var(--vk-line), var(--vk-ember) 20%, var(--vk-line) 55%) 1;
+    }
+  }
+  .vk-ms-page { flex: none; }
+  .vk-ms-page[data-panel="library"] { flex: 1; min-height: 0; }
+  .vk-page-tabs { padding: 0; background: transparent; position: relative; }
+  .vk-tabstrip .vk-dir-list { width: max-content; overflow: visible; }
+  .vk-tabstrip .vk-dir-row { color: var(--vk-ink-2); font-size: var(--vk-fs-md); }
+  .vk-ms-shell { align-items: stretch; gap: 0; }
+  .vk-ms-rail { position: static; }
+  .ov-search .vk-ms-rail-search { display: block; border: 0; background: none; height: auto; }
+  .ov-search .vk-ms-rail-search input {
+    width: 100%; border: 1px solid var(--vk-line-strong); padding-right: 6px; font-size: var(--vk-fs-sm);
+  }
+  .ov-search .vk-ms-rail-search input:focus { border-color: var(--vk-signal); }
+  .vk-ms-rail-sections nav { max-height: none; margin: 0; overflow: visible; }
+  .vk-ms-rail-row { width: 100%; }
+  .vk-ms-rail-row .ov-dot { display: none; }
+  .vk-ms-rail-foot .ov-add, .vk-ms-main .ov-actions button {
+    height: 24px; padding: 0 10px; margin-block: 0; font-size: var(--vk-fs-sm);
+    border: 1px solid var(--vk-line-strong); color: var(--vk-ink); background: var(--vk-panel);
+  }
+  .vk-ms-rail-foot .ov-add:hover, .vk-ms-main .ov-actions button:enabled:hover { background: var(--vk-hover); }
+  .vk-ms-main { border: 0; background: var(--vk-panel); }
+  .vk-ms-head { padding: 0; gap: 10px; }
+  .vk-ms-scope { padding: 0; margin-top: 10px; border: 0; }
+  .vk-ms-scope > small { flex-basis: auto; font-size: var(--vk-fs-xs); }
+  .vk-ms-account .ov-account-dialog .ov-actions { margin-top: 14px; }
+  .vk-ms-account .ov-account-dialog button.ov-primary { background: var(--vk-ink); color: var(--vk-ink-inverse); border-color: var(--vk-ink); }
+  .vk-ms-account .ov-account-dialog button.ov-primary:enabled:hover { background: var(--vk-signal); color: white; }
+  .ov-catalog-labels > span:nth-child(2) { text-align: left; }
+  .ov-catalog-filters { padding: 10px 9px; background: var(--vk-ground); border: 1px solid var(--vk-line); }
+  .ov-catalog-filters :is(label, select) {
+    min-height: 28px; font-size: var(--vk-fs-sm); border-color: var(--vk-line-strong); background: var(--vk-panel);
+  }
+  .ov-catalog-filters label:focus-within { border-color: var(--vk-signal); }
+  .ov-catalog-filters small { flex-basis: 100%; padding: 3px 0; font-size: var(--vk-fs-xs); }
+  .ov-catalog-filters .vk-mcat-search { padding-left: 0; }
+  .ov-catalog-rows :is(.ov-catalog-labels, .ov-row) {
+    grid-template-columns: 16px minmax(0, 1fr) minmax(80px, 21%) 80px;
+  }
+  .ov-catalog-rows .ov-model-state { text-align: center; }
+  .ov-catalog-rows .vk-mcat-id { white-space: normal; }
+  @container model-catalog (max-width: 530px) {
+    .ov-catalog-rows :is(.ov-catalog-labels, .ov-row) { grid-template-columns: 16px minmax(0, 1fr) 76px; }
+    .ov-model-state, .ov-catalog-labels > span:nth-child(3) { display: none; }
+  }
+  .ov-catalog-labels { padding: 7px 12px; background: var(--vk-ground); color: var(--vk-ink-2); font-size: var(--vk-fs-xs); }
+  .ov-catalog-rows .ov-row { border-top: 0; padding: 0 12px; }
+  .ov-catalog-rows .ov-item + .ov-item { border-top: 1px solid var(--vk-line); }
+  .ov-catalog-rows .ov-item:hover { background: var(--vk-hover); }
+  .ov-catalog-rows .ov-details { padding-inline: 12px; }
+  .ov-route { padding: 8px 0; }
+  .ov-route small, .ov-model-state { font-size: var(--vk-fs-xs); }
+  .vk-switch::before { content: none; }
+  @container model-services (max-width: 980px) {
+    .vk-ms-body { grid-template-columns: 222px minmax(0, 1fr); }
+    .vk-ms-main { padding: 12px; }
+  }
+  @container model-services (max-width: 700px) {
+    .vk-ms-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+    .vk-ms-rail { display: grid; grid-template-columns: minmax(0, 1fr) auto; border: 0; border-bottom: 1px solid var(--vk-line); }
+    .vk-ms-rail-foot { grid-area: 1 / 2; justify-content: center; margin: 0; border: 0; padding-left: 0; }
+    .vk-ms-rail-sections { grid-column: 1 / -1; }
+    .vk-ms-rail-heading, .vk-ms-rail-meta { display: none; }
+    .vk-ms-rail-sections nav { display: flex; overflow-x: auto; }
+    .vk-ms-rail-row { padding: 4px 8px; width: auto; flex: none; display: flex; }
+    .vk-ms-shell { min-height: 410px; }
+  }
+  @media (max-width: 760px) {
+    [data-ov-settings-section="models"]:has(.vk-ms-page) {
+      .ov-settings-body { padding: 0 10px 10px; }
+      .ov-settings-heading { margin: 0 -10px; padding: 0 10px; min-height: 38px; }
+    }
+  }
+}

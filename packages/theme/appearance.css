@@ -10,6 +10,7 @@
 }
 .ov-appearance button { font: inherit; cursor: pointer; color: inherit; border: 0; background: transparent; padding: 0; }
 .ov-appearance button:disabled { cursor: default; }
+.ov-appearance [role=switch]:disabled span { opacity: .55; }
 .ov-appearance button:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
 .ov-skin-title, .ov-appearance [role="switch"] {
   display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 22px;
@@ -61,21 +62,23 @@ html[data-ov-skin] [data-composer-card] {
 html[data-ov-skin] [data-composer-card]:focus-within {
   box-shadow: 0 0 0 1px var(--dsw-alias-label-tertiary), var(--dsw-shadow-lv3);
 }
-html[data-ov-skin] [data-slot="sidebar"] [role="treeitem"][aria-selected="true"],
-html[data-ov-skin] [data-shortcut-modal="settings"] > nav button[aria-current="true"],
-html[data-ov-skin] .ov-models [data-brand][aria-pressed="true"] {
+html[data-ov-skin] [data-slot="sidebar"] [role="treeitem"][aria-selected="true"] {
   background: var(--dsw-alias-bg-layer-1);
   box-shadow: inset 2px 0 var(--ov-flame), inset 0 0 0 1px var(--dsw-alias-border-l2);
 }
-html[data-ov-skin] [data-shortcut-modal="settings"] > nav {
+html[data-ov-skin] [data-ov-settings] > nav {
   background: var(--dsw-specific-sidebar-fill);
   box-shadow: inset -1px 0 var(--dsw-alias-border-l2);
 }
-html[data-ov-skin] [data-shortcut-modal="settings"] > nav button[aria-current="true"] svg { color: var(--ov-flame); }
+html[data-ov-skin] [data-ov-settings] > nav button[aria-current="page"] svg { color: var(--ov-flame); }
 html[data-ov-skin] .md-code-block { border: 1px solid var(--dsw-alias-border-l2); }
 html[data-ov-skin] [role="menu"][data-menu-material] { box-shadow: 0 0 0 1px var(--dsw-alias-border-l3), var(--dsw-shadow-lv3); }
-html[data-ov-square] [data-composer-card],
-html[data-ov-square] .ov-models :is(button, input, select, dialog, article, .ov-toolbar, .ov-badge),
-html[data-ov-square] .ov-models [role="switch"]::before,
-html[data-ov-square] .ov-dock { border-radius: 0; }
+/* Harness also uses inline radii and pseudo-elements outside the radius tokens.
+   宿主部分控件绕过主题变量，独立弹层和伪元素也必须遵守直角规则。 */
+html[data-ov-square] body,
+html[data-ov-square] body *:not(svg, svg *),
+html[data-ov-square] body *::before,
+html[data-ov-square] body *::after {
+  border-radius: 0 !important;
+}
 html[data-ov-square][data-windows-titlebar] :has(> [data-shell-overlay]) { --dsh-windows-content-radius: 0px; }

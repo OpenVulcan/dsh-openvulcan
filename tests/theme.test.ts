@@ -66,7 +66,7 @@ test('a delayed read-only profile applies once and disabling the plugin restores
   }
   const off = connectTheme(context, form, media as MediaQueryList, root as unknown as HTMLElement)
   assert.equal(choices.length, 0)
-  saved = { skin: 'vulcan-auto', squareCorners: true }
+  saved = { skin: 'vulcan-auto', squareCorners: false }
   changes.dispatchEvent(new Event('change'))
   changes.dispatchEvent(new Event('change'))
   assert.equal(root.dataset.ovSkin, 'vulcan-light')
@@ -75,6 +75,8 @@ test('a delayed read-only profile applies once and disabling the plugin restores
   media.matches = true
   media.dispatchEvent(new Event('change'))
   assert.equal(root.dataset.ovSkin, 'vulcan-dark')
+  assert.equal(saved.squareCorners, false)
+  assert(root.attrs.has('data-ov-square'))
   off()
   media.matches = false
   media.dispatchEvent(new Event('change'))
