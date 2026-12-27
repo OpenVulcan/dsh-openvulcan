@@ -47,7 +47,10 @@ export async function login(page, home) {
   await success.screenshot({ path: join(home, 'callback.png') })
   await success.close()
   await toggle(page).waitFor()
-  await page.getByText('tester@example.invalid').waitFor()
+  // The account card and the closing approval dialog briefly show the same identity.
+  // 授权弹窗关闭前与账号卡片短暂显示同一邮箱，只检查最终的卡片。
+  await page.locator('dialog.ov-modal[open]').waitFor({ state: 'hidden' })
+  await page.locator('.ov-account-identity').filter({ hasText: 'tester@example.invalid' }).waitFor()
   assert.equal(await page.getByText('Hidden model').count(), 0)
   assert.equal(await page.getByText('Unknown route').count(), 0)
   await page.screenshot({ path: join(home, 'plan.png') })
