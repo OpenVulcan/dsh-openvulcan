@@ -16,9 +16,9 @@ export const mediaLabels = {
   image_gen: 'mediaImage', video_gen: 'mediaVideo', speech: 'mediaSpeech', transcribe: 'mediaTranscribe',
 } as const satisfies Record<MediaNode, Parameters<Translate>[0]>
 
-// Index only credential-eligible entries. OpenAI Images places actions on the
+// The caller selects configured or discoverable entries. OpenAI Images places actions on the
 // model itself and shares one switch between generation and editing.
-// 只对已有可用凭据的条目分类。OpenAI 图片模型由动作列表声明生图和编辑，共用原来的开关。
+// 按当前视图对已配置或可发现的条目分类。OpenAI 图片模型由动作列表声明生图和编辑，共用原来的开关。
 export function mediaTree(providers: MediaProvider[], enabled: Visibility) {
   const result = new Map<MediaNode, { providers: MediaProvider[]; active: number; total: number }>()
   for (const group of mediaGroups) {
@@ -39,7 +39,7 @@ export function mediaTree(providers: MediaProvider[], enabled: Visibility) {
       }
       models.push(model)
       node.total++
-      if (enabled[model.key] === true) node.active++
+      if (!model.unavailable && enabled[model.key] === true) node.active++
     }
   }
   return result

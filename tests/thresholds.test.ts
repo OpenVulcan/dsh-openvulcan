@@ -1,0 +1,97 @@
+import type { Context } from '@deepseek-ai/cordis'
+import { installPressure } from '../packages/harness/pressure.ts'
+import { planId } from '../packages/provider-chatgpt/contracts.ts'
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { currentThreshold, defaultThreshold, fits, formatNode, nodesFor, parseNode, quickNodes, serviceFor } from '../packages/core/thresholds.ts'
+
+test('quick nodes are bounded by the actual model window and include eligible model defaults', () => {
+  const config = { thresholdNodes: [200000, 500000, 373000, 200000, 0, 1.5, NaN] }
+  assert.deepEqual(quickNodes(config, 373000, 256000), [200000, 256000, 373000])
+  assert.deepEqual(quickNodes(config, 372999, 500000), [200000])
+  assert.deepEqual(nodesFor(config, undefined), [])
+  assert.equal(fits(500001, 500000), false)
+  assert.equal(fits(500000, 500000), true)
+  assert(quickNodes({}, 131072, 0).every(n => n <= 131072))
+})
+
+test('custom thresholds require an exact positive token count and display decimal K and M values', () => {
+  assert.equal(parseNode(' 373k '), 373000)
+  assert.equal(parseNode('1M'), 1000000)
+  assert.equal(parseNode('123456'), 123456)
+  assert.equal(formatNode(1000000, ''), '1M')
+  assert.equal(formatNode(373000, ''), '373K')
+  for (const value of ['0', '-1', '12.1', '9e2', 'K', '9007199254740992K', '1m k']) assert.equal(parseNode(value), undefined)
+})
+
+test('switching to a smaller window invalidates only oversized choices and never edits settings', () => {
+  const route = 'plan/model'
+  const config = { thresholdDefaults: { [route]: 200000, 'api/model': 128000 },
+    thresholdSessions: { first: { route, tokens: 373000 }, second: { route, tokens: 0 } } }
+  const before = structuredClone(config)
+  assert.equal(currentThreshold(config, 'first', route, 500000), 373000)
+  assert.equal(currentThreshold(config, 'second', route, 500000), 0)
+  assert.equal(currentThreshold(config, 'third', route, 500000), 200000)
+  assert.equal(currentThreshold(config, 'first', 'api/model', 500000), 128000)
+  assert.equal(currentThreshold(config, 'first', route, 272000), 200000)
+  assert.equal(defaultThreshold(config, route, 131072), 0)
+  assert.deepEqual(config, before)
+  assert.equal(serviceFor('extra', { accounts: [{ id: 'extra', provider: 'plan', ready: true, label: 'Test', blocked: false }], sources: [] }), 'plan')
+})
+
+test('step pressure uses the preset engine once, retaining the unresolved tool step and ignoring ChatGPT', async () => {
+  const events = [
+    { seq: 10, type: 'user/message', data: { message: { role: 'user' } } },
+    { seq: 12, type: 'assistant/message', data: { message: { role: 'assistant', content: [] } } },
+    { seq: 15, type: 'user/message', data: { message: { role: 'user' } } },
+    { seq: 17, type: 'assistant/message', data: { message: { role: 'assistant', content: [{ type: 'tool-call' }] } } },
+    { seq: 19, type: 'tool/result', data: { message: { role: 'tool' } } },
+  ]
+  const session = {
+    id: 'chat', requestHeader: () => ({}),
+    surface: { nodes: events.map(e => e.seq), replaceGeneration: 0 },
+    deriveMessages: () => events.map(e => e.data.message),
+    eventAt: (seq: number) => events.find(e => e.seq === seq),
+  }
+  let step!: (event: unknown, next: () => string) => Promise<string>
+  const agent = { session }
+  const signal = new AbortController().signal
+  const regions: number[][] = []
+  let threshold = 200000
+  let totalTokens = threshold - 1
+  const context = {
+    inject: (_deps: string[], fn: (child: unknown) => void) => fn(context),
+    on: (_event: string, fn: typeof step) => { step = fn },
+    openvulcanControl: { thresholdDefaults: { get: () => ({ ['service/model']: threshold, [planId + '/model']: threshold }) },
+      thresholdSessions: { get: () => ({}) } },
+    llm: { resolveModelInfo: () => ({ context: { contextWindow: 272000 } }) },
+    tokenMeter: { measure: () => ({ totalTokens, nodes: events }) },
+    agentPresets: { serviceFor: (target: unknown, key: string) => {
+      assert.equal(target, agent)
+      assert.equal(key, 'compaction')
+      return { compactRegion(start: number, end: number, owner: unknown, cancel: AbortSignal) {
+        assert.equal(owner, agent)
+        assert.equal(cancel, signal)
+        regions.push([start, end])
+      } }
+    } },
+    logger: { warn: () => assert.fail('Unexpected compaction failure') },
+  }
+  installPressure(context as unknown as Context, id => id === 'alias' ? 'service' : id)
+  const run = (provider: string) => step({ agent, signal, modelSelection: { provider, model: 'model' } }, () => 'continue')
+  assert.equal(await run('alias'), 'continue')
+  totalTokens = 210000
+  await run(planId)
+  threshold = 300000
+  await run('alias')
+  assert.deepEqual(regions, [])
+  threshold = 200000
+  await run('alias')
+  await run('alias')
+  assert.deepEqual(regions, [[10, 12]])
+  session.surface.nodes.splice(0, 1, 25)
+  events.find(e => e.seq === 10)!.seq = 25
+  session.surface.replaceGeneration++
+  await run('alias')
+  assert.deepEqual(regions, [[10, 12]])
+})

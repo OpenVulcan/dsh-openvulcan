@@ -1,6 +1,5 @@
-import { originalScope, usagePath, type Quota } from '../accounts/contracts.ts'
+import { originalScope, usagePath, type Quota, type AccountUsageSpec as UsageSpec } from '../accounts/contracts.ts'
 import type { NativeRemote } from '../harness/native.ts'
-import type { UsageSpec } from '../model-catalog/runtime.ts'
 
 interface Snapshot { pending?: boolean; data?: Quota; error?: 'usageFailed' | 'usageAuth'; next?: number }
 const empty: Snapshot = {}
@@ -60,6 +59,21 @@ export class UsageStore {
     this.rows.set(key, { state: { ...state, next }, namespace })
     this.notify()
   }
+}
+
+// Match the DSH account page: truncate positive balances, round debt, show
+// sub-cent amounts explicitly. Pass the decimal string to Intl intact.
+// 对齐 DSH 的余额精度。正数截断，欠费四舍五入，不足一分单独提示。
+export function walletLabel(wallets: Quota['balances']) {
+  return wallets?.map(({ currency, amount }) => {
+    const sign = currency === 'CNY' ? '¥' : '$'
+    const value = Number(amount)
+    if (value === 0) return sign + '0.00'
+    if (Math.abs(value) < .01) return (value < 0 ? '-' : '<') + sign + '0.01'
+    const options = { minimumFractionDigits: 2, maximumFractionDigits: 2,
+      roundingMode: value < 0 ? 'halfExpand' : 'trunc' } as const
+    return (value < 0 ? '-' : '') + sign + new Intl.NumberFormat('en-US', options).format(amount.replace(/^-/, '') as `${number}`)
+  }).join(' · ')
 }
 
 export function windowFor(data: Quota, spec: UsageSpec, model: string) {

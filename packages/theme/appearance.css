@@ -62,7 +62,8 @@ html[data-ov-skin] [data-composer-card]:focus-within {
   box-shadow: 0 0 0 1px var(--dsw-alias-label-tertiary), var(--dsw-shadow-lv3);
 }
 html[data-ov-skin] [data-slot="sidebar"] [role="treeitem"][aria-selected="true"] {
-  background: var(--dsw-alias-bg-layer-1);
+  background-color: var(--dsw-alias-bg-layer-1);
+  background-clip: padding-box;
   box-shadow: inset 2px 0 var(--ov-flame), inset 0 0 0 1px var(--dsw-alias-border-l2);
 }
 html[data-ov-skin] [data-ov-settings] > nav {

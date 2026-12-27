@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { parseQuota } from '../packages/accounts/quota.ts'
-import { UsageStore, windowFor } from '../packages/model-manager/usage-store.ts'
+import { platformQuota } from '../packages/accounts/deepseek.ts'
+import { UsageStore, walletLabel, windowFor } from '../packages/model-manager/usage-store.ts'
 import type { NativeRemote } from '../packages/harness/native.ts'
 import type { UsageSpec } from '../packages/model-catalog/runtime.ts'
 
@@ -98,4 +99,28 @@ test('bar and settings share one request, discard late data on credential change
   resolve(Response.json({ plan: 'old', windows: [] }))
   await late
   assert.equal(store.snapshot('id').data?.plan, 'new')
+})
+
+test('DSH account wallets keep precision, currency and the signed-in identity without account secrets', async () => {
+  const getBalance = async () => ({
+    status: 'ready' as const,
+    value: [{ currency: 'CNY' as const, balance: '30.6299' }, { currency: 'USD' as const, balance: '0E-16' }],
+    bonusWallets: [{ currency: 'CNY' as const, balance: '0' }, { currency: 'USD' as const, balance: '.001' }],
+  })
+  const quota = await platformQuota({ getBalance, getProfile: async () => ({
+    status: 'ready', value: { name: 'Jane', contact: 'hidden-contact', id: null, avatarUrl: 'hidden-image' },
+  }) })
+  assert(quota)
+  assert.equal(quota.accountName, 'Jane')
+  assert.equal(JSON.stringify(quota).includes('hidden-'), false)
+  assert.equal(walletLabel(quota.balances), '¥30.62 · $0.00')
+  assert.equal(walletLabel(quota.bonusWallets), '<$0.01')
+  assert.equal(walletLabel([{ currency: 'CNY', amount: '-1.235' }]), '-¥1.24')
+  const withoutProfile = await platformQuota({ getBalance, getProfile: async () => ({ status: 'failed' }) })
+  assert.equal(withoutProfile?.accountName, undefined)
+  assert.deepEqual(withoutProfile?.balances, quota.balances)
+  assert.equal(await platformQuota({ getBalance, getProfile: async () => null }), null)
+  const getProfile = async () => ({ status: 'failed' as const })
+  assert.equal(await platformQuota({ getBalance: async () => null, getProfile }), null)
+  await assert.rejects(platformQuota({ getBalance: async () => ({ status: 'failed' }), getProfile }))
 })

@@ -12,8 +12,8 @@ import { DeepSeekAdapter, catalogModelInfo, isBuiltInCatalog, modelListingURL, P
   resolveListingTiming, type ModelOverride, type ModelListingOptions, type Options, type ListingView } from '@deepseek-ai/dsh-llm-deepseek'
 import { object } from '../provider-chatgpt/protocol.ts'
 import { planId, planName } from '../provider-chatgpt/contracts.ts'
-import type { AccountSource } from './contracts.ts'
-import type { Catalog } from '../model-catalog/runtime.ts'
+import { isStepPlan, type AccountSource } from './contracts.ts'
+import type { Catalog, UsageSpec } from '../model-catalog/runtime.ts'
 import type { Profile } from './store.ts'
 import { isMiniMax, miniMaxLogin } from './minimax.ts'
 import { localAuth } from './login.ts'
@@ -23,9 +23,11 @@ import { officialId, platformId, PlatformLogin } from './deepseek.ts'
 
 const builtins = new Map(builtinProviders().map(provider => [provider.id as string, provider]))
 export interface Source extends AccountSource {
+  usage?: UsageSpec
   gateway?: Gateway
   supplement?: Gateway
   config: PiAiProviderProfile
+  mediaBase?: string
   reference?: string
   environment?: string
 }
@@ -39,7 +41,7 @@ export function sources(ctx: Context, catalog?: Pick<Catalog, 'info'>): Source[]
     p.installed?.usage?.map(rule => [rule.providerId, rule] as const) ?? []))
   const rows = ctx.llm.listConfigurableProviders()
   const settings = new Map(ctx.settings.describe().map(s => [String(s.ns), s.value]))
-  const result: Source[] = [{ id: planId, name: planName, binding: planId,
+  const result: Source[] = [{ id: planId, name: planName, binding: planId, maintained: !!docs?.some(p => p.installed?.entries.some(e => e.binding.providerId === planId)),
     config: {}, key: false, oauth: false, interactive: false }]
   for (const route of rows) {
     const id = route.provider
@@ -81,6 +83,9 @@ export function sources(ctx: Context, catalog?: Pick<Catalog, 'info'>): Source[]
         e.binding.providerId === id)?.models ?? [], native) : undefined
     const deviceLogin = isMiniMax(id) && official && !config.api && !Object.keys(config.headers ?? {}).length
     result.push({ id, name, endpoint, binding, config, usage, reference, supplement,
+      maintained: official && !config.api && !config.models?.length && !!docs?.some(p => p.installed?.entries.some(e =>
+        e.binding.kind === 'native' && e.binding.providerId === id)) || undefined,
+      mediaBase: config.baseURL || !route.baseURLEnv?.length ? url : undefined,
       usageNamespace: usage ? route.settingsNs : undefined,
       environment: id === officialId ? 'DEEPSEEK_API_KEY' : route.nativeAuth?.env[0],
       key: id !== platformId && (!!auth?.apiKey || !native), interactive: id === platformId || !!auth?.apiKey?.login,
@@ -91,7 +96,8 @@ export function sources(ctx: Context, catalog?: Pick<Catalog, 'info'>): Source[]
     if (rows.some(r => r.provider === id)) continue
     const oauth = id === 'open-design-account'
     result.push({ id, name, config: {}, gateway, managed: true, endpoint: new URL(baseURL).origin,
-      binding: fingerprint(['service', id, baseURL]), usage: queries.get(id), key: !oauth, oauth, interactive: false })
+      binding: fingerprint(['service', id, baseURL]), usage: queries.get(id), key: !oauth, oauth: oauth || isStepPlan(id),
+      deviceLogin: isStepPlan(id) || undefined, maintained: true, interactive: false })
   }
   return result
 }

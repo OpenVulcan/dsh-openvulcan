@@ -1,11 +1,10 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { DialogPill, dialogCss } from 'openvulcan:stat-pill'
 import { UsageMeter, usageMeterTone, usageResetDuration } from './usage-meter.tsx'
-import type { Quota } from '../accounts/contracts.ts'
-import type { UsageSpec } from '../model-catalog/runtime.ts'
+import type { Quota, AccountUsageSpec as UsageSpec } from '../accounts/contracts.ts'
 import type { Translate } from './locales.ts'
 import { ProviderIcon } from './icon.tsx'
-import { UsageStore, windowFor } from './usage-store.ts'
+import { UsageStore, walletLabel, windowFor } from './usage-store.ts'
 
 function period(window: Quota['windows'][number], t: Translate) {
   const seconds = window.seconds
@@ -63,7 +62,12 @@ function counts(w: Window, t: Translate) {
 }
 
 function balances(data: Quota) {
+  if (data.bonusWallets) return walletLabel(data.balances)
   return data.balances?.map(b => b.currency + ' ' + b.amount).join(' · ')
+}
+
+function balanceLabel(data: Quota, t: Translate) {
+  return balances(data) || (data.credits?.trim() && data.credits + ' ' + t('credits'))
 }
 
 function Metric({ w, label, t, paired }: { w: Window; label: string; t: Translate; paired?: boolean }) {
@@ -116,19 +120,24 @@ function Windows({ data, spec, t }: { data: Quota; spec: UsageSpec; t: Translate
 export function AccountUsage({ t, spec, state: { data, error, pending } }: {
   t: Translate; spec?: UsageSpec; state: ReturnType<typeof useUsage>
 }) {
-  const balance = data && (balances(data) || (data.credits && data.credits + ' ' + t('credits')))
-  const plan = data?.plan || (spec?.protocol === 'minimax.v1' ? 'Token Plan' : '—')
+  const balance = spec && data && balanceLabel(data, t)
+  const plan = spec && data?.plan?.trim()
+  const bonus = walletLabel(data?.bonusWallets)
   return <section className={spec ? 'ov-quota vk-ms-usage' : 'vk-ms-usage'} aria-label={t('usage')}
     title={data && date(data.observed, t)} aria-busy={!!pending} data-usage={spec?.providerId}>
-    <div className="vk-ms-usage-facts">
-      <span>{t('membership')} <b>{plan}</b></span>
-      <span>{t('balance')} <b className="ov-balance">{balance || '—'}</b></span>
-    </div>
+    {(plan || balance || bonus) && <div className="vk-ms-usage-facts">
+      {plan && <span>{t('membership')} <b>{plan}</b></span>}
+      {balance && <span>{t(data?.bonusWallets ? 'topUpBalance' : 'balance')} <b className="ov-balance">{balance}</b></span>}
+      {bonus && <span>{t('bonusBalance')} <b className="ov-balance">{bonus}</b></span>}
+    </div>}
+    {spec?.protocol === 'stepfun.v1' && data?.windows.some(w => w.name === 'subscription') &&
+      <span className="vk-ms-usage-note">{t('stepCap')}</span>}
+    {data?.partial && <span className="vk-ms-usage-note">{t('stepPartial')}</span>}
     {!spec && <span className="vk-ms-usage-note">{t('unsupportedUsage')}</span>}
     {pending && !data && <span className="vk-ms-usage-note">{t('loading')}</span>}
     {error && <span role="alert" className="vk-ms-account-error">{t(error)}</span>}
     {data?.available === false && <span className="vk-ms-usage-note">{t('usageUnavailable')}</span>}
-    {spec?.card === 'windows' && data && <div className="vk-ms-usage-quota">
+    {spec?.card === 'windows' && data && data.windows.length > 0 && <div className="vk-ms-usage-quota">
       <div className="vk-usage-windows" aria-live="polite"><Windows t={t} spec={spec} data={data} /></div>
     </div>}
   </section>
@@ -141,7 +150,7 @@ function UsageBar({ state: { data, error }, model, t, spec }: {
   const w = windowFor(data, spec, model)
   return <span className="ov-reading">
     {w?.remaining !== undefined && <meter min={0} max={100} value={w.remaining} aria-label={period(w, t)} />}
-    <span>{balances(data) ?? (w ? period(w, t) + ' · ' + summary(w, t) : data.available === false ? t('inactive') :
+    <span>{balances(data) || walletLabel(data.bonusWallets) || (w ? period(w, t) + ' · ' + summary(w, t) : data.available === false ? t('inactive') :
       data.credits ? data.credits + ' ' + t('credits') : t('usage'))}</span>
   </span>
 }
@@ -168,7 +177,8 @@ export function UsageButton(props: Props & { model: string; name: string; label:
   // 展开浮卡只显示底栏已有的账号快照，不重新发起用量查询。
   const state = useUsage(props)
   const { data, error, pending } = state
-  const balance = data && (balances(data) || (data.credits && data.credits + ' ' + t('credits')))
+  const balance = data && balanceLabel(data, t)
+  const bonus = walletLabel(data?.bonusWallets)
   const account = name === label ? undefined : label
   return <DialogPill stat="openvulcan" title={name} titleValue={account}
     text={[t('usage'), name, account, model].filter(Boolean).join(' · ')}
@@ -184,7 +194,8 @@ export function UsageButton(props: Props & { model: string; name: string; label:
         <dd role={error ? 'alert' : undefined}>{!spec ? t('unsupportedUsage') : error ? t(error) : t('loading')}</dd>
       </> : <>
         {data.plan && <><dt>{t('membership')}</dt><dd>{data.plan}</dd></>}
-        {balance && <><dt>{t('balance')}</dt><dd>{balance}</dd></>}
+        {balance && <><dt>{t(data.bonusWallets ? 'topUpBalance' : 'balance')}</dt><dd>{balance}</dd></>}
+        {bonus && <><dt>{t('bonusBalance')}</dt><dd>{bonus}</dd></>}
         {data.available === false && <><dt>{t('usage')}</dt><dd>{t('usageUnavailable')}</dd></>}
         {data.windows.map((w, i) => <UsageWindow key={i} w={w} t={t} />)}
         <dt><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">

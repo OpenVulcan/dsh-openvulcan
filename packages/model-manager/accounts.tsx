@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { accountPath, platformId, type AccountDirectory, type AccountRow, type AccountSource, type Challenge } from '../accounts/contracts.ts'
+import { accountPath, platformId, isStepPlan, type AccountDirectory, type AccountRow, type AccountSource, type Challenge } from '../accounts/contracts.ts'
 import { commitProfile, type ModelRemote, type Profile } from '../harness/providers.ts'
 import { planId } from '../provider-chatgpt/contracts.ts'
 import type { Translate } from './locales.ts'
@@ -40,11 +40,11 @@ function Shortcut({ icon, label, disabled, onClick, open, pressed }: {
   </button>
 }
 
-function Login({ view, t, run }: { view: Challenge; t: Translate; run: Action }) {
+export function Login({ view, t, run }: { view: Challenge; t: Translate; run: Action }) {
   const url = view.url && URL.parse(view.url)
   const [value, setValue] = useState(view.choices?.[0]?.id ?? '')
   return <div className="ov-account">
-    <p>{view.message ?? t(view.code ? 'codeHint' : 'accountWorking')}</p>
+    <p>{view.message ?? t(view.code ? 'codeHint' : url && isStepPlan(view.addition?.provider ?? '') ? 'stepHint' : 'accountWorking')}</p>
     {view.code && <strong>{view.code}</strong>}
     <div className="ov-actions">
       {url && url.protocol === 'https:' && <a href={url.href} target="_blank" rel="noreferrer">{t('browser')}</a>}
@@ -58,7 +58,7 @@ function Login({ view, t, run }: { view: Challenge; t: Translate; run: Action })
           setValue('')
         }}>{t('accountContinue')}</button>
       </>}
-      <button type="button" onClick={() => void run({ action: 'cancel' })}>{t('cancel')}</button>
+      <button type="button" onClick={() => void run({ action: 'cancel', id: view.id })}>{t('cancel')}</button>
     </div>
   </div>
 }
@@ -81,7 +81,7 @@ function useAccountAction(saved: (info: AccountDirectory) => void) {
   return { run, busy, failure }
 }
 
-function ExtraAccess({ row, source, info, t, run }: {
+export function ExtraAccess({ row, source, info, t, run }: {
   row: AccountRow; source?: AccountSource; info: AccountDirectory; t: Translate; run: Action
 }) {
   const login = (method: string) => void run({ action: 'login', id: row.id, method })
@@ -193,7 +193,7 @@ function AccountCard({ entry, info, base, current, disabled, title, profile, rem
   const spec = base?.usage && (row ? row.ready && !row.blocked : !base.managed) ? base.usage : undefined
   const usage = useUsage({ id, spec, namespace: base?.usageNamespace, t, store: workspace.usage })
   const chip = entry.id === 'minimax-cn' ? t('china') : entry.id === 'minimax' ? t('global') : title
-  const name = label ?? t('originalAccount')
+  const name = label ?? usage.data?.accountName ?? t('originalAccount')
   const status = !on ? 'off' : row?.blocked ? 'bad' : ready ? 'ok' : 'warn'
   const email = chat && plan.status?.email
   const reference = original && profile?.credential?.configured && profile.credential.writable &&

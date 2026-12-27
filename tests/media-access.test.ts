@@ -42,7 +42,7 @@ test('management, skill, help and paid execution honor credentials, allowlists a
   const models = [first]
   const source: Provider = { schemaVersion: 1, name: 'OpenAI', provider: 'openai', version: '1.0.0', tool: { min: 2 },
     entries: [], images: { protocol: 'openai-images.v1', binding: { kind: 'native', providerId: 'openai' }, models } }
-  const catalog = { provider: () => source }
+  const catalog = { info: () => ({ version: '', toolVersion: 1, providers: [] }), provider: () => source }
   const flags: Record<string, boolean> = {}
   const tool = imageExtension(ctx, catalog, () => flags)
   const candidates = await mediaProviders(ctx, catalog)

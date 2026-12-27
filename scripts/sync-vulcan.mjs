@@ -100,8 +100,43 @@ picker.push(motion, '@media (prefers-reduced-motion: no-preference) {',
   '    animation: ' + property(primitives, '.vk-pop', 'animation') + ';',
   '    > * { animation: ' + property(pickers, '.vk-mr-pane', 'animation').replace(/ both$/, ' backwards') + '; }',
   '  }', '}')
+const stats = stylesheet('stats')
+picker.push('[role="dialog"]:has(> .ov-quick-nodes) {',
+  '  width: ' + property(stats, '.vk-stats[data-width="wide"]', 'width') + ';',
+  between(primitives, '.vk-seg {', '.vk-chip-group {').replace(/^/gm, '  '),
+  between(stats, '.vk-ctx-window {', '.vk-ctx-failure {').replace(/^/gm, '  '),
+  '}')
 writeFileSync('packages/model-manager/vulcan-picker.css', picker.join('\n').replace(/ +$/gm, '') + '\n')
 cards.push('}')
 writeFileSync('packages/model-manager/vulcan-cards.css', cards.join('\n').replace(/ +$/gm, '') + '\n')
 result.push('}')
+// Keep Harness's virtualized list, keyboard navigation and preview position. Adapt
+// the Vulcan tick and card rules to the semantic attributes of TurnNavigator.
+// 保留宿主虚拟列表、键盘和预览定位，只把 Vulcan 刻度和卡片映射到宿主语义节点。
+const conversation = stylesheet('conversation')
+const turnRail = 'html[data-ov-skin] nav[aria-label]:has(> div > div > button[data-index][aria-label])'
+const turnCard = '> [role="tooltip"][style*="--turn-preview-center"]'
+const turns = between(conversation, '.vk-prompt-nav-line {', '.vk-prompt-nav-preview[data-empty=')
+  .replaceAll('.vk-prompt-nav-tick[aria-current="true"]', 'button[data-index]:where([aria-current="true"])')
+  .replaceAll('.vk-prompt-nav-tick', 'button[data-index]')
+  .replaceAll('.vk-prompt-nav-rail:hover .vk-prompt-nav-line', '&:hover button[data-index]::before')
+  .replaceAll('.vk-prompt-nav-rail', '&')
+  .replaceAll(' .vk-prompt-nav-line', '::before')
+  .replace('.vk-prompt-nav-line', 'button[data-index]::before')
+  .replaceAll('.vk-prompt-nav-card', turnCard)
+  .replaceAll('.vk-prompt-nav-title', turnCard + ' > :first-child')
+  .replaceAll('.vk-prompt-nav-preview', turnCard + ' > :nth-child(2)')
+  .replace('calc(100% - 48px)', 'calc(100vw - 48px)')
+result.push(turnRail + ' {',
+  ...result.filter(line => /^  --vk-(?:u|bw|ease|t-fast):/.test(line)),
+  '  --vk-unit: 13px; --vk-fs-sm: var(--vk-unit); --vk-fs-xs: 12px;',
+  '  --vk-raised: var(--dsw-alias-bg-layer-2); --vk-shadow-2: var(--dsw-shadow-lv3);',
+  '  --vk-lh-ui: ' + property(tokens, ':root', 'vk-lh-ui') + ';',
+  ...between(conversation, '.vk-prompt-nav {', '.vk-prompt-nav-rail {').split('\n').filter(line => /^  --vk-pn-(rest|active|comb|focus):/.test(line)),
+  '  --turn-preview-height: calc(var(--vk-fs-sm) * 3 + var(--vk-fs-xs) * 9 + 28px);',
+  '  button[data-index]::before { transform: translateY(-50%); }',
+  turns.replace(/^/gm, '  '),
+  '  ' + turnCard + ' > :nth-child(2) { margin-top: 0; }',
+  '  @media (prefers-reduced-motion: reduce) { button[data-index]::before { transition: none; } }',
+  '}')
 writeFileSync('packages/theme/vulcan-kit.css', result.join('\n').replace(/ +$/gm, '').replace(/\n{3,}/g, '\n\n') + '\n')

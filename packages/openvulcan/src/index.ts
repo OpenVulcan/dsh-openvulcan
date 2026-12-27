@@ -1,25 +1,42 @@
 import type {} from '@deepseek-ai/dsh-settings'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 import type { Context } from '@deepseek-ai/cordis'
+import { installToolbox } from '../../toolbox/index.ts'
+import { initialNodes, type SessionNode } from '../../core/thresholds.ts'
 import z from '@deepseek-ai/schemastery'
+import type { ServiceLimit } from '../../accounts/contracts.ts'
 import type { Visibility } from '../../core/catalog.ts'
 import { automaticWindow, type WindowPreferences } from '../../provider-chatgpt/windows.ts'
-import { appearanceDefaults, skinChoices } from '../../theme/options.ts'
+import { appearanceDefaults, readingWidths, skinChoices } from '../../theme/options.ts'
 
 // This stable namespace owns the existing profile, even when a feature is disabled.
 // 主控保留旧配置的命名空间，停用子插件不会清空模型选择和外观。
+const tokens = z.number().step(1).min(1).max(Number.MAX_SAFE_INTEGER)
 export const Config = z.object({
+  serviceLimits: z.dict(z.object({ contextWindow: tokens, maxTokens: tokens })).default({}).volatile(),
+  thresholdNodes: z.array(tokens).default(initialNodes).volatile(),
+  thresholdDefaults: z.dict(tokens).default({}).volatile(),
+  thresholdSessions: z.dict(z.object({ route: z.string().required(), tokens: z.number().step(1).min(0).max(Number.MAX_SAFE_INTEGER).required() })).default({}).volatile(),
+  providerOrder: z.array(z.string()).default([]).volatile(),
+  selectorServices: z.dict(z.boolean()).default({}).volatile(),
   modelAccounts: z.dict(z.boolean()).default({}).volatile(),
   models: z.dict(z.boolean()).default({}).volatile(),
+  mediaManifest: z.string().default('').volatile(),
+  mediaEntries: z.dict(z.boolean()).default({}).volatile(),
   mediaModels: z.dict(z.boolean()).default({}).volatile(),
   contextWindows: z.dict(z.number().step(1).min(automaticWindow)).default({}).volatile(),
   compactThreshold: z.number().step(1).min(0).default(0).volatile(),
   skin: z.union(skinChoices).default(appearanceDefaults.skin).volatile(),
+  readingWidth: z.union(readingWidths).default(appearanceDefaults.readingWidth).volatile(),
   squareCorners: z.boolean().default(appearanceDefaults.squareCorners).volatile(),
 })
 
 interface Control {
+  thresholdDefaults: { get(): Record<string, number> }
+  thresholdSessions: { get(): Record<string, SessionNode> }
+  serviceLimits: { get(): Record<string, ServiceLimit> }
   models: { get(): Visibility }
+  mediaEntries: { get(): Visibility }
   mediaModels: { get(): Visibility }
   contextWindows: { get(): WindowPreferences }
   compactThreshold: { get(): number }
@@ -27,11 +44,18 @@ interface Control {
 
 declare module '@deepseek-ai/cordis' {
   interface Context { openvulcanControl: Control }
+  interface Events { 'openvulcan/media-updated'(): void }
 }
 
 export function apply(ctx: Context, config: Control) {
   ctx.inject(['settings'], child => {
     child.effect(() => child.settings.configure({ auto: false }, ctx.fiber))
   })
+  // Loader notifications only reach the plugin that owns the volatile fields.
+  // 加载器只通知配置所属的主控，子插件需要在值已经生效后刷新。
+  ctx.on('loader/volatile-update', paths => {
+    if (paths.some(([key]) => key === 'mediaModels' || key === 'mediaEntries')) ctx.emit('openvulcan/media-updated')
+  })
+  ctx.provide('openvulcanToolbox', installToolbox(ctx))
   ctx.provide('openvulcanControl', config)
 }

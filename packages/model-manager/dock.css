@@ -21,3 +21,52 @@
 .ov-tip-window .vk-meter[data-tone=ok] { color: var(--dsw-alias-state-success-primary); }
 .ov-tip-window .vk-meter[data-tone=warn] { color: var(--vk-warn, var(--dsw-alias-state-warn-primary, #b6780f)); }
 .ov-tip-window .vk-meter[data-tone=bad] { color: var(--dsw-alias-state-error-primary); }
+
+.ov-quick-nodes {
+  --vk-u: 4px; --vk-bw: 1px; --vk-h-md: 28px; --vk-fs-sm: var(--ov-ui-caption, 12px);
+  --vk-ink: var(--dsw-alias-label-primary); --vk-ink-2: var(--dsw-alias-label-secondary);
+  --vk-line-strong: var(--dsw-alias-border-l3); --vk-line: var(--dsw-alias-border-l2);
+  --vk-line-soft: var(--dsw-alias-border-l2); --vk-sunken: color-mix(in srgb, currentColor 4%, transparent);
+  --vk-panel: var(--dsw-alias-bg-layer-2); --vk-shadow-1: 0 1px 3px rgb(0 0 0 / 6%);
+  min-width: 0; margin-top: 12px; font-size: var(--vk-fs-sm);
+}
+.ov-quick-nodes .vk-sum-title { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+.ov-quick-nodes .vk-sum-title strong { font-size: var(--ov-ui-control, 13px); }
+.ov-quick-nodes .vk-sum-title button {
+  cursor: pointer; font: inherit; border: 0; background: transparent; color: var(--vk-ink-2); padding: 0;
+}
+.ov-quick-nodes .vk-sum-title button:disabled { cursor: default; opacity: 1; }
+.ov-quick-nodes .vk-sum-title button:enabled:hover { color: var(--dsw-alias-state-business-primary); }
+[role=dialog] .ov-quick-nodes.vk-ctx-window > .vk-seg { box-sizing: border-box; max-height: 110px; overflow-y: auto; }
+[role=dialog] .ov-quick-nodes.vk-ctx-window > .vk-seg > .vk-seg-item {
+  min-width: max-content; flex-basis: 41px; padding: 0 4px; border-radius: 0; font-variant-numeric: tabular-nums;
+}
+.ov-quick-nodes form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ov-quick-nodes form input, .ov-quick-nodes form button {
+  font: inherit; color: inherit; padding: 4px 8px; border: 1px solid var(--vk-line-strong); background: var(--vk-sunken);
+}
+.ov-quick-nodes form button:enabled { cursor: pointer; }
+.ov-quick-nodes form button:disabled { opacity: .5; }
+.ov-quick-nodes form input { flex: 1 1 120px; min-width: 0; }
+.ov-quick-nodes form input[aria-invalid=true] { outline-color: var(--dsw-alias-state-error-primary); }
+.ov-quick-nodes form small { flex: 1 0 60%; font-size: inherit; color: var(--vk-ink-2); }
+.ov-threshold-dialog p { color: var(--dsw-alias-label-secondary); font-size: inherit; }
+.ov-threshold-dialog button {
+  border: 1px solid var(--dsw-alias-border-l2); background: transparent;
+  color: inherit; font: inherit; cursor: pointer; border-radius: var(--dsw-radius-sm);
+}
+.ov-threshold-dialog button:hover { background: var(--dsw-alias-interactive-bg-hover); }
+dialog.ov-threshold-dialog {
+  position: fixed; inset: 0; margin: auto; padding: 22px; width: min(380px, 90vw);
+  border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-xl);
+  background: var(--dsw-alias-settings-card-fill); color: var(--dsw-alias-label-primary);
+  box-shadow: 0 10px 48px rgb(0 0 0 / 18%); font-size: var(--ov-ui-text, 14px);
+}
+.ov-threshold-dialog::backdrop { background: rgb(0 0 0 / 30%); }
+.ov-threshold-dialog strong { font-size: 1.13em; }
+.ov-threshold-dialog p { margin: 10px 0 20px; }
+.ov-threshold-dialog > div { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
+.ov-threshold-dialog button { padding: 7px 12px; }
+.ov-threshold-dialog button:last-child { background: var(--dsw-alias-label-primary); color: var(--dsw-alias-settings-card-fill); }
+
+.ov-locked-node { pointer-events: none; display: inline-flex; align-items: center; gap: 2px; font-weight: 650; }

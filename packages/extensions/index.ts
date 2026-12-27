@@ -4,19 +4,19 @@ import type {} from '@deepseek-ai/dsh-text-to-speech'
 import type {} from '@deepseek-ai/dsh-experimental-speech-to-text'
 import type {} from '@deepseek-ai/dsh-credentials'
 import type {} from '@deepseek-ai/dsh-settings'
-import type {} from '@deepseek-ai/cordis-plugin-loader'
 import type { Visibility } from '../core/catalog.ts'
 import { hasOpenAIKey, openAIKey } from '../media/access.ts'
 import { miniMaxAvailableAccounts, miniMaxCredential, miniMaxSpeech } from '../media/minimax.ts'
 import { openAIRecognizer } from './openai.ts'
+import type { Catalog, MediaEntry } from '../model-catalog/runtime.ts'
+import { tavilyAccounts, tavilyProvider } from './tavily.ts'
 import { miniMaxSearch } from './search.ts'
+import { mediaAccounts, apiKey } from '../media/local.ts'
+import { stepSpeaker, stepRecognizer } from './stepfun.ts'
 import { miniMaxSpeaker } from './speech.ts'
 
-interface ExtensionModel { id: string; name: string; action: string; billing: string }
-interface NativeMedia { providerId: string; models: readonly ExtensionModel[] }
-interface ExtensionCatalog {
-  info(): { providers: readonly { installed?: { media?: readonly NativeMedia[] } }[] }
-}
+type ExtensionModel = MediaEntry['models'][number]
+type ExtensionCatalog = Pick<Catalog, 'info'>
 type Service = 'web' | 'textToSpeech' | 'speechToText'
 
 export function nativeExtensionId(provider: string, action: string, model: string, account?: string) {
@@ -28,7 +28,7 @@ export function nativeExtensionId(provider: string, action: string, model: strin
 export function installNativeExtensions(ctx: Context, catalog: ExtensionCatalog, flags: () => Visibility) {
   let stopped = false
   const services = new Map<Service, Context>()
-  const mounted = new Map<string, { owner: Context; close: () => void | Promise<void> }>()
+  const mounted = new Map<string, { owner: Context; title?: string; close: () => void | Promise<void> }>()
   let work = Promise.resolve()
   const selected = (providerId: string, model: ExtensionModel) =>
     flags()[providerId + '/media/' + model.action + '/' + model.id] === true &&
@@ -37,9 +37,52 @@ export function installNativeExtensions(ctx: Context, catalog: ExtensionCatalog,
 
   async function reconcile() {
     if (stopped) return
-    const wanted = new Map<string, { owner: Context; mount(): () => void | Promise<void> }>()
+    const wanted = new Map<string, { owner: Context; title?: string; mount(): () => void | Promise<void> }>()
     const entries = catalog.info().providers.flatMap(p => p.installed?.media ?? [])
     for (const entry of entries) {
+      if (entry.providerId.startsWith('stepfun-')) {
+        const provider = entry.providerId
+        const active = entry.models.filter(m => m.action !== 'audio_read' && selected(provider, m))
+        if (!active.length) continue
+        for (const account of await mediaAccounts(ctx, catalog, provider)) {
+          if (account.source.gateway?.owner !== 'stepfun') continue
+          for (const model of active) {
+            const owner = services.get(model.action === 'speech' ? 'textToSpeech' : 'speechToText')
+            if (!owner) continue
+            const id = nativeExtensionId(provider, model.action, model.id, account.account)
+            const title = [account.name, account.label, model.name].join(' · ')
+            const authorize = async () => {
+              const current = (await mediaAccounts(owner, catalog, provider)).find(a =>
+                a.account === account.account && a.binding === account.binding && a.source.gateway?.owner === 'stepfun')
+              if (!current) throw new Error('StepAudio account unavailable.')
+              const key = await apiKey(owner, current)
+              if (stopped || !selected(provider, model)) throw new Error('StepAudio disabled.')
+              return { base: current.origin + current.basePath, key }
+            }
+            wanted.set(id, { owner, title, mount: () => model.action === 'speech'
+              ? owner.textToSpeech.register(stepSpeaker(id, title, model.id, authorize))
+              : owner.speechToText.register(stepRecognizer(id, title, model.id, authorize)) })
+          }
+        }
+        continue
+      }
+      if (entry.providerId === 'tavily') {
+        const owner = services.get('web')
+        const active = entry.models.filter(model => selected(entry.providerId, model))
+        if (!owner || !active.length) continue
+        for (const account of await tavilyAccounts(owner, catalog)) {
+          for (const model of active) {
+            if (model.action !== 'search' && model.action !== 'fetch') continue
+            const id = nativeExtensionId(entry.providerId, model.action, model.id, account.account)
+            const title = model.name + ' · ' + account.label
+            const provider = tavilyProvider(id, title, owner, catalog, account.account,
+              () => selected(entry.providerId, model))
+            wanted.set(id, { owner, title, mount: () => model.action === 'search'
+              ? owner.web.registerSearchProvider(provider) : owner.web.registerFetchProvider(provider) })
+          }
+        }
+        continue
+      }
       for (const model of entry.models) {
         if (!selected(entry.providerId, model)) continue
         if (entry.providerId === 'openai' && model.action === 'transcribe') {
@@ -60,7 +103,7 @@ export function installNativeExtensions(ctx: Context, catalog: ExtensionCatalog,
           const authorize = () => miniMaxCredential(owner, entry.providerId, account.account, model.action as 'speech' | 'search')
           const name = entry.providerId + ' · ' + account.label + ' · ' + model.name
           if (model.action === 'search') {
-            wanted.set(id, { owner, mount: () => owner.web.registerSearchProvider(miniMaxSearch(id, name, authorize, enabled)) })
+            wanted.set(id, { owner, title: name, mount: () => owner.web.registerSearchProvider(miniMaxSearch(id, name, authorize, enabled)) })
           } else {
             wanted.set(id, { owner, mount: () => owner.textToSpeech.register(miniMaxSpeaker(id, name,
               ['female-shaonv', 'male-qn-qingse'], enabled, async (text, voiceId, signal) =>
@@ -71,13 +114,14 @@ export function installNativeExtensions(ctx: Context, catalog: ExtensionCatalog,
     }
     if (stopped) return
     for (const [id, item] of mounted) {
-      if (wanted.get(id)?.owner === item.owner) continue
+      const next = wanted.get(id)
+      if (next?.owner === item.owner && next.title === item.title) continue
       mounted.delete(id)
       await item.close()
     }
     for (const [id, item] of wanted) {
       if (stopped || mounted.has(id)) continue
-      mounted.set(id, { owner: item.owner, close: item.mount() })
+      mounted.set(id, { owner: item.owner, title: item.title, close: item.mount() })
     }
   }
   const refresh = () => {
@@ -94,7 +138,7 @@ export function installNativeExtensions(ctx: Context, catalog: ExtensionCatalog,
       }, 'OpenVulcan native capability')
     })
   }
-  ctx.on('loader/volatile-update', () => { void refresh() })
+  ctx.on('openvulcan/media-updated', () => { void refresh() })
   ctx.on('credentials/record-updated', () => { void refresh() })
   ctx.on('credentials/reference-updated', () => { void refresh() })
   ctx.effect(() => async () => {

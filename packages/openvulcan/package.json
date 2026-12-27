@@ -1,7 +1,11 @@
 {
   "name": "@openvulcan/dsh-openvulcan",
-  "version": "0.1.26",
-  "description": "Signed model catalogs, per-session account selection, ChatGPT plan sign-in and remote compaction, and OpenAI image tools for DeepSeek Harness.",
+  "version": "0.1.42",
+  "description": "DeepSeek Harness plugin for signed model catalogs, multiple accounts, multimodal tools, scoped environment variables and Vulcan themes.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/OpenVulcan/dsh-openvulcan.git"
+  },
   "icon": "./icons/vulcan.png",
   "license": "MIT",
   "type": "module",
@@ -17,6 +21,9 @@
     "./theme/icon": "./icons/theme.webp",
     "./models": "./lib/models.js",
     "./models/locale/*.json": "./locale/models/*.json",
+    "./environment": "./lib/environment.js",
+    "./environment/icon": "./icons/vulcan.png",
+    "./environment/locale/*.json": "./locale/environment/*.json",
     "./theme": "./lib/theme.js",
     "./theme/locale/*.json": "./locale/theme/*.json"
   },
@@ -43,6 +50,7 @@
     }
   },
   "files": [
+    "THIRD_PARTY_NOTICES.md",
     "lib",
     "cordis.patch.yml",
     "locale",

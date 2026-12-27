@@ -1,0 +1,53 @@
+import { Catalog } from '../packages/model-catalog/runtime.ts'
+import seed from '../packages/model-catalog/builtin.json' with { type: 'json' }
+import { gateways } from '../packages/accounts/services.ts'
+import { boundedJSON, object } from '../packages/extensions/http.ts'
+
+// Read-only drift check. A provider response cannot sign a catalog or change a DSH profile.
+// 只读比对。供应商响应不能直接变更签名清单或用户配置。
+const target = process.argv[2]
+const catalog = new Catalog('unused', seed.publicKey, seed.index, seed.documents)
+const service = gateways(catalog).find(s => s.id === target && (s.owner === 'stepfun' || s.id === 'open-design'))
+if (!service) throw new Error('Select open-design, stepfun-cn, stepfun-global, stepfun-plan-cn or stepfun-plan-global.')
+const step = service.owner === 'stepfun'
+const variable = step ? 'STEP_API_KEY' : 'OPENDESIGN_API_KEY'
+const key = process.env[variable]
+if (!key) throw new Error('Missing ' + variable)
+const response = await fetch(service.baseURL + '/models', {
+  headers: { Authorization: 'Bearer ' + key, Accept: 'application/json' },
+  signal: AbortSignal.timeout(15000), redirect: 'error', cache: 'no-store',
+})
+if (!response.ok) {
+  await response.body?.cancel()
+  throw new Error('Model listing failed with HTTP ' + response.status)
+}
+const result = await boundedJSON(response).catch(() => { throw new Error('Invalid model listing.') })
+if (!object(result) || !Array.isArray(result.data) || !result.data.every(m =>
+  object(m) && typeof m.id === 'string' && /^[a-zA-Z0-9._/-]{1,128}$/.test(m.id) && !m.id.includes(key))) {
+  throw new Error('Invalid model listing.')
+}
+const typed = step && result.data.some(m => typeof m.model_type === 'string' && m.model_type.trim())
+const chat = result.data.filter(m => step ? !typed || ['大语言模型', '路由模型'].includes(m.model_type)
+  : m.kind === 'chat' && m.enabled === true)
+const live = new Map(chat.map(m => [m.id, m]))
+if (!live.size) throw new Error('No chat models for this account.')
+const signed = new Map(service.models.map(m => [m.id, m]))
+const differences = []
+for (const [id, m] of live) {
+  const local = signed.get(id)
+  if (!local) continue
+  const inputs = m.architecture?.input_modalities
+  const vision = step ? m.enable_vision_input : Array.isArray(inputs) ? inputs.includes('image') : undefined
+  const limits = [['context', step ? m.max_input_tokens : m.context_length, local.maxContextWindow],
+    ['output', step ? m.max_output_tokens : m.max_completion_tokens, local.maxOutputTokens]]
+  for (const [field, upstream, pinned] of limits) {
+    if (Number.isSafeInteger(upstream) && upstream > 0 && upstream !== pinned) differences.push({ id, field, upstream, pinned })
+  }
+  if (typeof vision === 'boolean' && local.input.includes('image') !== vision) differences.push({ id, field: 'image' })
+  if (step && Array.isArray(m.reasoning_effort_support_list) &&
+    m.reasoning_effort_support_list.some(e => !local.reasoningEfforts.includes(e))) differences.push({ id, field: 'efforts' })
+}
+const missing = [...live.keys()].filter(id => !signed.has(id))
+console.log(JSON.stringify({ target, version: seed.index.version, accountChatModels: live.size, signed: signed.size,
+  missing, notOfferedByAccount: [...signed.keys()].filter(id => !live.has(id)), differences }, null, 2))
+if (missing.length) process.exitCode = 1

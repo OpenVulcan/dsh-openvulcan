@@ -88,6 +88,48 @@ function stream(body, headers) {
   assert.equal(policy.type, 'compaction')
   if (policy.compact_threshold === 1024) return compact(body, headers)
   assert(policy.compact_threshold > 1024 && policy.compact_threshold < 239232)
+  if (tools?.length && history.includes('Environment integration probe')) {
+    assert(!JSON.stringify(body).includes('ov-private-fixture-38'), 'Credential returned to the model')
+    assert(!tools.some(tool => tool.name === 'env'))
+    assert.equal(tools.filter(tool => tool.name === 'vulcan_tools_call').length, 1)
+    const results = body.input.filter(x => x.type === 'function_call_output' && x.call_id.startsWith('call_environment_'))
+    const next = (name, args) => sse(toolRequest({ id: 'resp_env_' + results.length, model: body.model,
+      status: 'completed', usage: { input_tokens: 100, output_tokens: 10, total_tokens: 110 } },
+    'call_environment_' + results.length, name, JSON.stringify(args)))
+    const call = (type, params = {}) => next('vulcan_tools_call', { name: 'env', type, params })
+    if (!results.length) return next('skill', { name: 'openvulcan-environment' })
+    if (results.length === 1) {
+      assert(results.at(-1).output.includes('vulcan_tools_call'))
+      return call('help')
+    }
+    const step = results.length - 2
+    const calls = [
+      { action: 'set_session', name: 'OV_REGION', value: 'east' },
+      { action: 'request', reason: 'Synthetic credential test', variables: [{ name: 'OV_PRIVATE', description: 'Test only' }] },
+      { action: 'list' },
+      { action: 'request', reason: 'Decline test', variables: [{ name: 'OV_DECLINE' }] },
+    ]
+    const output = results.at(-1)?.output ?? ''
+    if (step === 0) assert(JSON.parse(output).variables.some(v => v.name === 'TEST_TOKEN' && v.secret && !('value' in v)))
+    if (step === 1) assert(output.includes('OV_REGION'))
+    if (step === 2) assert(output.includes('Saved'))
+    if (step === 3) assert(output.includes('injectedAs') && output.includes('DSH_OV_OV_REGION') && output.includes('east') && output.includes('OV_PRIVATE'))
+    if (step === 4) assert(output.includes('Declined'))
+    const shell = tools.find(t => t.name === 'pwsh') ?? tools.find(t => t.name === 'bash')
+    log({ endpoint: 'environment-step', step, shell: shell?.name, masked: output.includes('[redacted]') })
+    if (step === 4) {
+      assert(shell, 'No local shell tool in environment fixture')
+      const command = shell.name === 'pwsh'
+        ? '[Console]::Write($env:OV_PRIVATE); [Console]::Error.Write($env:TEST_TOKEN)'
+        : 'printf "%s" "$OV_PRIVATE"; printf "%s" "$TEST_TOKEN" >&2'
+      return next(shell.name, { command, description: 'Output verification' })
+    }
+    if (step === 5) {
+      assert(!output.includes('synthetic-only'))
+      assert.equal(output.match(/\[redacted\]/g)?.length, 2, 'Expected both stdout and stderr to be masked')
+    }
+    if (calls[step]) return calls[step].action === 'list' ? call('help') : call('run', calls[step])
+  }
   if (tools?.length && history.includes('Inline remote probe')) {
     assert(!history.includes('cmp_inline'), 'Stale input resent with compacted history')
     const events = toolRequest({ id: 'resp_inline', model: body.model, status: 'completed',
@@ -176,6 +218,25 @@ function sse(events) {
 
 globalThis.fetch = async (input, init) => {
   const url = input instanceof Request ? input.url : String(input)
+  if (url === 'https://platform.stepfun.com/api/stdhttp/v1/cli-login/init') {
+    const request = new Request(input, init)
+    assert.equal((await request.json()).profile, 'step_plan')
+    return Response.json({ flow_id: 'ov-plan', expires_at: Math.floor(Date.now() / 1000) + 90, poll_interval_sec: 3 })
+  }
+  if (url === 'https://platform.stepfun.com/api/stdhttp/v1/cli-login/poll/ov-plan') {
+    return Response.json({ state: 'ready', credential: { api_key: 'step-fixture-key' } })
+  }
+  if (url === 'https://api.stepfun.com/step_plan/v1/usage') {
+    assert.equal(new Request(input, init).headers.get('authorization'), 'Bearer step-fixture-key')
+    return Response.json({ schema_version: 1, observed_at_ms: Date.now(),
+      plan: { state: 'known', family: 'token', name: 'Step test plan' }, quota: { state: 'known', allowed: true,
+        windows: [], credit_buckets: [{ type: 'subscription', total: '12000', remaining: '9500' }] } })
+  }
+  if (url === 'https://api.tavily.com/usage') {
+    return Response.json({ account: { current_plan: 'fixture', plan_usage: 20, plan_limit: 100,
+      paygo_usage: 2, paygo_limit: null, search_usage: 19, extract_usage: 3 },
+    key: { usage: 8, limit: null, search_usage: 5, extract_usage: 3 } })
+  }
   if (url === 'https://account.minimax.io/oauth2/device/code') {
     const request = new Request(input, init)
     const params = new URLSearchParams(await request.text())
@@ -221,8 +282,18 @@ globalThis.fetch = async (input, init) => {
       additional_rate_limits: [{ limit_name: 'Review', rate_limit: { primary_window: { used_percent: 100 } } }],
     })
   }
+  if (url === 'https://harness.deepseek.com/api/v0/users/notifications/list') {
+    return Response.json({ code: 0, data: { biz_code: 0, biz_data: { notifications: [], next_poll_after: 600 } } })
+  }
   if (url.startsWith('https://platform.deepseek.com/')) {
     const reply = biz_data => Response.json({ code: 0, data: { biz_code: 0, biz_data } })
+    if (url.endsWith('/users/current') || url.endsWith('/users/get_user_summary')) {
+      const token = new Request(input, init).headers.get('x-dsh-auth-token')
+      assert.equal(token, 'test-account-only')
+      if (url.endsWith('/users/current')) return reply({ email: '', id_profile: { name: 'Platform fixture' } })
+      return reply({ normal_wallets: [{ currency: 'CNY', balance: '30.629' }],
+        bonus_wallets: [{ currency: 'USD', balance: '0.009' }] })
+    }
     if (url.endsWith('/auth_init')) {
       const { redirect_uri, state } = JSON.parse(init.body)
       assert.match(redirect_uri, /^http:\/\/127\.0\.0\.1:\d+\/oauth\/callback$/)
@@ -243,7 +314,14 @@ globalThis.fetch = async (input, init) => {
     const key = request.headers.get('x-api-key') === 'test-api-only'
     assert.notEqual(account, key)
     log({ endpoint: account ? 'platform-models' : 'api-models' })
-    return Response.json({ data: [{ id: 'deepseek-v4-flash' }] })
+    return Response.json({ data: [{ id: 'deepseek-flash', api_capabilities: { anthropic_messages: {} } }] })
+  }
+  if (url === 'https://native-fixture.invalid/v1/lookup') {
+    const request = new Request(input, init)
+    assert.equal(request.headers.get('authorization'), 'Bearer local-test-only')
+    assert.deepEqual(await request.json(), { model: 'demo-lookup', query: 'Media fixture' })
+    log({ endpoint: 'local-lookup' })
+    return Response.json({ probe: true })
   }
   if (url.startsWith('https://native-fixture.invalid/')) {
     const request = new Request(input, init)
@@ -253,7 +331,8 @@ globalThis.fetch = async (input, init) => {
     const who = token === 'Bearer fixture-second' ? 'secondary' : token === 'Bearer local-test-only' ? 'original' : undefined
     assert(who, 'Wrong account credential')
     assert.equal(url, 'https://native-fixture.invalid/v1/chat/completions')
-    log({ endpoint: 'native', who })
+    const chat = body.tools?.length > 0
+    log({ endpoint: 'native', who, chat, output: body.max_completion_tokens ?? body.max_tokens, effort: body.reasoning_effort })
     const text = 'Reply via ' + who
     const response = { id: 'chatcmpl-test', created: 1000, model: body.model }
     const usage = { prompt_tokens: 30, completion_tokens: 5, total_tokens: 35 }

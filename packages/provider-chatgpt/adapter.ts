@@ -114,7 +114,7 @@ export class PlanAdapter extends LlmAdapter {
   constructor(private readonly ctx: Context, private readonly account: PlanAccount,
     private readonly flags: () => Visibility,
     private readonly windows: () => WindowPreferences = () => ({}),
-    private readonly threshold: () => number = () => 0,
+    private readonly threshold: (session: string | undefined, model: string, window: number) => number = () => 0,
     private readonly routeId: string = planId, private readonly label: string = planName) { super() }
 
   override providerInfo() { return { id: this.routeId, name: this.label } }
@@ -151,7 +151,7 @@ export class PlanAdapter extends LlmAdapter {
       return { ...entry, name, provider: this.routeId, contextWindow,
         compat: { ...entry.compat, supportsMidConvoEffort: false, supportsMaxOutputTokens: false } }
     })
-    const limit = this.threshold()
+    const threshold = this.threshold
     const active = () => !accountSignal.aborted && this.account.generation === generation &&
       this.available().some(model => model.id === modelId && isDeepStrictEqual(model.spec, declared))
     const provider: PiProvider = {
@@ -174,7 +174,8 @@ export class PlanAdapter extends LlmAdapter {
           onPayload(payload) {
             const body = planPayload(payload)
             if (history) body.input = history.restore(body.input)
-            return { ...body, context_management: management(model.contextWindow, request?.purpose, limit, history?.priorInput) }
+            return { ...body, context_management: management(model.contextWindow, request?.purpose,
+              threshold(request?.sessionId, modelId, model.contextWindow), history?.priorInput) }
           },
           onProviderStreamEvent(event, used) {
             history?.capture?.observe(event)

@@ -5,6 +5,7 @@ import type {} from '@deepseek-ai/dsh-host-webserver'
 import { AuthorizationService } from '@deepseek-ai/dsh-authorization'
 import { credentialKey, type CredentialKey, type CredentialProvider } from '@deepseek-ai/dsh-credentials'
 import { DeepSeekAccount } from '@deepseek-ai/dsh-deepseek-account'
+import type { Quota } from './contracts.ts'
 import { APP_IDENTITY } from '@deepseek-ai/dsh-llm'
 
 export { platformId } from './contracts.ts'
@@ -15,6 +16,26 @@ type Store = Pick<CredentialProvider, 'readRecord' | 'modifyRecord' | 'describeR
 export const platformKey = (id: string) => credentialKey('openvulcan-deepseek', id)
 const client = () => ({ version: APP_IDENTITY.version, locale: Intl.DateTimeFormat().resolvedOptions().locale,
   timezoneOffsetSeconds: -new Date().getTimezoneOffset() * 60 })
+
+// The host returns null when a grant changes mid-flight. Never show data
+// for the previous login, or combine its wallets with another identity.
+// 登录发生变化时宿主返回 null，丢弃整次读取以免串号。
+export async function platformQuota(account: Pick<DeepSeekAccount, 'getBalance' | 'getProfile'>): Promise<Quota | null> {
+  const meta = client()
+  const [balance, profile] = await Promise.all([
+    account.getBalance(meta), account.getProfile(meta).catch(() => undefined),
+  ])
+  if (!balance || profile === null) return null
+  if (balance.status !== 'ready') throw new Error('Account balance lookup failed.')
+  const wallet = (w: typeof balance.value[number]) => ({ currency: w.currency, amount: w.balance })
+  const balances = balance.value.map(wallet)
+  const bonusWallets = balance.bonusWallets.filter(w => Number(w.balance) > 0).map(wallet)
+  return {
+    observed: Date.now(), windows: [], balances, bonusWallets,
+    accountName: profile?.status === 'ready' ? profile.value.name?.trim() || undefined : undefined,
+    available: balances.length > 0 || bonusWallets.length > 0,
+  }
+}
 
 // The native service owns the complete login protocol but always addresses
 // "default". Scope that address and all authorization events to this account.
@@ -100,6 +121,7 @@ export class PlatformLogin {
     } finally { this.server.close() }
   }
 
+  async quota() { return platformQuota(await this.ready) }
   async credential(url: string) { return (await this.ready).resolveRequestCredential(url) }
   async signOut() { await (await this.ready).signOut(client()) }
 }

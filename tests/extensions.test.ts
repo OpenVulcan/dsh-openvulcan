@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { seedCatalog } from './seed-catalog.ts'
 import { test } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
 import { WebRuntime } from '@deepseek-ai/dsh-web'
@@ -170,9 +171,7 @@ test('native transcription registers only enabled configured models and withdraw
   ctx.provide('credentials', { describeRecord: async () => ({ configured: true, kind: 'api-key' }) })
   await ctx.plugin(SpeechToText, { defaultProvider: 'existing', language: 'auto' })
   const flags: Record<string, boolean> = {}
-  const model = { id: 'gpt-transcribe', name: 'Transcription', action: 'transcribe', billing: 'api' }
-  const catalog = { info: () => ({ providers: [{ installed: { media: [{ providerId: 'openai', models: [model] }] } }] }) }
-  const refresh = installNativeExtensions(ctx, catalog, () => flags)
+  const refresh = installNativeExtensions(ctx, seedCatalog(), () => flags)
   await refresh()
   assert.equal(ctx.speechToText.snapshot().providers.length, 0)
   flags['openai/media/transcribe/gpt-transcribe'] = true
@@ -182,4 +181,95 @@ test('native transcription registers only enabled configured models and withdraw
   await refresh()
   assert.equal(ctx.speechToText.snapshot().providers.length, 0)
   assert.equal(ctx.speechToText.snapshot().selection.providerId, 'existing')
+})
+
+test('Step native speech and transcription are scoped to an enabled account and never change DSH defaults', async t => {
+  const { add, remove } = await import('../packages/accounts/store.ts')
+  const { sources } = await import('../packages/accounts/native.ts')
+  const seed = seedCatalog()
+  const ctx = new Context()
+  t.after(async () => { await ctx.fiber.dispose() })
+  const records = new Map()
+  ctx.provide('llm', { listConfigurableProviders: () => [] })
+  ctx.provide('settings', { describe: () => [] })
+  ctx.provide('credentials', {
+    listRecords: async () => Array.from(records.keys(), key => ({ key })),
+    readRecord: async (id: string) => records.get(id),
+    modifyRecord: async (id: string, update: (old: unknown) => Promise<unknown>) => {
+      const row = await update(records.get(id))
+      records.set(id, row)
+      return row
+    },
+    deleteRecord: async (id: string) => { records.delete(id) },
+  })
+  await ctx.plugin(TextToSpeech, { defaultProvider: 'existing' })
+  await ctx.plugin(SpeechToText, { defaultProvider: 'existing', language: 'auto' })
+  const provider = 'stepfun-plan-global'
+  const source = sources(ctx, seed).find(s => s.id === provider)!
+  const flags: Record<string, boolean> = {}
+  const refresh = installNativeExtensions(ctx, seed, () => flags)
+  await assert.rejects(add(ctx.credentials, provider, source.binding, 'not logged in'))
+  const row = await add(ctx.credentials, provider, source.binding, 'Work', { type: 'api_key', key: 'test-step' })
+  await refresh()
+  assert(!ctx.textToSpeech.snapshot().providers.length)
+  const speech = provider + '/media/speech/stepaudio-2.5-tts'
+  flags[speech] = flags[provider + '/media/transcribe/stepaudio-2.5-asr'] = true
+  await refresh()
+  const speaker = ctx.textToSpeech.snapshot().providers.find(p => p.id.endsWith(row.id))
+  const recognizer = ctx.speechToText.snapshot().providers.find(p => p.id.endsWith(row.id))
+  assert(speaker && recognizer)
+  assert.equal(ctx.textToSpeech.snapshot().selected, 'existing')
+  assert.equal(ctx.speechToText.snapshot().selection.providerId, 'existing')
+  let calls = 0
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    assert.equal(url, 'https://api.stepfun.ai/step_plan/v1/audio/asr/sse')
+    const req = new Request(url, init)
+    assert.equal(req.headers.get('authorization'), 'Bearer test-step')
+    assert.equal(req.redirect, 'error')
+    const body = await req.json()
+    assert.equal(body.audio.input.transcription.language, 'zh')
+    assert.equal(body.audio.data, wave().toString('base64'))
+    calls++
+    return new Response('data: {"type":"transcript.text.done","text":"ok"}\n\n',
+      { headers: { 'content-type': 'text/event-stream' } })
+  })
+  const spec = ctx.speechToText.resolve({ audio: wave(), providerId: recognizer.id, language: 'zh' })
+  const result = await ctx.speechToText.transcribe(spec, caller())
+  assert.equal(result.text, 'ok')
+  assert.equal(calls, 1)
+  flags[speech] = false
+  await refresh()
+  assert(!ctx.textToSpeech.snapshot().providers.length)
+  await remove(ctx.credentials, row.id)
+  await refresh()
+  assert(!ctx.speechToText.snapshot().providers.length)
+})
+
+test('StepAudio sends the model-specific PCM contract and rejects non-audio responses', async t => {
+  const { stepSpeaker } = await import('../packages/extensions/stepfun.ts')
+  const base = 'https://api.stepfun.com/v1/'
+  const authorize = async () => ({ base, key: 'test-key' })
+  let invalid = false
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body))
+    assert.equal(body.sample_rate, 24000)
+    assert.equal(body.response_format, 'pcm')
+    if (body.model === 'stepaudio-3-gen') {
+      assert.equal(url, base + 'audio/generate')
+      assert.equal(body.scripts[0].text, 'Read this')
+    } else {
+      assert.equal(url, base + 'audio/speech')
+      assert.equal(body.input, 'Read this')
+    }
+    return invalid ? Response.json({ error: 'upstream' }) :
+      new Response(new Uint8Array([1, 2]), { headers: { 'Content-Type': 'audio/pcm' } })
+  })
+  for (const model of ['stepaudio-3-gen', 'stepaudio-3-tts']) {
+    const speaker = stepSpeaker('speech', model, model, authorize)
+    const synth = () => Array.fromAsync(speaker.synthesize({ voice: speaker.info.voices[0]!, text: 'Read this' }, caller()))
+    invalid = false
+    assert.equal((await synth()).at(0)?.byteLength, 2)
+    invalid = true
+    await assert.rejects(synth())
+  }
 })

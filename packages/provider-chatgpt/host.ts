@@ -5,6 +5,7 @@ import type { Visibility } from '../core/catalog.ts'
 import type { WindowPreferences } from './windows.ts'
 import { PlanAccount } from './account.ts'
 import { PlanAdapter, planListing, supported } from './adapter.ts'
+import { installPressure, sessionLimit } from '../harness/pressure.ts'
 import { installInline } from './inline.ts'
 import { actions, planId, route } from './contracts.ts'
 import { installAccounts } from '../accounts/host.ts'
@@ -21,7 +22,9 @@ export function installPlan(ctx: Context, flags: () => Visibility, windows: () =
     }
     invalidate()
   }, catalog)
-  const adapter = new PlanAdapter(ctx, account, flags, windows, threshold)
+  const planLimit = (session: string | undefined, model: string, window: number) =>
+    (session && sessionLimit(ctx, session, planId + '/' + model, window)) || threshold()
+  const adapter = new PlanAdapter(ctx, account, flags, windows, planLimit)
   const other = installAccounts(ctx, catalog, row => {
     let version = 0
     const plan = new PlanAccount(ctx.credentials, supported, () => {
@@ -31,11 +34,12 @@ export function installPlan(ctx: Context, flags: () => Visibility, windows: () =
       }
       ctx.emit('llm/models-updated', row.id)
     }, catalog, planKey(row.id))
-    const secondary = new PlanAdapter(ctx, plan, flags, windows, threshold, row.id, 'ChatGPT · ' + row.label)
+    const secondary = new PlanAdapter(ctx, plan, flags, windows, planLimit, row.id, 'ChatGPT · ' + row.label)
     secondary.providerInfo = () => ({ id: row.id, name: 'ChatGPT · ' + row.label })
     const unregister = ctx.llm.registerAdapter([row.id], secondary)
     return { plan, dispose() { plan.dispose(); unregister() } }
   }, flags)
+  installPressure(ctx, other.service)
   installInline(ctx, id => (id === planId ? account : other.lookup(id))?.subject)
   ctx.llm.registerAdapter([planId], adapter)
   ctx.effect(() => () => account.dispose(), 'OpenVulcan ChatGPT')

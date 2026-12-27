@@ -89,14 +89,14 @@ function components(path: string) {
 
 export async function imageFiles(ctx: Context, exec: ToolRunContext, output?: string) {
   const { agent, host, signal } = exec
-  if (!agent || host !== undefined) throw new Error('Image operations require a local agent session.')
+  if (!agent || host !== undefined) throw new Error('Media operations require a local agent session.')
   const { session } = agent
   const fs = ctx.fs
   const cwd = await ctx.workingDirectory.ensure(agent, signal)
   const policy = () => {
     signal.throwIfAborted()
     const plan = (agent.ctx?.get('planMode') ?? ctx.get('planMode'))?.get(agent)
-    if (plan?.active || plan?.pending) throw new Error('Image operations are unavailable in plan mode.')
+    if (plan?.active || plan?.pending) throw new Error('Media operations are unavailable in plan mode.')
     const current = ctx.sandboxPolicy.resolve({ session, parent: exec.parent?.token })
     if (current.mode !== 'workspace-write' && current.mode !== 'danger-full-access') {
       throw new Error('The file sandbox does not allow image output.')

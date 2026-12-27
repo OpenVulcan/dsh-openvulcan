@@ -15,6 +15,17 @@ export interface Provider {
 
 export type Visibility = Readonly<Record<string, boolean>>
 
+// Older profiles only stored active media models. Keep them available without
+// enabling newly discovered models or rewriting settings on load.
+// 旧配置只有扩展开关，保留已启用项，新增能力仍需先在服务入口放行。
+export function mediaAdmitted(entries: Visibility | undefined, models: Visibility, key: string) {
+  return entries?.[key] ?? (models[key] === true)
+}
+
+export function activeMedia(entries: Visibility | undefined, models: Visibility): Visibility {
+  return Object.fromEntries(Object.entries(models).filter(([key, on]) => on && mediaAdmitted(entries, models, key)))
+}
+
 export function modelKey(provider: Pick<Provider, 'id'>, model: Pick<Model, 'id'>) {
   return provider.id + '/' + model.id
 }

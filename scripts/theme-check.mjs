@@ -18,9 +18,118 @@ function hostTokens(host) {
   return [...names].sort()
 }
 
+async function checkSettingsInset(page) {
+  const settings = page.locator('[data-ov-settings]')
+  const tabs = await settings.locator('.vk-page-tabs').boundingBox()
+  const search = await settings.locator('.ov-settings-search').boundingBox()
+  const panel = await settings.boundingBox()
+  assert(search.y > panel.y && tabs.y === search.y, 'Settings tabs should align with the top of the settings search box')
+}
+
 async function returnToModels(page) {
   await button(page, 'Models').click()
   await page.locator('.ov-models [data-brand=openai]').click()
+}
+
+// Exercise DSH's macOS sidebar markup in Chromium. Native window controls
+// and the drag region still require Electron on a real Mac.
+// 用宿主 macOS 分支验证功能栏。原生窗口按钮和拖动区仍需在真机复测。
+export async function checkMacWorkspace(page) {
+  await page.addInitScript(() => {
+    window.dshDesktop = { keyboard: { subscribe: () => () => {} } }
+    const init = () => {
+      if (!document.documentElement) return
+      document.documentElement.dataset.platform = 'darwin'
+      observer.disconnect()
+    }
+    const observer = new MutationObserver(init)
+    observer.observe(document, { childList: true })
+    init()
+  })
+  await page.reload()
+  const rail = page.locator('[data-ov-rail]')
+  const profile = button(page, 'Account menu')
+  const plugins = button(page.locator('[data-slot=sidebar]'), 'Plugins')
+  const settings = button(rail, 'Settings')
+  const checkRail = async () => {
+    await rail.waitFor()
+    const strip = await rail.boundingBox()
+    const bar = await page.locator('[data-ov-workspace-bar]').boundingBox()
+    assert(strip.x === 0 && strip.y >= bar.height && strip.y + strip.height === page.viewportSize().height)
+    for (const control of [plugins, settings, profile]) {
+      await control.waitFor()
+      const box = await control.boundingBox()
+      assert(box.x >= 0 && box.x + box.width <= strip.width && box.y >= strip.y)
+    }
+  }
+  await checkRail()
+  await page.locator('[data-sidebar-toggle]').click()
+  const seat = page.locator('[data-shell-leading]')
+  await seat.waitFor()
+  const inset = (await seat.boundingBox()).x
+  await checkRail()
+  await settings.click()
+  const fold = page.locator('[data-ov-panel="settings"] [data-ov-panel-heading] button')
+  await fold.click()
+  await page.locator('[data-ov-settings] > nav').waitFor({ state: 'hidden' })
+  assert((await fold.boundingBox()).x >= inset)
+  await plugins.click()
+  await page.locator('[data-ov-panel="plugins"]').waitFor()
+  await checkRail()
+  await button(rail, 'Back to chat').click()
+  await seat.waitFor()
+  await page.evaluate(() => document.documentElement.toggleAttribute('data-fullscreen', true))
+  await checkRail()
+  const fullscreen = await seat.boundingBox()
+  assert(fullscreen.x < inset && fullscreen.x >= (await rail.boundingBox()).width)
+  await page.evaluate(() => document.documentElement.removeAttribute('data-fullscreen'))
+  assert.equal((await seat.boundingBox()).x, inset)
+  await seat.getByRole('button').first().click()
+  await page.locator('[data-sidebar-toggle]').waitFor()
+  console.log('macOS sidebar layout, panel switching and fullscreen geometry passed in Chromium')
+}
+
+async function checkQuickSettings(page, bar) {
+  const viewport = page.viewportSize()
+  await page.setViewportSize({ width: 1280, height: 820 })
+  const main = page.locator('[data-conversation-content][data-conversation-variant=main]:visible').first()
+  const width = () => main.evaluate(el => parseFloat(getComputedStyle(el).getPropertyValue('--dsh-chat-content-width-resolved')))
+  const popup = page.locator('.ov-quick-popup:visible')
+  const choose = async (group, name) => {
+    await bar.locator('[data-ov-command=app]').click()
+    await popup.getByRole('menuitem', { name: group }).click()
+    await page.getByRole('menuitem', { name, exact: true }).filter({ visible: true }).click()
+    await popup.waitFor({ state: 'hidden' })
+  }
+  await page.waitForFunction(() => {
+    const el = document.querySelector('[data-conversation-variant=main][data-conversation-content]')
+    const column = el && parseFloat(getComputedStyle(el).getPropertyValue('--dsh-conversation-column-width'))
+    return column > 900 && column === el.offsetWidth && !document.querySelector('[data-animating][data-rightbar-collapsed]')
+  })
+  const original = await width()
+  const preference = () => page.evaluate(() => localStorage.getItem('dsh.conversation.contentWidth'))
+  const saved = await preference()
+  const widths = {}
+  for (const [id, label] of Object.entries({ compact: 'Compact', wide: 'Wide', xwide: 'Extra wide', full: 'Full width', standard: 'Standard' })) {
+    await choose(/^Reading width/, label)
+    await page.locator(id === 'standard' ? 'html:not([data-ov-reading-width])' : 'html[data-ov-reading-width="' + id + '"]').waitFor()
+    widths[id] = await width()
+    assert.equal(await preference(), saved)
+  }
+  assert.equal(widths.standard, original)
+  assert(widths.compact < original && original < widths.wide && widths.wide < widths.xwide && widths.xwide < widths.full)
+  assert(widths.full < (await main.boundingBox()).width)
+  await choose(/^Font size/, '16 px')
+  await page.waitForFunction(() => getComputedStyle(document.body).getPropertyValue('--dsh-content-font-size').trim() === '16px')
+  await choose(/^Theme/, 'Dark')
+  await active(page, 'dark').waitFor()
+  await choose(/^Theme/, 'Follow system')
+  await active(page, 'light').waitFor()
+  await choose(/^Language/, '中文')
+  await page.locator('html[lang^="zh"]').waitFor()
+  await choose(/^语言/, 'English')
+  await page.locator('html[lang^="en"]').waitFor()
+  await page.setViewportSize(viewport)
 }
 
 export async function checkTheme(page, home, host) {
@@ -29,13 +138,15 @@ export async function checkTheme(page, home, host) {
   await panel.waitFor()
   assert.equal(await page.locator('html:is([data-ov-skin],[data-ov-square])').count(), 0)
   assert.equal(await panel.locator('[data-ov-choice][aria-pressed=true]').count(), 0)
+  const bar = page.locator('[data-ov-workspace-bar]')
+  assert.equal(await bar.count(), 0)
   const measurements = () => page.locator('[data-ov-settings]').evaluate(root => {
-    const selectors = ['nav', '.ov-settings-back', '.ov-settings-search input', '.ov-settings-group',
-      '.vk-nav-item', '.vk-nav-item svg', '.ov-settings-heading h1', '.ov-appearance', '.ov-swatches button[aria-pressed=false]']
+    const selectors = ['.ov-settings-search input', '.ov-settings-group',
+      '.vk-nav-item', '.vk-nav-item svg', '.ov-appearance', '.ov-swatches button[aria-pressed=false]']
     return Object.fromEntries(selectors.map(selector => {
       const el = root.querySelector(selector)
       const style = getComputedStyle(el)
-      return [selector, [style.fontSize, style.fontWeight, style.lineHeight, el.clientWidth, el.clientHeight]]
+      return [selector, [style.fontSize, style.fontWeight, style.lineHeight, el.clientHeight]]
     }))
   })
   const nativeSize = await measurements()
@@ -44,11 +155,118 @@ export async function checkTheme(page, home, host) {
     await panel.locator(selector).click()
     await panel.locator(selector + '[aria-pressed=true]').waitFor()
     await active(page, expected).waitFor()
-    assert.deepEqual(await measurements(), nativeSize, id + ' must preserve host typography and navigation size')
+    await bar.waitFor()
+    const { width } = page.viewportSize()
+    assert.deepEqual(await bar.boundingBox(), { x: 0, y: 0, width, height: 40 })
+    const settings = await page.locator('[data-ov-settings]').boundingBox()
+    const heading = await page.locator('.ov-settings-heading h1').boundingBox()
+    const nav = await page.locator('[data-ov-settings] > nav').boundingBox()
+    assert.equal(settings.y, 40)
+    assert.equal(settings.x, (await bar.locator('[data-ov-rail]').boundingBox()).width)
+    assert.equal(settings.y + settings.height, (await page.locator('[data-ov-status]').boundingBox()).y)
+    assert(heading.x >= nav.x + nav.width && heading.y >= 0 && heading.y + heading.height <= settings.y)
+    assert.equal(await page.locator('.ov-settings-back').isVisible(), false)
+    const menu = await bar.locator('[data-ov-web-menu]').boundingBox()
+    assert(menu.x + menu.width > width - 12 && menu.x + menu.width <= width)
+    assert.equal(await page.locator('[data-windows-menu], [data-window-controls], html[data-windows-titlebar]').count(), 0)
+    const general = page.locator('[data-ov-settings-section="general"]')
+    assert(await general.evaluate(root => {
+      const card = root.querySelector('[data-slot="settings.general.group"]').parentElement
+      const marker = getComputedStyle(card.previousElementSibling, '::before')
+      const choice = root.querySelector('[data-ov-choice][aria-pressed=true]')
+      const accent = getComputedStyle(choice).borderColor
+      const toggles = root.querySelectorAll('[role=switch][aria-checked=true]:enabled')
+      return parseFloat(marker.width) > 0 && parseFloat(marker.height) > 0 &&
+        Array.from(toggles).every(toggle => getComputedStyle(toggle).backgroundColor === accent)
+    }))
+    assert.deepEqual(await measurements(), nativeSize, id + ' must preserve host typography and control heights')
     assert.equal(await page.locator('body[data-ds-dark-theme]').count(), Number(expected !== 'light'))
   }
   await page.emulateMedia({ colorScheme: 'light' })
   await choose('auto', 'light')
+  const filter = page.locator('[data-ov-settings] nav').getByRole('searchbox')
+  await filter.fill('gener')
+  await filter.evaluate(el => el.setSelectionRange(0, 2))
+  const edit = button(bar, 'Edit')
+  await edit.click()
+  await page.getByRole('menuitem', { name: 'Delete', exact: true }).click()
+  assert.equal(await filter.inputValue(), 'ner')
+  await edit.click()
+  await page.getByRole('menuitem', { name: 'Undo', exact: true }).click()
+  assert.equal(await filter.inputValue(), 'gener')
+  await filter.fill('')
+  await button(page, 'Back to chat').click()
+  const toggle = page.locator('[data-sidebar-toggle]')
+  await toggle.waitFor()
+  const rect = await toggle.boundingBox()
+  const sidebar = await page.locator('[data-slot="sidebar"] > div').boundingBox()
+  const rail = bar.locator('[data-ov-rail]')
+  const strip = await rail.boundingBox()
+  const plugins = button(page.locator('[data-slot=sidebar]'), 'Plugins')
+  const account = button(page, 'Account menu')
+  const gear = button(rail, 'Settings')
+  assert(rect.x >= sidebar.x + sidebar.width && rect.y >= 0 && rect.y + rect.height <= (await bar.boundingBox()).height)
+  assert(strip.x === 0 && strip.height === page.viewportSize().height)
+  for (const control of [plugins, account, gear]) {
+    const box = await control.boundingBox()
+    assert(box.x >= 0 && box.x + box.width <= strip.width)
+  }
+  assert((await gear.boundingBox()).y < (await account.boundingBox()).y)
+  const pencil = await edit.boundingBox()
+  assert(pencil.x + pencil.width <= (await button(bar, 'Application').boundingBox()).x)
+  await toggle.click()
+  await page.locator('[data-sidebar-collapsed] [data-sidebar-toggle] > svg:visible').waitFor()
+  const fold = bar.locator('[data-ov-panel-heading] button')
+  const checkDirectory = async (entry, id, selector) => {
+    await entry.click()
+    await page.locator('[data-ov-panel="' + id + '"]').waitFor()
+    const directory = page.locator(selector)
+    await directory.waitFor()
+    await bar.locator('[data-ov-panel-brand]').waitFor()
+    assert.equal((await page.locator('[data-global-panel]').boundingBox()).x, strip.width)
+    assert.equal(await toggle.isVisible(), false)
+    assert.equal(await account.isVisible(), true)
+    await fold.click()
+    await directory.waitFor({ state: 'hidden' })
+    assert.equal((await page.locator('[data-ov-status]').boundingBox()).x, strip.width)
+    await fold.click()
+    await directory.waitFor()
+  }
+  await checkDirectory(plugins, 'plugins', '[data-plugin-scroll-list]')
+  const panels = page.locator('[data-slot=sidebar]')
+  await checkDirectory(button(panels, 'Automation tasks'), 'schedules', '[data-testid=task-manager-page] input[type=search]')
+  // The host ships review as an optional bundle. 评审由宿主可选组件提供。
+  const review = button(panels, 'Code review')
+  if (await review.count()) await checkDirectory(review, 'forge-review', '[data-forge-review-list]')
+  const environment = button(panels, 'Environment variables')
+  const launch = await environment.boundingBox()
+  assert(launch.x >= 0 && launch.x + launch.width <= strip.width)
+  await checkDirectory(environment, 'settings', '[data-ov-settings] > nav')
+  const variables = page.locator('[data-ov-settings] [data-ov-environment]')
+  await variables.waitFor()
+  await checkSettingsInset(page)
+  await variables.locator('[data-scope=workspace]').click()
+  await variables.locator('[data-scope=workspace][aria-current=page]').waitFor()
+  await variables.locator('.vk-tabstrip-ink[data-visible=true]').waitFor()
+  await checkDirectory(gear, 'settings', '[data-ov-settings] > nav')
+  await button(rail, 'Back to chat').click()
+  await page.locator('[data-global-panel]:visible').waitFor({ state: 'hidden' })
+  await page.locator('[data-sidebar-collapsed] [data-sidebar-toggle]').click()
+  await page.waitForFunction(width => document.querySelector('[data-slot="sidebar"] > div')?.getBoundingClientRect().width === width, sidebar.width)
+  const viewport = page.viewportSize()
+  await page.setViewportSize({ width: 425, height: 780 })
+  const opener = page.locator('[data-sidebar-opener]')
+  assert.equal(await rail.isVisible(), false)
+  await opener.click()
+  await page.locator('[data-sidebar-drawer]:not([data-sidebar-collapsed]) [data-sidebar-toggle]').waitFor()
+  assert.equal(await opener.isVisible(), false)
+  await page.keyboard.press('Escape')
+  await opener.waitFor()
+  await page.setViewportSize(viewport)
+  await checkQuickSettings(page, bar)
+  await button(bar, 'Application').click()
+  await page.getByRole('menuitem', { name: 'Settings', exact: true }).click()
+  await panel.waitFor()
   await page.emulateMedia({ colorScheme: 'dark' })
   await active(page, 'dark').waitFor()
   await page.emulateMedia({ colorScheme: 'light' })
@@ -77,12 +295,15 @@ export async function checkTheme(page, home, host) {
   await panel.getByRole('switch').click()
   await page.locator('html:not([data-ov-skin])[data-ov-square]').waitFor()
   await panel.locator('.ov-skin-title button').waitFor({ state: 'detached' })
+  await bar.waitFor({ state: 'detached' })
+  assert.equal((await page.locator('[data-ov-settings]').boundingBox()).y, 0)
   assert.equal(await nativeLight(page).getAttribute('aria-pressed'), 'true')
   assert.equal(await page.locator('body[data-ds-dark-theme]').count(), 0)
   await choose('command')
   await checkTokens()
   await page.screenshot({ path: path.join(home, 'theme.png') })
   await returnToModels(page)
+  await checkSettingsInset(page)
   console.log('Vulcan themes and', expected.length, 'host tokens passed')
 }
 

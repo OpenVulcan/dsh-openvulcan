@@ -5,7 +5,7 @@ import './versions.mjs'
 
 const stage = 'dist/package'
 await mkdir(stage + '/lib', { recursive: true })
-for (const file of ['package.json', 'cordis.patch.yml', 'lib/index.js', 'lib/models.js', 'lib/theme.js', 'lib/client.js']) {
+for (const file of ['package.json', 'cordis.patch.yml', 'lib/index.js', 'lib/models.js', 'lib/theme.js', 'lib/environment.js', 'lib/client.js']) {
   await copyFile('packages/openvulcan/' + file, stage + '/' + file)
 }
 await cp('packages/openvulcan/icons', stage + '/icons', { recursive: true })
@@ -19,7 +19,7 @@ for (const file of await readdir(locale, { withFileTypes: true })) {
     await copyFile(locale + '/' + file.name, stage + '/locale/control/' + file.name)
   }
 }
-for (const file of ['README.md', 'LICENSE']) await copyFile(file, stage + '/' + file)
+for (const file of ['README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md']) await copyFile(file, stage + '/' + file)
 const [pkg] = JSON.parse(execSync('npm pack --json --ignore-scripts --pack-destination ..', {
   cwd: stage, encoding: 'utf8',
 }))

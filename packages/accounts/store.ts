@@ -2,7 +2,8 @@ import type { Credential, CredentialStore } from '@earendil-works/pi-ai'
 import { credentialKey, credentialKeyId, credentialKeyScope, type CredentialProvider, type CredentialRecord } from '@deepseek-ai/dsh-credentials'
 import { randomUUID } from 'node:crypto'
 import { object } from '../provider-chatgpt/protocol.ts'
-import { accountPrefix, originalScope, type AccountSource } from './contracts.ts'
+import { isMiniMax } from './minimax.ts'
+import { isStepPlan, accountPrefix, originalScope, type AccountSource } from './contracts.ts'
 
 type Store = Pick<CredentialProvider, 'listRecords' | 'readRecord' | 'deleteRecord' | 'modifyRecord'>
 
@@ -65,7 +66,11 @@ export async function accountRecords(store: Store, sources: AccountSource[]) {
     const record = await store.readRecord(item.key)
     if (!record) continue
     if (owner === scope) {
-      rows.push(saved(id, record).profile)
+      const { profile, auth } = saved(id, record)
+      // Old MiniMax device flows wrote a placeholder before authorization.
+      // 旧版 MiniMax 登录会预写空账号，读取时忽略，不改写用户凭据。
+      if ((isMiniMax(profile.provider) || isStepPlan(profile.provider)) && !auth) continue
+      rows.push(profile)
       continue
     }
     const source = sources.find(source => source.id === id)
@@ -77,9 +82,18 @@ export async function accountRecords(store: Store, sources: AccountSource[]) {
   return { rows, names, native }
 }
 
-export async function add(store: Store, provider: string, binding: string, name: unknown, auth?: Credential) {
-  const row = { id: accountPrefix + randomUUID(), provider, binding, label: label(name) }
+export function newProfile(provider: string, binding: string, name: unknown): Profile {
+  return { id: accountPrefix + randomUUID(), provider, binding, label: label(name) }
+}
+
+export function add(store: Store, provider: string, binding: string, name: unknown, auth?: Credential) {
+  return saveNew(store, newProfile(provider, binding, name), auth)
+}
+
+export async function saveNew(store: Store, row: Profile, auth?: Credential, signal?: AbortSignal) {
+  if ((isMiniMax(row.provider) || isStepPlan(row.provider)) && !auth) throw new Error('Provider requires credentials.')
   await store.modifyRecord(key(row.id), async prior => {
+    signal?.throwIfAborted()
     if (prior) throw new Error('Account already exists.')
     return pack(row, auth)
   })

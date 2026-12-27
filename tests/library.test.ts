@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { Context } from '@deepseek-ai/cordis'
 import { installDetails } from '../packages/harness/details.ts'
 import type { SettingsPathOpView } from '@deepseek-ai/dsh-settings/types'
-import { brandsFor } from '../packages/model-manager/brands.ts'
+import { brandsFor, moveProvider, providerRail } from '../packages/model-manager/brands.ts'
 import { groupsFor, type Directory } from '../packages/harness/directory.ts'
 import { setDefault, type Snapshot } from '../packages/harness/settings.ts'
 
@@ -36,6 +36,27 @@ test('model groups preserve hidden rows, provider identity and per-route visibil
   assert.deepEqual(matching('  NaTiVe/shared  '), groups.filter(group => group.id === 'native'))
   assert.deepEqual(matching('other'), groups.filter(group => group.id === 'native'))
   assert.deepEqual(matching('hidden').flatMap(group => group.models), [hidden])
+})
+
+test('provider order keeps hidden slots, restores returning providers and appends new brands', () => {
+  const all = ['a', 'b', 'c', 'd'].map(id => ({ id, name: id, services: [] }))
+  const initial = providerRail(all, all)
+  assert.deepEqual(initial.brands, all)
+  const visible = all.filter(b => ['a', 'c', 'd'].includes(b.id))
+  const { order, brands } = providerRail(all, visible, ['a', 'b', 'missing', 'c', 'b'])
+  assert.deepEqual(order, ['a', 'b', 'missing', 'c', 'd'])
+  const up = moveProvider(order, brands, 'd', 'a', false)
+  assert.deepEqual(up, ['d', 'b', 'missing', 'a', 'c'])
+  const available = [...all, { id: 'missing', name: 'Back', services: [] }]
+  const restored = providerRail(available, available, up)
+  assert.deepEqual(restored.brands.map(b => b.id), ['d', 'b', 'missing', 'a', 'c'])
+  const down = moveProvider(order, brands, 'a', 'd', true)
+  assert.deepEqual(down, ['c', 'b', 'missing', 'd', 'a'])
+  assert.equal(moveProvider(order, brands, 'a', 'c', false), undefined)
+  assert.equal(moveProvider(order, brands, 'c', 'a', true), undefined)
+  assert.equal(moveProvider(order, brands, 'a', 'a', true), undefined)
+  assert.equal(moveProvider(order, brands, 'b', 'd', true), undefined)
+  assert.deepEqual(order, ['a', 'b', 'missing', 'c', 'd'])
 })
 
 function session() {

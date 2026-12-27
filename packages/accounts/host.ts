@@ -6,13 +6,14 @@ import { planListing } from '../provider-chatgpt/adapter.ts'
 import type { PlanAccount } from '../provider-chatgpt/account.ts'
 import { planId } from '../provider-chatgpt/contracts.ts'
 import { object } from '../provider-chatgpt/protocol.ts'
-import { goSupplementId, accountPath, usagePath, type AccountDirectory } from './contracts.ts'
+import { goSupplementId, accountPath, usagePath, platformUsage, type AccountDirectory } from './contracts.ts'
 import type { Catalog } from '../model-catalog/runtime.ts'
 import { accountUsage, UsageLoginRequired } from './usage.ts'
+import { withLimits } from './services.ts'
 import { linkedGoStore, nativeAccount, sources, type Source } from './native.ts'
 import { ProviderLogin } from './login.ts'
-import { platformId, platformKey, type PlatformLogin } from './deepseek.ts'
-import { accountRecords, add, isolated, label, planKey, remove, rename, setOriginalName, type Profile } from './store.ts'
+import { platformId, platformKey, platformQuota, type PlatformLogin } from './deepseek.ts'
+import { accountRecords, add, isolated, label, newProfile, planKey, remove, rename, saveNew, setOriginalName, type Profile } from './store.ts'
 
 interface Mounted {
   profile: Profile
@@ -38,6 +39,11 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
   }
   function mount(row: Profile, source: Source) {
     if (source.binding !== row.binding || disposed) return
+    if (source.gateway || source.supplement) {
+      const limits = ctx.openvulcanControl.serviceLimits.get()
+      source = { ...source, gateway: source.gateway && withLimits(source.gateway, limits),
+        supplement: source.supplement && withLimits(source.supplement, limits) }
+    }
     const snapshot = JSON.stringify([source.config, source.gateway, source.supplement, source.reference, row.binding])
     const previous = mounted.get(row.id)
     if (previous?.snapshot === snapshot) {
@@ -47,7 +53,7 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
       }
       return
     }
-    unmount(row.id)
+    if (previous) unmount(row.id)
     if (row.provider === planId) {
       mounted.set(row.id, { profile: row, snapshot, ...mountPlan(row) })
       return
@@ -91,6 +97,15 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
     }
   }
 
+  function uniqueName(rows: Profile[], names: Map<string, string>, provider: string, value: unknown, except?: string) {
+    const text = label(value)
+    const normalized = text.toLowerCase()
+    if ((except !== provider && names.get(provider)?.toLowerCase() === normalized) ||
+      rows.some(row => row.id !== except && row.provider === provider &&
+        row.label.toLowerCase() === normalized)) throw new Error('Duplicate account name.')
+    return text
+  }
+
   async function command(body: Record<string, unknown>): Promise<AccountDirectory> {
     const available = sources(ctx, catalog)
     const { rows, names, native } = await accountRecords(store, available)
@@ -100,14 +115,7 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
     reconcile(rows, available)
     if (body.action !== 'status' && !ctx.settings.writable) throw new Error('Read-only profile.')
     const target = rows.find(row => row.id === body.id)
-    const name = (provider: string, except?: string) => {
-      const text = label(body.label)
-      const normalized = text.toLowerCase()
-      if ((except !== provider && names.get(provider)?.toLowerCase() === normalized) ||
-        rows.some(row => row.id !== except && row.provider === provider &&
-          row.label.toLowerCase() === normalized)) throw new Error('Duplicate account name.')
-      return text
-    }
+    const name = (provider: string, except?: string) => uniqueName(rows, names, provider, body.label, except)
     switch (body.action) {
       case 'status': break
       case 'name-original': {
@@ -127,17 +135,28 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
         if (value && (!source.key || !value.ok)) throw new Error('Invalid API key.')
         if (!value && source.id !== planId && !source.oauth && !source.interactive) throw new Error('Missing API key.')
         const device = body.method === 'oauth'
+        if (source.deviceLogin && !device && !value) throw new Error('Missing API key.')
         if (body.method !== undefined && (!device || !source.deviceLogin || value || login.challenge)) throw new Error('Invalid sign-in.')
+        if (device) {
+          // Wait outside the command queue. Recheck the binding and name before a single credential write.
+          // 授权等待不占用命令队列，写入账号和凭据前重新确认入口及名称。
+          const row = newProfile(source.id, source.binding, name(source.id))
+          login.device(row, (auth, signal) => serialize(async () => {
+            signal.throwIfAborted()
+            const current = sources(ctx, catalog)
+            const live = current.find(s => s.id === row.provider && s.binding === row.binding && s.deviceLogin)
+            if (!live || disposed || !ctx.settings.writable) throw new Error('Login target changed.')
+            const records = await accountRecords(store, current)
+            uniqueName(records.rows, records.names, row.provider, row.label)
+            await saveNew(store, row, auth, signal)
+            try { mount(row, live) }
+            catch { await remove(store, row.id); throw new Error('Cannot mount account.') }
+          }), () => notify(row.id))
+          break
+        }
         const row = await add(store, source.id, source.binding, name(source.id),
           value?.ok ? { type: 'api_key', key: value.value } : undefined)
-        try {
-          mount(row, source)
-          if (device) {
-            const provider = mounted.get(row.id)?.provider
-            if (!provider) throw new Error('Login unavailable.')
-            login.start(row.id, provider, isolated(store, row), 'oauth', () => notify(row.id))
-          }
-        }
+        try { mount(row, source) }
         catch { unmount(row.id); await remove(store, row.id); throw new Error('Cannot mount account.') }
         rows.push(row)
         break
@@ -196,7 +215,7 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
         if (!target || !route?.provider || !source || !(body.method === 'oauth' ? source.oauth
           : body.method === 'api_key' && source.interactive)) throw new Error('Unsupported login.')
         if (source.deviceLogin && (await isolated(store, target).read(target.id))?.type === 'api_key') {
-          throw new Error('Add a separate MiniMax account for device login.')
+          throw new Error('Add a separate account for device login.')
         }
         login.start(target.id, route.provider, isolated(store, target),
           body.method === 'oauth' ? 'oauth' : 'api_key', () => notify(target.id))
@@ -207,12 +226,19 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
         login.answer(target.id, body.step, body.input)
         break
       }
-      case 'cancel': login.cancel(); break
+      case 'cancel':
+        if (body.id !== undefined && body.id !== login.challenge?.id) throw new Error('Login changed.')
+        login.cancel()
+        break
       default: throw new Error('Unknown operation.')
     }
     return {
-      sources: available.map(({ gateway, supplement: _, config: _config, reference: _ref, environment: _env, ...source }) =>
-        ({ ...source, models: gateway?.models.map(({ id, name, input }) => ({ id, name, inputModalities: input })), originalLabel: names.get(source.id),
+      sources: available.map(({ gateway, supplement, config: _config, mediaBase: _base, reference: _ref, environment: _env, ...source }) =>
+        ({ ...source,
+          usage: source.id === platformId ? platformUsage : source.usage,
+          modelLimits: (gateway ?? supplement) && Object.fromEntries((gateway ?? supplement)!.models.map(m =>
+            [m.id, { contextWindow: m.maxContextWindow, maxTokens: m.maxOutputTokens }])),
+          models: gateway?.models.map(({ id, name, input }) => ({ id, name, inputModalities: input })), originalLabel: names.get(source.id),
           nativeCredential: ownsRecord({ ...source, reference: _ref }) || undefined })),
       accounts: await Promise.all(rows.map(async row => {
         const item = mounted.get(row.id)
@@ -227,11 +253,12 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
   }
 
   let tail = Promise.resolve()
-  const enqueue = (body: Record<string, unknown>) => {
-    const result = tail.then(() => command(body))
+  function serialize<T>(operation: () => Promise<T>) {
+    const result = tail.then(operation)
     tail = result.then(() => {}, () => {})
     return result
   }
+  const enqueue = (body: Record<string, unknown>) => serialize(() => command(body))
   const refresh = () => { void enqueue({ action: 'status' }).catch(() => ctx.logger.warn('Cannot load OpenVulcan accounts.')) }
   let lastVisibility = JSON.stringify(flags())
   ctx.on('loader/volatile-update', () => {
@@ -258,11 +285,15 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
         const item = mounted.get(id)
         const route = () => sources(ctx, catalog).find(s => s.id === (item?.profile.provider ?? id))
         const source = route()
-        if (!source?.usage || (source.managed && !item) || (item && item.profile.binding !== source.binding)) {
+        if (!source || (!source.usage && source.id !== platformId) || (source.managed && !item) || (item && item.profile.binding !== source.binding)) {
           return new Response(null, { status: 409, headers })
         }
         try {
-          const quota = await accountUsage(store, source, id === goSupplementId ? undefined : item?.profile, request.signal)
+          const account = source.id === platformId && !item ? ctx.get('deepseekAccount') : undefined
+          const quota = source.id !== platformId
+            ? await accountUsage(store, source, id === goSupplementId ? undefined : item?.profile, request.signal)
+            : item ? await item.platform?.quota() : account && await platformQuota(account)
+          if (!quota) throw new UsageLoginRequired()
           const live = route()
           if (disposed || mounted.get(id) !== item || live?.binding !== source.binding || live.usage !== source.usage
             || live.reference !== source.reference) return new Response(null, { status: 409, headers })
@@ -288,6 +319,7 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
   refresh()
   return {
     refresh,
+    service: (id: string) => mounted.get(id)?.profile.provider ?? id,
     lookup: (id: string) => mounted.get(id)?.plan,
     plans: () => [...mounted.values()].flatMap(item => item.plan ? [item.plan] : []),
   }

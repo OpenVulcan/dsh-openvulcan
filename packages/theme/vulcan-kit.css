@@ -369,3 +369,69 @@ html[data-ov-skin] [data-ov-settings] {
   .vk-ms-scope > span { color: var(--vk-ink-2); font-size: var(--vk-fs-xs); font-weight: 600; }
   .vk-ms-scope > small { flex-basis: 100%; color: var(--vk-ink-2); font-size: var(--vk-fs-xs); }
 }
+html[data-ov-skin] nav[aria-label]:has(> div > div > button[data-index][aria-label]) {
+  --vk-u: calc(calc(1 * var(--vk-unit)) / 3.25);
+  --vk-bw: 1px;
+  --vk-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --vk-t-fast: 120ms;
+  --vk-unit: 13px; --vk-fs-sm: var(--vk-unit); --vk-fs-xs: 12px;
+  --vk-raised: var(--dsw-alias-bg-layer-2); --vk-shadow-2: var(--dsw-shadow-lv3);
+  --vk-lh-ui: 1.45;
+  --vk-pn-rest: calc(var(--vk-u) * 2);
+  --vk-pn-active: calc(var(--vk-u) * 3.5);
+  --vk-pn-comb: calc(var(--vk-u) * 4);
+  --vk-pn-focus: calc(var(--vk-u) * 5.5);
+  --turn-preview-height: calc(var(--vk-fs-sm) * 3 + var(--vk-fs-xs) * 9 + 28px);
+  button[data-index]::before { transform: translateY(-50%); }
+  button[data-index]::before {
+    width: var(--vk-pn-rest);
+    height: 2px;
+    background: var(--vk-line-strong);
+    transition: width var(--vk-t-fast) var(--vk-ease), background-color var(--vk-t-fast) var(--vk-ease);
+  }
+  button[data-index]:where([aria-current="true"])::before { width: var(--vk-pn-active); background: var(--vk-ink); }
+  /* Hovering the rail spreads every tick into a comb; the pointed tick extends furthest in the ember accent. */
+  /* 悬停轨道时所有刻度展开成梳齿；指向的刻度以余烬强调色伸得最长。 */
+  &:hover button[data-index]::before { width: var(--vk-pn-comb); }
+  &:hover button[data-index]:where([aria-current="true"])::before { width: calc(var(--vk-pn-comb) + var(--vk-u)); }
+  button[data-index]:hover::before,
+  button[data-index]:focus-visible::before,
+  &:hover button[data-index]:hover::before { width: var(--vk-pn-focus); background: var(--vk-ember); }
+  > [role="tooltip"][style*="--turn-preview-center"] {
+    position: absolute;
+    left: calc(var(--vk-pn-focus) + var(--vk-u) * 5.5);
+    width: min(320px, calc(100vw - 48px));
+    display: grid;
+    gap: calc(var(--vk-u) * 1.5);
+    padding: calc(var(--vk-u) * 2.5) calc(var(--vk-u) * 3);
+    border: var(--vk-bw) solid var(--vk-line-strong);
+    border-left: 2px solid var(--vk-ember);
+    background: var(--vk-raised);
+    box-shadow: var(--vk-shadow-2);
+    color: var(--vk-ink);
+    pointer-events: none;
+  }
+  > [role="tooltip"][style*="--turn-preview-center"] > :first-child {
+    display: -webkit-box;
+    overflow: hidden;
+    font-size: var(--vk-fs-sm);
+    font-weight: 600;
+    line-height: var(--vk-lh-ui);
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  > [role="tooltip"][style*="--turn-preview-center"] > :nth-child(2) {
+    display: -webkit-box;
+    overflow: hidden;
+    color: var(--vk-ink-2);
+    font-size: var(--vk-fs-xs);
+    line-height: var(--vk-lh-ui);
+    overflow-wrap: anywhere;
+    white-space: pre-line;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 6;
+  }
+  > [role="tooltip"][style*="--turn-preview-center"] > :nth-child(2) { margin-top: 0; }
+  @media (prefers-reduced-motion: reduce) { button[data-index]::before { transition: none; } }
+}

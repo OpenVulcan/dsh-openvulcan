@@ -74,6 +74,29 @@ export function configuredGroups(groups: Group[], profiles: Map<string, Profile>
   return [...result.values()]
 }
 
+// Search and temporary disconnections must not shift the other providers' saved slots.
+// 搜索和临时断开连接都保留其余供应商的排序位置。
+export function providerRail(all: Brand[], visible: Brand[], saved: readonly string[] = []) {
+  const order = [...new Set([...saved, ...all.map(b => b.id)])]
+  const byId = new Map(visible.map(b => [b.id, b]))
+  const brands = order.flatMap(id => byId.get(id) ?? [])
+  return { order, brands }
+}
+
+export function moveProvider(order: string[], visible: Brand[], from: string, to: string, after: boolean) {
+  const ids = visible.map(b => b.id)
+  const source = ids.indexOf(from)
+  const target = ids.indexOf(to)
+  if (source < 0 || target < 0 || source === target) return
+  const insertion = target + Number(after) - Number(source < target)
+  if (insertion === source) return
+  ids.splice(source, 1)
+  ids.splice(insertion, 0, from)
+  const moved = new Set(ids)
+  let index = 0
+  return order.map(id => moved.has(id) ? ids[index++]! : id)
+}
+
 export function brandsFor(groups: Group[], directory: AccountDirectory | undefined, query: string, label?: (service: Service) => string) {
   const sources = new Map(directory?.sources.map(s => [s.id, s]))
   const routes = new Map(groups.map(g => [g.id, g]))
@@ -98,7 +121,7 @@ export function brandsFor(groups: Group[], directory: AccountDirectory | undefin
       const route = extras.get(account.id)?.blocked ? undefined : routes.get(account.id)
       const group = route ?? { id: account.id, name, models: [] }
       const include = all || (account.label && matches(account.label))
-      const models = include ? group.models : group.models.filter(m => matches(m.name, m.id, m.key))
+      const models = include ? group.models : group.models.filter(m => !m.serviceHidden && matches(m.name, m.id, m.key))
       if (include || models.length) service.routes.push({ group: { ...group, models }, label: account.label })
     }
     if (!service.routes.length) continue

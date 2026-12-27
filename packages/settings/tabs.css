@@ -1,0 +1,37 @@
+.ov-toolbar {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--dsw-alias-bg-layer-2);
+  padding: 6px 0;
+  border-bottom: 1px solid var(--dsw-alias-settings-card-stroke);
+}
+.ov-toolbar nav { min-width: 0; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: thin; }
+.ov-toolbar button {
+  border: none;
+  background: transparent;
+  margin: 0;
+  font: inherit;
+  white-space: nowrap;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  padding: 7px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.ov-toolbar button:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.ov-toolbar [aria-current] {
+  color: var(--dsw-alias-state-business-primary);
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  font-weight: 600;
+}
+.ov-toolbar button:focus-visible { outline-offset: -2px; }
+@container (max-width: 700px) {
+  .ov-toolbar { gap: 6px; }
+  .ov-toolbar button { padding: 6px 8px; }
+}
+.ov-toolbar .vk-tabstrip { min-width: 0; overflow-x: auto; }

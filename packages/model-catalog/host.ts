@@ -5,6 +5,7 @@ import type {} from '@deepseek-ai/dsh-text-to-speech'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { builtinProviders, getBuiltinModels } from '@earendil-works/pi-ai/providers/all'
+import { applyManifest, localInfo } from '../media/local.ts'
 import type { MediaProvider } from '../media/catalog.ts'
 import type { NativeCatalog } from '../harness/native.ts'
 import { planId } from '../provider-chatgpt/contracts.ts'
@@ -44,7 +45,7 @@ export function nativeModels(catalog: Pick<Catalog, 'info'>): NativeCatalog {
   }))
 }
 
-export function installCatalog(ctx: Context, onChange: () => void, media: () => Promise<MediaProvider[]>) {
+export function installCatalog(ctx: Context, onChange: () => void, media: (support: boolean) => Promise<MediaProvider[]>) {
   const home = resolve(process.env.DSH_HOME || join(homedir(), '.dsh'))
   let active = true
   let speakers: (() => { id: string; name: string }[]) | undefined
@@ -62,7 +63,7 @@ export function installCatalog(ctx: Context, onChange: () => void, media: () => 
   // Startup never waits on npm. Reading the model directory also discovers external npx updates.
   // 启动不等待网络，打开目录时同时读取 npx 更新的缓存。
   void catalog.sync()
-  ctx.inject(['connection'], child => {
+  ctx.inject(['connection', 'settings', 'credentials'], child => {
     child.effect(() => child.connection.fetch.register({
       path: catalogPath, methods: ['POST'], requestBody: 'buffered',
       async fetch(request) {
@@ -74,9 +75,18 @@ export function installCatalog(ctx: Context, onChange: () => void, media: () => 
           if (body.action === 'speakers') {
             return Response.json(speakers?.() ?? [], { headers: { 'Cache-Control': 'no-store' } })
           }
+          if (body.action === 'local-media') {
+            const response = body.mode === 'read' ? await localInfo(child, catalog)
+              : body.mode === 'preview' || body.mode === 'save'
+                ? await applyManifest(child, catalog, body.manifest, body.revision, body.digest,
+                  body.mode === 'save' ? () => request.signal.throwIfAborted() : undefined)
+                : undefined
+            if (!response) return new Response(null, { status: 400 })
+            return Response.json(response, { headers: { 'Cache-Control': 'no-store' } })
+          }
           if (body.action === 'media') {
             await catalog.restore()
-            return Response.json(await media(), { headers: { 'Cache-Control': 'no-store' } })
+            return Response.json(await media(body.support === true), { headers: { 'Cache-Control': 'no-store' } })
           }
           if (body.action === 'status') await catalog.restore()
           else if (body.action === 'update') await catalog.sync()

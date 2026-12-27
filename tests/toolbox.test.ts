@@ -44,7 +44,8 @@ async function harness(t: TestContext, policy: 'ask' | 'never' = 'ask') {
     available: async () => state.available, help: async data => ({ help: data }),
     run: async data => { state.runs++; return data },
   }
-  const invalidate = installToolbox(ctx, [extension])
+  const { register, invalidate } = installToolbox(ctx)
+  const primary = ctx.inject(['tools'], scope => register(scope, [extension]))
   await ctx.fiber.await()
   let seq = 0
   async function execute(args: unknown, callId = 'call-' + seq++) {
@@ -56,7 +57,7 @@ async function harness(t: TestContext, policy: 'ask' | 'never' = 'ask') {
     assert(result)
     return result
   }
-  return { ctx, state, events, offsets, execute, invalidate, extension, permission }
+  return { ctx, state, events, offsets, execute, invalidate, extension, permission, primary, register }
 }
 
 test('one generic tool, strict root, nested parameters, read-only help and approval per run', async t => {
@@ -75,6 +76,30 @@ test('one generic tool, strict root, nested parameters, read-only help and appro
   assert.equal(state.asks, 2)
   assert.deepEqual(offsets, [0, 2])
   assert.equal(events.length, 4)
+})
+
+test('independent features share one dispatcher, withdraw skills on disable and can restart', async t => {
+  const { ctx, primary, register, extension, execute } = await harness(t)
+  const secondary = { ...extension, name: 'env', skill: { ...extension.skill, name: 'demo-environment' } }
+  const enable = () => ctx.inject(['tools'], scope => register(scope, [secondary]))
+  const other = enable()
+  await ctx.fiber.await()
+  assert.deepEqual(ctx.tools.getAll().map(tool => tool.name), [name])
+  assert(await ctx.skills.get(secondary.skill.name))
+  await primary.dispose()
+  assert.equal(await ctx.skills.get(extension.skill.name), undefined)
+  assert.equal((await execute(help)).isError, true)
+  assert.equal((await execute({ ...help, name: secondary.name })).isError, false)
+  await other.dispose()
+  await ctx.fiber.await()
+  assert.equal(await ctx.skills.get(secondary.skill.name), undefined)
+  assert.equal(ctx.tools.getAll().length, 0)
+  const again = enable()
+  await again.await()
+  await ctx.fiber.await()
+  assert(await ctx.skills.get(secondary.skill.name))
+  assert.deepEqual(ctx.tools.getAll().map(tool => tool.name), [name])
+  await again.dispose()
 })
 
 test('Full access runs directly with prompts disabled, once per distinct tool call', async t => {

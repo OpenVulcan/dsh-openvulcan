@@ -55,6 +55,9 @@ export function imageTurn(body, tools, response, log) {
   const full = history.includes('OpenVulcan integration full')
   const prefix = full ? 'call_full_' : 'call_ov_'
   const outputs = body.input.filter(e => e.type === 'function_call_output' && e.call_id.startsWith(prefix))
+  if (full && outputs.length === steps.length && body.input.some(e => e.call_id?.startsWith('call_local_'))) {
+    return localTurn(body, response, log)
+  }
   const step = outputs.length
   const answer = JSON.stringify(outputs.at(-1)?.output ?? '')
   const visible = JSON.stringify(tools).includes(name)
@@ -80,10 +83,53 @@ export function imageTurn(body, tools, response, log) {
   }
   if (step === 3) assert(answer.includes('ov-generated.png'))
   if (step === 4) assert(answer.includes('ov-edited.png'))
-  if (!steps[step]) return
+  if (!steps[step]) return full ? localTurn(body, response, log) : undefined
   const [tool, args] = steps[step]
   const payload = JSON.stringify(args)
   return toolRequest(response, prefix + step, tool, full ? payload.replaceAll('ov-', 'full-ov-') : payload)
+}
+
+// Real bundled skills and settings, simulated model decisions and provider endpoint.
+// 实际加载两个内置技能，配置和执行共用隔离宿主，仅模拟模型决策和供应商接口。
+function localTurn(body, response, log) {
+  const prefix = 'call_local_'
+  const outputs = body.input.filter(e => e.type === 'function_call_output' && e.call_id.startsWith(prefix))
+  const next = (tool, args) => toolRequest(response, prefix + outputs.length, tool, JSON.stringify(args))
+  const call = (name, type, params = {}) => next('vulcan_tools_call', { name, type, params })
+  assert(!JSON.stringify(body.input).includes('local-test-only'))
+  const last = outputs.at(-1)?.output
+  if (!outputs.length) return next('skill', { name: 'openvulcan-media-run' })
+  if (outputs.length === 1) {
+    assert(last.includes('media_run'))
+    return call('media_run', 'help')
+  }
+  if (outputs.length === 2) {
+    const row = JSON.parse(last).routes.find(r => r.model === 'demo-lookup')
+    assert.equal(row.account, 'ov-fixture')
+    return call('media_run', 'run', { id: row.id, prompt: 'Media fixture' })
+  }
+  if (outputs.length === 3) {
+    assert.equal(JSON.parse(last).result.probe, true)
+    return next('skill', { name: 'openvulcan-media-config' })
+  }
+  if (outputs.length === 4) {
+    assert(last.includes('media_config'))
+    return call('media_config', 'help')
+  }
+  const info = JSON.parse(outputs.find(e => e.call_id === prefix + '4').output)
+  const rule = info.manifest.routes.find(r => r.model === 'demo-lookup')
+  assert(info.targets.some(t => t.account === rule.account))
+  const patch = { revision: info.revision, upsert: [{ ...rule, id: 'lookup-two', model: 'other-lookup' }] }
+  if (outputs.length === 5) return call('media_config', 'help', patch)
+  const preview = JSON.parse(outputs.find(e => e.call_id === prefix + '5').output)
+  assert.deepEqual(preview.insert, ['lookup-two'])
+  if (outputs.length === 6) return call('media_config', 'run', { ...patch, digest: preview.digest })
+  if (outputs.length === 7) {
+    assert.equal(JSON.parse(last).saved, true)
+    return call('media_run', 'help')
+  }
+  assert.deepEqual(JSON.parse(last).routes.map(r => r.model), ['demo-lookup'])
+  log({ endpoint: 'local-skill-complete' })
 }
 
 export function toolRequest(response, id, tool, args) {

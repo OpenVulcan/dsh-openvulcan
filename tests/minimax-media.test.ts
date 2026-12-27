@@ -1,5 +1,6 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
+import { seedCatalog } from './seed-catalog.ts'
 import dns from 'node:dns/promises'
 import https from 'node:https'
 import { syncBuiltinESMExports } from 'node:module'
@@ -20,7 +21,7 @@ import { sources } from '../packages/accounts/native.ts'
 import { add, remove } from '../packages/accounts/store.ts'
 import {
   miniMaxAvailableAccounts, miniMaxCredential, miniMaxExtension, miniMaxSpeech,
-  mediaKey, boundedBody, miniMaxDownload
+  mediaKey, boundedBody, downloadMedia
 } from '../packages/media/minimax.ts'
 import { mediaProviders } from '../packages/media/catalog.ts'
 import { imageExtension } from '../packages/media/index.ts'
@@ -98,7 +99,7 @@ test('media accounts keep regions and credential precedence isolated and reject 
 test('media catalog lists configured candidates while skills expose only enabled models', async () => {
   const { ctx, env } = configured()
   const flags: Record<string, boolean> = {}
-  const catalog = { provider: (id: string) => id === 'minimax' ? source : undefined }
+  const catalog = { info: () => ({ version: '', toolVersion: 1, providers: [] }), provider: (id: string) => id === 'minimax' ? source : undefined }
   const tool = miniMaxExtension(ctx, catalog, () => flags, 'vision')
   const cards = await mediaProviders(ctx, catalog)
   assert.equal(cards.length, 1)
@@ -116,7 +117,7 @@ test('media catalog lists configured candidates while skills expose only enabled
 test('pay-as-you-go credentials expose creation tools while coding-plan-only tools require their own key', async () => {
   const { ctx, env } = configured()
   env.set('MINIMAX_CN_API_KEY', 'sk-api-payg-fixture')
-  const catalog = { provider: (id: string) => id === 'minimax' ? source : undefined }
+  const catalog = { info: () => ({ version: '', toolVersion: 1, providers: [] }), provider: (id: string) => id === 'minimax' ? source : undefined }
   assert.deepEqual(await miniMaxAvailableAccounts(ctx, 'minimax-cn', 'vision'), [])
   assert.deepEqual(await miniMaxAvailableAccounts(ctx, 'minimax-cn', 'search'), [])
   assert.equal((await miniMaxAvailableAccounts(ctx, 'minimax-cn', 'speech')).length, 1)
@@ -150,7 +151,7 @@ async function workspace(t: TestContext) {
   })
   const exec = { signal: new AbortController().signal, agent: { session: {} } } as ToolRunContext
   const flags = Object.fromEntries(source.media![0]!.models.map(model => [mediaKey('minimax-cn', model), true]))
-  const catalog = { provider: (id: string) => id === 'minimax' ? source : undefined }
+  const catalog = { info: () => ({ version: '', toolVersion: 1, providers: [] }), provider: (id: string) => id === 'minimax' ? source : undefined }
   return { home, ctx, exec, flags, catalog, state, records }
 }
 
@@ -274,7 +275,7 @@ test('media downloads pin public DNS, never send credentials and save the select
     assert.equal(target.searchParams.get('file_id'), 'video')
     return Response.json({ base_resp, file: { download_url: 'https://cdn.example.com/out.mp4' } })
   })
-  await assert.rejects(miniMaxDownload('https://private.example.com/probe', exec.signal))
+  await assert.rejects(downloadMedia('https://private.example.com/probe', exec.signal))
   assert.equal(delivered.length, 0)
   const tool = miniMaxExtension(ctx, catalog, () => flags, 'video_gen')
   await tool.run({ provider: 'minimax-cn', account: 'minimax-cn', model: 'MiniMax-Hailuo-2.3',
@@ -298,14 +299,13 @@ test('MiniMax search and speakers register with the native host and withdraw on 
   const search = { action: 'search', name: 'Search', id: 'coding-plan-search', billing: 'plan' }
   const speech = { action: 'speech', name: 'Speak', id: 'speech-2.8-hd', billing: 'api' }
   const media = [{ providerId: id, models: [search, speech] }]
-  const catalog = { info: () => ({ providers: [{ installed: { media } }] }) }
   const flags: Record<string, boolean> = {}
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
     assert.equal(url, 'https://api.minimaxi.com/v1/coding_plan/search')
     assert.deepEqual(JSON.parse(String(init.body)), { q: 'example' })
     return Response.json({ base_resp: { status_code: 0 }, organic: [{ title: 'Example', link: 'https://example.com' }] })
   })
-  const refresh = installNativeExtensions(host, catalog, () => flags)
+  const refresh = installNativeExtensions(host, seedCatalog(), () => flags)
   await host.plugin(WebRuntime, { searchProvider: nativeExtensionId(id, search.action, search.id, id) })
   await host.plugin(TextToSpeech, { defaultProvider: nativeExtensionId(id, speech.action, speech.id, id) })
   await refresh()

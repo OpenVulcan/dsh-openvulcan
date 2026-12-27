@@ -1,0 +1,116 @@
+.ov-env {
+  --env-line: var(--dsw-alias-settings-card-stroke);
+  --env-accent: var(--dsw-alias-state-business-primary);
+  font-size: var(--ov-ui-text, 14px);
+  color: var(--dsw-alias-label-primary);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.ov-env :is(button, input, select):where(:not(.vk-dir-row)) {
+  color: inherit;
+  background: var(--dsw-alias-settings-card-fill);
+  border: 1px solid var(--env-line);
+  border-radius: var(--dsw-radius-sm);
+  font: inherit;
+  min-height: 32px;
+  min-width: 0;
+  padding: 4px 10px;
+}
+.ov-env :is(button, select) { cursor: pointer; }
+.ov-env button:disabled { opacity: .5; cursor: default; }
+.ov-env button:where(:not(.vk-dir-row)):not(:disabled):hover { background: var(--dsw-alias-interactive-bg-hover); }
+.ov-env :focus-visible { outline: 1px solid var(--env-accent); }
+.ov-env button.primary { background: var(--dsw-alias-label-primary); color: var(--dsw-alias-label-primary-foreground); }
+.ov-env button.primary:not(:disabled):hover { background: var(--dsw-alias-label-primary); opacity: .85; }
+.ov-env :is(p,small) { color: var(--dsw-alias-label-secondary); margin: 0; }
+.ov-env p { font-size: var(--ov-ui-control, 13px); }
+.ov-env small { font-size: var(--ov-ui-caption, 12px); }
+.ov-env p[role="alert"] { color: var(--dsw-alias-state-error-primary); }
+.ov-env-line, .ov-env-check, .ov-env footer { display: flex; align-items: center; gap: 8px; }
+.ov-env-line { justify-content: space-between; }
+.ov-env-check input { margin: 0; min-height: 0; accent-color: var(--env-accent); }
+.ov-env[data-ov-environment] { min-width: 0; container-type: inline-size; }
+.ov-env .ov-toolbar { margin-bottom: 12px; }
+.ov-env .ov-toolbar small { color: inherit; margin-inline-start: 3px; font-variant-numeric: tabular-nums; }
+.ov-env-card, .ov-env-modal {
+  background: var(--dsw-alias-settings-card-fill);
+  border: 1px solid var(--env-line);
+  border-radius: var(--dsw-radius-md);
+}
+.ov-env-card { margin-block: 14px 10px; }
+.ov-env-actions { flex-wrap: wrap; padding: 12px; }
+.ov-env-actions select { max-width: min(280px, 100%); }
+.ov-env-actions input { flex: 1 1 160px; }
+.ov-env-empty { padding: 42px 16px; color: var(--dsw-alias-label-secondary); text-align: center; }
+.ov-env article {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto;
+  gap: 12px;
+  border-top: 1px solid var(--env-line);
+  align-items: center;
+  padding: 14px;
+}
+.ov-env article .ov-env-line { justify-content: start; flex-wrap: wrap; }
+.ov-env article :is(p, button) { font-size: var(--ov-ui-caption, 12px); }
+.ov-env article code { white-space: pre-wrap; }
+.ov-env article [data-secret] { padding: 1px 6px; background: var(--dsw-alias-bg-layer-2); }
+.ov-env article [data-secret=true] { color: var(--env-accent); }
+.ov-env article .ov-env-copy { display: block; border: none; color: var(--env-accent); padding: 0; }
+.ov-env-modal {
+  box-sizing: border-box;
+  width: min(540px, 94vw);
+  max-height: 94vh;
+  overflow: auto;
+  padding: 16px 20px;
+  margin: auto;
+  pointer-events: auto;
+  box-shadow: var(--dsw-elevation-prominent);
+}
+.ov-env-risk, .ov-env-inject { display: flex; align-items: center; gap: 5px; }
+.ov-env-risk {
+  padding: 5px 9px;
+  font-size: var(--ov-ui-control, 13px);
+  line-height: 1.55;
+  border-inline-start: 3px solid var(--dsw-alias-state-warn-primary, var(--env-accent));
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary, var(--env-accent)) 8%, transparent);
+}
+.ov-env-risk strong { color: var(--dsw-alias-state-warn-label, inherit); }
+.ov-env button.ov-env-alert {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  color: var(--dsw-alias-state-warn-label, var(--env-accent));
+  background: transparent;
+  cursor: help;
+}
+.ov-env :is(.ov-env-risk, .ov-env-inject) [role=tooltip] {
+  padding: 10px 14px;
+  line-height: 1.55;
+  box-shadow: var(--dsw-elevation-prominent);
+  overflow-wrap: anywhere;
+}
+.ov-env [data-injected] { color: var(--env-accent); }
+.ov-env-modal::backdrop { background: var(--dsw-alias-bg-mask-1); }
+.ov-env-modal > strong { display: block; font-size: 16px; margin-bottom: 12px; }
+.ov-env-modal form, .ov-env-modal label:not(.ov-env-check), .ov-env-field { display: grid; gap: 6px; min-width: 0; }
+.ov-env-modal form { margin-top: 10px; gap: 10px; }
+.ov-env-modal :is(input, button, select) { box-sizing: border-box; }
+.ov-env-modal .ov-env-line input:not([type=checkbox]) { flex: 1; }
+.ov-env-modal footer {
+  position: sticky;
+  bottom: -16px;
+  padding: 10px 0 16px;
+  margin-bottom: -16px;
+  background: var(--dsw-alias-settings-card-fill);
+  justify-content: flex-end;
+}
+.ov-env-modal footer button { min-width: 80px; }
+@container (max-width: 660px) {
+  .ov-env article { grid-template-columns: minmax(0,1fr); }
+}

@@ -15,14 +15,19 @@ const paths: Record<string, string> = {
   back: 'M20 12H4m7-7-7 7 7 7',
   search: 'M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0Zm-2 5.5 5 5',
   account: 'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1',
+  'openvulcan-environment': 'M4 4h16v16H4zM8 9l3 3-3 3m5 0h3',
   models: 'm12 3 10 5-10 5L2 8l10-5ZM2 12l10 5 10-5M2 16l10 5 10-5',
   'agent-presets': 'm5 16 6-11a1.2 1.2 0 0 1 2 0l6 11M7 18h10M7 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Zm15 0a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z',
   'remote-connection': 'M3 4h18v12H3zM12 16v4m-5 0h10M6 8l2.5 2L6 12m5 0h4',
   general: 'M3 6h5m4 0h9M3 12h11m4 0h3M3 18h4m4 0h10M12 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm6 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm-7 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z',
 }
 
-function Icon({ name }: { name: string }) {
-  return <svg className="lucide" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+export function EnvironmentIcon({ size }: { size: number }) {
+  return <Icon name="openvulcan-environment" size={size} />
+}
+
+function Icon({ name, size = 17 }: { name: string; size?: number }) {
+  return <svg className="lucide" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
     strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d={paths[name] ?? paths.general} />
   </svg>
@@ -32,13 +37,16 @@ export function SettingsPage({ navigation, t, renderSlot, renderFactorySlot, act
   useSyncExternalStore(navigation.subscribe, navigation.snapshot)
   const [query, setQuery] = useState('')
   const back = useRef<HTMLButtonElement>(null)
+  const search = useRef<HTMLInputElement>(null)
   const rows = navigation.sections()
   const active = rows.find(row => row.id === navigation.current()) ?? rows[0]
-  const custom = active?.id === 'models' && navigation.models()
+  const custom = active?.id === 'models' ? navigation.models()
+    : active?.id === 'openvulcan-environment' && navigation.environment()
   const filter = query.trim().toLowerCase()
   const matches = rows.filter(row => row.label.toLowerCase().includes(filter) || row.id.includes(filter))
   useEffect(() => {
-    back.current?.focus({ preventScroll: true })
+    const target = back.current?.getClientRects().length ? back.current : search.current
+    target?.focus({ preventScroll: true })
     const escape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.repeat || event.defaultPrevented || event.isComposing ||
         document.querySelector('dialog[open], [aria-modal="true"], [role="menu"], [role="listbox"], [aria-expanded="true"][aria-haspopup]')) return
@@ -56,7 +64,7 @@ export function SettingsPage({ navigation, t, renderSlot, renderFactorySlot, act
       </button>
       <label className="ov-settings-search">
         <Icon name="search" />
-        <input type="search" value={query} placeholder={t('searchSettings')} aria-label={t('searchSettings')}
+        <input ref={search} type="search" value={query} placeholder={t('searchSettings')} aria-label={t('searchSettings')}
           onChange={event => setQuery(event.target.value)}
           onKeyDown={event => {
             if (event.nativeEvent.isComposing) return

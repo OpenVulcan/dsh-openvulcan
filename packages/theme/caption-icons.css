@@ -1,0 +1,17 @@
+[role="menubar"] { flex-direction: row-reverse; }
+[role="menubar"] button {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 0;
+  font-size: 0;
+  width: var(--ov-command-size);
+}
+[role="menubar"] button::before {
+  content: "";
+  width: 16px;
+  height: 16px;
+  background: currentColor;
+  mask: var(--ov-edit-icon) center/contain no-repeat;
+}
+[role="menubar"] button:first-child::before { mask-image: var(--ov-app-icon); }

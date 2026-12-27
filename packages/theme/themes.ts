@@ -234,6 +234,7 @@ function vulcanMark(ink: string, width: number, height: number): string {
 // Share the palette with the original vk-* rules. / 原版组件与宿主共用同一套调色板。
 function kitTokens(p: Palette) {
   return {
+    '--vk-shadow-1': p.shadow1,
     '--vk-ground': p.ground, '--vk-ground-2': p.ground2, '--vk-panel': p.panel,
     '--vk-sunken': p.sunken, '--vk-hover': p.hover, '--vk-line': p.line,
     '--vk-line-strong': p.lineStrong, '--vk-line-soft': p.lineSoft,

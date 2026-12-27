@@ -1,17 +1,20 @@
+import { serviceFor, type Thresholds } from '../core/thresholds.ts'
+import { ThresholdSettings, writeThreshold } from './threshold-settings.tsx'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { section } from '../core/catalog.ts'
 import { groupsFor, readInputs, type Directory, type LibraryRow } from '../harness/directory.ts'
-import { MediaManager } from './media.tsx'
-import { readSettings, setContextWindow, setDefault, setModel, setModels } from '../harness/settings.ts'
+import { EntryMedia, MediaManager } from './media.tsx'
+import { readSettings, setContextWindow, setDefault, setModel, setModels, setProviderOrder } from '../harness/settings.ts'
 import type { Translate } from './locales.ts'
 import { planProvider, usePlan } from './plan.tsx'
 import { planId } from '../provider-chatgpt/contracts.ts'
-import { piNamespace, readProfiles, type Profile, type ModelRemote, type SettingsSchema } from '../harness/providers.ts'
+import { commitModel, nativeTarget, serviceTarget } from '../harness/model-options.ts'
+import { piNamespace, profileOptions, readProfiles, type Profile, type ModelRemote, type SettingsSchema } from '../harness/providers.ts'
 import { ModelCatalog } from './catalog.tsx'
 import { Details } from './details.tsx'
 import { AccountCards, accounts } from './accounts.tsx'
 import { codexId, goSupplementId, platformId, type AccountSource, type AccountDirectory } from '../accounts/contracts.ts'
-import { availableEntries, brand, brandsFor, configuredGroups, type Service } from './brands.ts'
+import { availableEntries, brand, brandsFor, configuredGroups, moveProvider, providerRail, type Service } from './brands.ts'
 import { Providers } from './providers.tsx'
 import { Auxiliary } from './auxiliary.tsx'
 import { pickerGroups } from './selector.ts'
@@ -19,13 +22,15 @@ import { ProviderIcon } from './icon.tsx'
 import type { ModelWorkspace } from './navigation.ts'
 import { Modalities } from './modality.tsx'
 import { enabled, ModelTable, ProviderRail, PickerView, type Batch } from './library.tsx'
-import { useSlidingTabIndicator, useTabStripOverflow } from '../settings/tabstrip.ts'
+import { SettingsTabs } from '../settings/tabs.tsx'
 import styles from './styles.css'
 import cards from './vulcan-cards.css'
 
-type Panel = 'library' | 'catalog' | 'media' | 'picker' | 'auxiliary'
+type Panel = 'thresholds' | 'library' | 'catalog' | 'media' | 'picker' | 'auxiliary'
 interface Props {
   t: Translate
+  webText: import('./web-providers.tsx').WebText
+  watchWeb: import('./web-providers.tsx').WebSettings['watch']
   remote: ModelRemote
   schema: SettingsSchema
   lifetime: AbortSignal
@@ -36,7 +41,7 @@ const panelKey = section + '/panel'
 function initialPanel(): Panel {
   try {
     const panel = sessionStorage.getItem(panelKey)
-    return panel === 'picker' || panel === 'catalog' || panel === 'media' || panel === 'auxiliary' ? panel : 'library'
+    return panel === 'thresholds' || panel === 'picker' || panel === 'catalog' || panel === 'media' || panel === 'auxiliary' ? panel : 'library'
   }
   catch { return 'library' }
 }
@@ -47,7 +52,7 @@ function Chevron({ open }: { open: boolean }) {
   </svg>
 }
 
-export function ModelPage({ remote, t, lifetime, schema, workspace }: Props) {
+export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, workspace }: Props) {
   const plan = usePlan()
   const [target] = useState(() => workspace.target)
   const initial = target ? { brand: brand(target.service, target.service).id, service: target.service,
@@ -91,10 +96,6 @@ export function ModelPage({ remote, t, lifetime, schema, workspace }: Props) {
   const [selected, setSelected] = useState('')
   const mounted = useRef(false)
   const toolbar = useRef<HTMLElement>(null)
-  const strip = useRef<HTMLDivElement>(null)
-  const ink = useRef<HTMLSpanElement>(null)
-  useTabStripOverflow(strip, true)
-  useSlidingTabIndicator(strip, ink, true)
   const generation = useRef(0)
   const reload = useCallback(async () => {
     if (lifetime.aborted || !mounted.current) return
@@ -206,19 +207,39 @@ export function ModelPage({ remote, t, lifetime, schema, workspace }: Props) {
     return [{ id: row.id, name: source.name, models: source.models.map(m => ({ ...m, description: m.id })) }]
   }) ?? []
   const groups = directory && view ? groupsFor(directory, [planProvider(plan.status), ...managed], view, inputs) : []
+  for (const group of groups) {
+    const id = serviceFor(group.id, info)
+    const flags = view?.selectorServices
+    for (const row of group.models) row.serviceHidden = flags?.[id] === false || flags?.[id + '/' + row.id] === false
+  }
   const hasPlan = !!(plan.status?.signedIn || plan.status?.registrations.length || plan.status?.problem === 'storage')
   const configured = configuredGroups(groups, profiles, hasPlan)
   const allBrands = brandsFor(configured, info, '', caption)
-  const brands = query.trim() ? brandsFor(configured, info, query, caption) : allBrands
+  const [sorting, setSorting] = useState<string[]>()
+  const visibleBrands = query.trim() ? brandsFor(configured, info, query, caption) : allBrands
+  const { brands, order } = providerRail(allBrands, visibleBrands, sorting ?? view?.providerOrder)
   const available = availableEntries(profiles, info, allBrands, t('chatgpt'))
   const active = brands.find(b => b.id === filter) ?? brands[0]
   const entry = active?.services.find(e => e.id === service) ?? active?.services[0]
+  const entryId = entry ? serviceFor(entry.id) : ''
+  const [editingService, setEditingService] = useState('')
+  const entryRoutes = allBrands.find(b => b.id === active?.id)?.services.find(s => s.id === entry?.id)?.routes
+  const serviceRows = entryId && editingService === entryId ? [...new Map(entryRoutes?.flatMap(r => r.group.models.map(row => {
+    const key = entryId + '/' + row.id
+    return [key, { ...row, key, accountEnabled: true, available: true, serviceHidden: false,
+      visible: view?.selectorServices?.[key] !== false }] as const
+  }))).values()] : []
   const scoped = entry && (entry.id === service && account || workspace.selectedAccounts.get(entry.id))
   const current = entry?.routes.find(r => r.group.id === scoped) ?? entry?.routes[0]
   const group = current?.group
+  // Keep the full union for entry settings. Only admitted models belong to account controls.
+  // 入口设置保留全部账号的并集，账号列表只展示入口允许的模型。
+  const accountModels = group?.models.filter(row => !row.serviceHidden) ?? []
   const base = entry && info?.sources.find(s => s.id === (entry.id === goSupplementId ? 'opencode-go' : entry.id))
   const profile = entry && profiles.get(entry.id)
   const pi = view?.namespaces.find(n => n.ns === piNamespace)
+  const control = view?.namespaces.find(n => n.ns === section)
+  const customOrder = control?.user && typeof control.user === 'object' && Object.hasOwn(control.user, 'providerOrder')
   const auxiliary = view?.namespaces.find(n => n.ns === 'auxiliary-model')
   const isPlan = entry?.id === planId
   const planModels = group?.id === planId ? plan.status?.models : info?.accounts.find(a => a.id === group?.id)?.planModels
@@ -236,6 +257,18 @@ export function ModelPage({ remote, t, lifetime, schema, workspace }: Props) {
       default: return s.name
     }
   }
+  function reorder(from: string, to: string, after: boolean) {
+    const next = moveProvider(order, brands, from, to, after)
+    if (next) saveOrder(next)
+  }
+  function saveOrder(next?: string[]) {
+    if (!view?.writable || busy) return
+    // Pin the implicit first selection while the first row moves.
+    // 首次打开时选择可能来自首行，拖动前固定当前供应商。
+    if (active) setFilter(active.id)
+    setSorting(next)
+    void write(() => setProviderOrder(remote, view, next)).finally(() => setSorting(undefined))
+  }
   function choose(id: string, next = '', alias = '') {
     toolbar.current?.closest('.ov-settings-pane')?.scrollTo({ top: 0 })
     toolbar.current?.parentElement?.querySelector('.vk-ms-main')?.scrollTo({ top: 0 })
@@ -249,19 +282,27 @@ export function ModelPage({ remote, t, lifetime, schema, workspace }: Props) {
     setSelected('')
     setSaved('')
   }
-  const hiddenDefault = groups.some(group => group.models.some(row => row.isDefault && (!row.visible || row.accountEnabled === false)))
+  const hiddenDefault = groups.some(group => group.models.some(row => row.isDefault && (row.serviceHidden || !row.visible || row.accountEnabled === false)))
   const reset = () => { choose(''); setQuery('') }
   function finish(id?: string, keyError?: boolean, account?: string) {
     setDialog(undefined)
     setWriteError(keyError ? t('credentialFailure') : '')
+    if (panel === 'media') {
+      void reload()
+      return
+    }
     if (id) {
       setQuery('')
       choose(brand(id, id).id, id, account ?? id)
       if (!keyError && id !== planId && !account) setSaved(t('serviceSaved'))
-    } else reset()
+    } else {
+      setQuery('')
+      choose(active?.id ?? '')
+    }
     void reload()
   }
-  const batchFor = (field: 'models' | 'mediaModels'): Batch => ({
+  const web = view?.namespaces.find(n => n.ns === 'web')
+  const batchFor = (field: 'models' | 'mediaModels' | 'mediaEntries' | 'selectorServices'): Batch => ({
     locked: busy || !view?.writable,
     apply(keys, value, done) {
       if (!view) return
@@ -281,19 +322,18 @@ export function ModelPage({ remote, t, lifetime, schema, workspace }: Props) {
   return <section className="ov-models vk-ms-page" data-panel={panel} aria-busy={busy} data-openvulcan={section}>
     <style>{styles}</style>
     <style>{cards}</style>
-    <header className="ov-toolbar vk-page-tabs" ref={toolbar}>
-      <div className="vk-tabstrip" ref={strip}>
-        <nav className="vk-dir-list" aria-label={t('nav')}>
-          {([['library', 'title'], ['picker', 'picker'], ['media', 'mediaManager'],
-            ['auxiliary', 'auxiliary'], ['catalog', 'directory']] as const).map(([id, label]) =>
-            (id !== 'auxiliary' || auxiliary) && <button key={id} type="button" className="vk-dir-row"
-              aria-current={panel === id ? 'page' : undefined} onClick={() => setPanel(id)}>{t(label)}</button>)}
-        </nav>
-        <span aria-hidden="true" className="vk-tabstrip-ink" ref={ink} />
-      </div>
-    </header>
+    <SettingsTabs label={t('nav')} toolbar={toolbar}>
+      {([['library', 'title'], ['picker', 'picker'], ['media', 'mediaManager'],
+        ['auxiliary', 'auxiliary'], ['thresholds', 'thresholds'], ['catalog', 'directory']] as const).map(([id, label]) =>
+        (id !== 'auxiliary' || auxiliary) && <button key={id} type="button" className="vk-dir-row"
+          aria-current={panel === id ? 'page' : undefined} onClick={() => setPanel(id)}>{t(label)}</button>)}
+    </SettingsTabs>
+    {panel === 'thresholds' && control && <ThresholdSettings t={t} config={control.value as Thresholds}
+      disabled={busy || !view?.writable} save={value => void write(() =>
+        writeThreshold(remote, control, value ? { op: 'set', path: ['thresholdNodes'], value }
+          : { op: 'unset', path: ['thresholdNodes'] }))} />}
     {panel === 'auxiliary' && directory && view && auxiliary && <Auxiliary t={t} remote={remote} directory={directory}
-      groups={pickerGroups(directory.groups, view.models, info, view.modelAccounts)} inputs={inputs}
+      groups={pickerGroups(directory.groups, view.models, info, view.modelAccounts, view.selectorServices)} inputs={inputs}
       ns={auxiliary} disabled={busy || !view.writable} write={write} />}
     {panel === 'picker' && view && <PickerView t={t} batch={batch} brands={brandsFor(configured, info, '')} caption={caption}
       choose={(id, route, account) => {
@@ -303,13 +343,25 @@ export function ModelPage({ remote, t, lifetime, schema, workspace }: Props) {
       }} toggle={toggle} />}
     {pollFailed && <p role="alert">{t('accountFail')} <button type="button"
       onClick={() => failPoll(false)}>{t('retry')}</button></p>}
-    {panel === 'media' && view && <MediaManager t={t} view={view} busy={busy}
+    {panel === 'media' && view && <MediaManager t={t} view={view} busy={busy} reload={reload}
+      connect={id => {
+        const source = info?.sources.find(s => s.id === id)
+        const profile = profiles.get(id)
+        if (source?.deviceLogin || source?.managed) return () => setDialog({ account: source })
+        if (profile) return () => setDialog({ initial: profile })
+      }}
+      web={web && { ns: web, watch: watchWeb, text: webText, select: (field, value) => void write(async () => {
+        const base = (web.base as Record<string, string> | undefined)?.[field]
+        const result = await remote.settings.mutate(web.ns, [!value || base === value
+          ? { op: 'unset', path: [field] } : { op: 'set', path: [field], value }], web.revision)
+        if (!result.ok) throw new Error(result.error.message)
+      }) }}
       speech={view.namespaces.find(n => n.ns === 'text-to-speech')}
       selectSpeaker={(ns, value) => write(async () => {
         const result = await remote.settings.mutate(ns.ns, [{ op: 'set', path: ['defaultProvider'], value }], ns.revision)
         if (!result.ok) throw new Error(result.error.message)
       })}
-      batch={batchFor('mediaModels')} />}
+      batch={batchFor('mediaModels')} admission={batchFor('mediaEntries')} />}
     {panel === 'catalog' && <ModelCatalog accounts={info} remote={remote} t={t} groups={groups} reload={reload}
       writable={!!view?.writable && !busy}
       enable={key => write(() => setModel(remote, view!, key, true))} />}
@@ -323,14 +375,15 @@ export function ModelPage({ remote, t, lifetime, schema, workspace }: Props) {
     {directory?.default.provider === 'openvulcan-mock' && <p role="alert">{t('retired')}</p>}
     {!browsing && view && directory && <div className="ov-library vk-ms-shell">
       <div className="vk-ms-body">
-        <ProviderRail t={t} brands={brands} active={active} choose={choose} query={query}
+        <ProviderRail t={t} brands={brands} active={active} choose={choose} query={query} reorder={reorder} revision={view.revision}
+          resetOrder={customOrder ? () => saveOrder() : undefined}
           disabled={!view.writable || busy} add={() => setDialog({})}
           search={value => { setQuery(value); setSelected('') }} />
         {active && entry && group ? <article className="ov-supplier vk-ms-main" data-service={entry.id}>
           <div className="ov-head vk-ms-head vk-ms-head-title">
             <ProviderIcon id={active.id} name={active.name} size={30} />
             <h2>{active.name}</h2>
-            <span className="ov-total">{group.models.filter(enabled).length} / {group.models.length} {t('enabled')}</span>
+            {accountModels.length > 0 && <span className="ov-total">{accountModels.filter(enabled).length} / {accountModels.length} {t('enabled')}</span>}
           </div>
           <div className="ov-services vk-ms-scope" role="group" aria-label={t('brandScope')}>
             <small>{t('brandScope')}</small>
@@ -342,6 +395,30 @@ export function ModelPage({ remote, t, lifetime, schema, workspace }: Props) {
               <button type="button" className="ov-add-service" disabled={!view.writable || busy}
                 onClick={() => setDialog({ family: active.id })}><span aria-hidden="true">＋ </span>{t('addEntry')}</button>}
           </div>
+          <div className="ov-service-visibility">
+            <label><button type="button" className="vk-switch" role="switch" data-ov-service-switch={entry.id}
+              aria-label={t('showService') + ' · ' + caption(entry)} aria-checked={view.selectorServices?.[entryId] !== false}
+              data-state={view.selectorServices?.[entryId] === false ? 'unchecked' : 'checked'} disabled={!view.writable || busy}
+              onClick={() => void write(() => setModel(remote, view, entryId, view.selectorServices?.[entryId] === false, 'selectorServices'))} />
+              {t('showService')}</label>
+            <small>{t('serviceVisibilityHint')}</small>
+            <button type="button" className="ov-service-edit" aria-expanded={editingService === entryId}
+              onClick={() => setEditingService(editingService === entryId ? '' : entryId)}>
+              {t('serviceModels')} <Chevron open={editingService === entryId} />
+            </button>
+          </div>
+          {editingService === entryId && <div className="ov-service-models">
+            <ModelTable t={t} key={entryId} scopeKey={entry.id} models={serviceRows} batch={batchFor('selectorServices')}>
+              {(row, check, picked) => <div key={row.key} className="ov-row vk-mcat-catalog-row" data-selected={picked || undefined}>
+                {check}
+                <div className="ov-route"><span><strong>{row.name}</strong><small>{row.id}</small></span></div>
+                <small className="ov-model-state">{t(row.visible ? 'filterActive' : 'hidden')}</small>
+                <button type="button" className="vk-switch" role="switch" aria-label={row.name} aria-checked={row.visible}
+                  data-state={row.visible ? 'checked' : 'unchecked'} disabled={busy || !view.writable}
+                  onClick={() => void write(() => setModel(remote, view, row.key, !row.visible, 'selectorServices'))} />
+              </div>}
+            </ModelTable>
+          </div>}
           <div className="vk-ms-section-bar ov-account-heading">
             <h3 className="vk-ms-section-title">{t('accountChoice')} <small>{entry.routes.length}</small></h3>
             <div className="ov-actions vk-ms-head-actions">
@@ -361,8 +438,10 @@ export function ModelPage({ remote, t, lifetime, schema, workspace }: Props) {
               setService(entry.id)
               selectAccount(entry.id, id)
             }} />
+          <EntryMedia id={entry.id} t={t} view={view} admission={batchFor('mediaEntries')}
+            expand={!accountModels.length} />
           {!isPlan && base?.id !== 'tavily' && !group.models.length && <p className="ov-missing">{t('notConfigured')}</p>}
-          {(group.models.length > 0 || entry.routes.length > 1) && <ModelTable key={entry.id} t={t} models={group.models}
+          {entry.routes.some(r => r.group.models.some(m => !m.serviceHidden)) && <ModelTable key={entry.id} t={t} models={accountModels}
             batch={batch} scopeKey={JSON.stringify([group.id, query])}
             scope={entry.routes.length > 1 && <div className="ov-services vk-ms-scope" role="group" aria-label={t('accountScope')}>
               <small>{t('accountScope')}</small>
@@ -376,6 +455,10 @@ export function ModelPage({ remote, t, lifetime, schema, workspace }: Props) {
             </div>}>{(row, checkbox, picked) => {
             const expanded = row.key === selected && enabled(row)
             const bounds = isPlan ? planModels?.find(model => model.id === row.id)?.window : undefined
+            const limits = base?.modelLimits && Object.hasOwn(base.modelLimits, row.id) ? base.modelLimits[row.id] : undefined
+            const targetModel = expanded && view.writable && (limits && control && base
+              ? serviceTarget(control, base.id + '/' + row.id, limits)
+              : profile && nativeTarget(profile, row.id))
             const effort = row.isDefault ? directory.default.reasoningEffort : undefined
             return <div key={row.key} className="ov-item">
               <div className="ov-row vk-mcat-catalog-row" data-selected={picked || undefined}>
@@ -398,6 +481,19 @@ export function ModelPage({ remote, t, lifetime, schema, workspace }: Props) {
               </div>
               {expanded && <Details key={JSON.stringify([row.key, row.isDefault, effort])} t={t}
                 catalog={directory} row={row} provider={group.id}
+                options={targetModel ? {
+                  target: targetModel,
+                  levels: targetModel.pi && profile
+                    ? profileOptions(schema, profile.namespace, [...profile.route.settingsPath]).levels : [],
+                  apply: ops => void write(() => commitModel(remote, targetModel, ops), t('modelSaved')),
+                } : undefined}
+                node={control && {
+                  config: control.value as Thresholds, route: entryId + '/' + row.id, disabled: busy || !view.writable,
+                  save: value => {
+                    const path = ['thresholdDefaults', entryId + '/' + row.id]
+                    void write(() => writeThreshold(remote, control, value ? { op: 'set', path, value } : { op: 'unset', path }))
+                  },
+                }}
                 windowSetting={bounds && {
                   bounds, preference: view.windows[row.key], writable: view.writable,
                   change: value => void write(() => setContextWindow(remote, view, row.key, bounds, value), t('windowSaved')),
@@ -410,7 +506,8 @@ export function ModelPage({ remote, t, lifetime, schema, workspace }: Props) {
           : <p>{t('noProviders')}</p>}
       </div>
     </div>}
-    {dialog && <Providers t={t} remote={remote} info={info} initial={dialog.initial} profiles={profiles}
+    {dialog && <Providers t={t} remote={remote} info={info} onLogin={accountSaved}
+      retryPoll={pollFailed ? () => failPoll(false) : undefined} initial={dialog.initial} profiles={profiles}
       account={dialog.account} family={dialog.family} available={available} plan={plan} pi={pi} schema={schema}
       taken={new Set([...profiles.keys(), ...groups.map(group => group.id), ...info?.sources.map(s => s.id) ?? []])}
       close={() => setDialog(undefined)} done={finish} caption={(id, name) => caption({ id, name })} />}

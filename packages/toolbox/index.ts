@@ -13,9 +13,10 @@ import { validateJsonSchemaValue, type JsonSchemaNode, type PreToolDecision,
 type Params = Record<string, unknown>
 export interface Extension {
   name: string
+  configuration?: boolean
   skill: { name: string; description: string; content: string }
   available(): Promise<boolean>
-  help(params: Params, policy: 'full-access' | 'approval-required' | 'unavailable'): Promise<unknown>
+  help(params: Params, policy: 'full-access' | 'approval-required' | 'unavailable', exec?: ToolRunContext): Promise<unknown>
   preview?(params: Params): string
   run(params: Params, exec: ToolRunContext, checkApproval: () => void): Promise<unknown>
 }
@@ -85,16 +86,19 @@ function writable(ctx: Context, exec: ToolExecution) {
   return state.active === false && state.pending !== true
 }
 
-export function installToolbox(ctx: Context, tools: Extension[]): () => void {
-  const extensions = new Map(tools.map(tool => [tool.name, tool]))
-  if (extensions.size !== tools.length || new Set(tools.map(tool => tool.skill.name)).size !== tools.length
-    || tools.some(tool => !tool.name.trim() || !isSkillName(tool.skill.name))) {
-    throw new Error('Invalid or duplicate OpenVulcan extension or skill name.')
-  }
+declare module '@deepseek-ai/cordis' {
+  interface Context { openvulcanToolbox: ReturnType<typeof installToolbox> }
+}
+
+// One dispatcher per package. Features contribute skills only for their own lifetime.
+// 共用一个调用入口。各子插件独立注册和撤下技能，不依赖模型管理是否开启。
+export function installToolbox(ctx: Context) {
+  const extensions = new Map<string, Extension>()
+  let mounted: { dispose(): unknown } | undefined
   let refresh: (() => void) | undefined
   let revision = 0
   const invalidate = () => { revision++; refresh?.() }
-  ctx.inject(['tools', 'skills'], child => {
+  const mount = () => ctx.inject(['tools', 'skills'], child => {
     const pending = new WeakMap<ToolExecution, Pending>()
     const started = new WeakMap<Session, Set<string>>()
     child.on('credentials/record-updated', invalidate)
@@ -145,7 +149,7 @@ export function installToolbox(ctx: Context, tools: Extension[]): () => void {
         pending.set(exec, { revision: version })
         return downstream
       }
-      const warning = ['Run ' + input.name + ' once. This may incur charges, upload input files and write output files.',
+      const warning = input.tool.configuration ? summary! : ['Run ' + input.name + ' once. This may incur charges, upload input files and write output files.',
         summary].filter(Boolean).join('\n')
       const prior = downstream.kind === 'ask' ? downstream : undefined
       const message = [prior?.reason, warning].filter(Boolean).join('\n')
@@ -167,7 +171,7 @@ export function installToolbox(ctx: Context, tools: Extension[]): () => void {
         if (input.type === 'help') {
           if (!await input.tool.available()) throw new Error(unavailable)
           const policy = !writable(child, exec) ? 'unavailable' : fullAccess(child, exec) ? 'full-access' : 'approval-required'
-          return input.tool.help(input.params, policy)
+          return input.tool.help(input.params, policy, exec)
         }
         const request = pending.get(exec)
         pending.delete(exec)
@@ -190,5 +194,27 @@ export function installToolbox(ctx: Context, tools: Extension[]): () => void {
       },
     })
   })
-  return invalidate
+  function register(owner: Context, tools: Extension[]) {
+    owner.effect(() => {
+      const all = [...extensions.values(), ...tools]
+      if (!tools.length || all.some(t => !t.name.trim() || !isSkillName(t.skill.name))
+        || new Set(all.map(t => t.name)).size !== all.length || new Set(all.map(t => t.skill.name)).size !== all.length) {
+        throw new Error('Invalid or duplicate OpenVulcan extension or skill name.')
+      }
+      for (const tool of tools) extensions.set(tool.name, tool)
+      mounted ??= mount()
+      invalidate()
+      return () => {
+        for (const tool of tools) extensions.delete(tool.name)
+        invalidate()
+        if (!extensions.size) {
+          refresh = undefined
+          const previous = mounted
+          mounted = undefined
+          void previous?.dispose()
+        }
+      }
+    })
+  }
+  return { register, invalidate }
 }

@@ -66,10 +66,16 @@ test('a delayed read-only profile applies once and disabling the plugin restores
   }
   const off = connectTheme(context, form, media as MediaQueryList, root as unknown as HTMLElement)
   assert.equal(choices.length, 0)
-  saved = { skin: 'vulcan-auto', squareCorners: false }
+  saved = { skin: 'vulcan-auto', squareCorners: false, readingWidth: 'wide' }
   changes.dispatchEvent(new Event('change'))
   changes.dispatchEvent(new Event('change'))
   assert.equal(root.dataset.ovSkin, 'vulcan-light')
+  assert.equal(root.dataset.ovReadingWidth, 'wide')
+  saved.readingWidth = 'standard'
+  changes.dispatchEvent(new Event('change'))
+  assert.equal(root.dataset.ovReadingWidth, undefined)
+  saved.readingWidth = 'full'
+  changes.dispatchEvent(new Event('change'))
   assert.equal(overrides, 1)
   assert(root.attrs.has('data-ov-square'))
   media.matches = true
@@ -85,5 +91,6 @@ test('a delayed read-only profile applies once and disabling the plugin restores
   assert.equal(registered.size, 0)
   assert.equal(overrides, 0)
   assert.equal(root.dataset.ovSkin, undefined)
+  assert.equal(root.dataset.ovReadingWidth, undefined)
   assert.equal(root.attrs.size, 0)
 })

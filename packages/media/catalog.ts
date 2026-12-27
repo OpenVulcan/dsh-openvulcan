@@ -2,12 +2,18 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Visibility } from '../core/catalog.ts'
 import type { Catalog, ImageModel, ImagePrice, Provider } from '../model-catalog/runtime.ts'
 import { hasOpenAIKey } from './access.ts'
-import { mediaKey, mediaSpecs, miniMaxAvailableAccounts, type MiniMaxAction } from './minimax.ts'
+import type { Operation } from './manifest.ts'
+import { gateways } from '../accounts/services.ts'
+import { mediaAccounts, type Resolved } from './local.ts'
+import { tavilyAccounts } from '../extensions/tavily.ts'
+import { mediaKey, mediaSpecs, miniMaxAvailableAccounts } from './minimax.ts'
 
 export interface MediaModel extends ImageModel {
   key: string
   pricing?: ImagePrice
-  operation?: MiniMaxAction
+  operation?: Operation
+  unavailable?: boolean
+  local?: { id: string; label: string; usdPerCall?: number; edit: boolean }
   billing?: 'plan' | 'api'
 }
 export interface MediaProvider {
@@ -16,8 +22,8 @@ export interface MediaProvider {
   models: MediaModel[]
 }
 
-// The signed provider defines the available candidates. Preferences can only narrow that set.
-// 签名清单决定候选范围，用户偏好只能缩小它，不能添加新的目标。
+// The official adapter accepts only signed OpenAI candidates.
+// 官方适配器仅接受签名清单中的 OpenAI 模型。
 export function imageModels(provider: Provider | undefined, enabled: Visibility | 'manage'): MediaModel[] {
   const images = provider?.images
   if (!images || provider.provider !== 'openai') return []
@@ -28,27 +34,58 @@ export function imageModels(provider: Provider | undefined, enabled: Visibility 
   })
 }
 
-// Only the settings page may enumerate disabled candidates. Never return credentials.
-// 管理页才需要列出尚未启用的候选项，不向页面返回任何凭据。
-export async function mediaProviders(ctx: Context, catalog: Pick<Catalog, 'provider'>): Promise<MediaProvider[]> {
-  const provider = catalog.provider('openai')
+// Discovery is independent of credentials. The existing eligibility checks still gate switches and tools.
+// 浏览清单不要求凭据，只有通过账号检查的条目才能开启和调用。
+export async function mediaProviders(ctx: Context, catalog: Pick<Catalog, 'provider' | 'info'>, support = false,
+  local: Resolved[] = []): Promise<MediaProvider[]> {
   const result: MediaProvider[] = []
-  if (provider?.provider === 'openai' && await hasOpenAIKey(ctx)) {
-    const transcribe = mediaSpecs(provider, 'openai', 'manage').map(model => ({ ...model,
-      key: mediaKey('openai', model), operation: model.action, actions: [], quality: [], formats: [], maxImages: 0, mask: false, markup: false }))
-    const models: MediaModel[] = [...imageModels(provider, 'manage'), ...transcribe]
-    if (models.length) result.push({ id: provider.provider, name: provider.name, models })
+  function add(id: string, name: string, model: MediaModel, ready: boolean) {
+    if (!ready && !support) return
+    let provider = result.find(p => p.id === id)
+    if (!provider) result.push(provider = { id, name, models: [] })
+    provider.models.push(ready ? model : { ...model, unavailable: true })
   }
-  for (const id of ['minimax', 'minimax-cn']) {
-    const specs = mediaSpecs(catalog.provider('minimax'), id, 'manage')
-    if (!specs.length) continue
+  const empty = { actions: [], quality: [], formats: [], maxImages: 0, mask: false, markup: false }
+  const openai = catalog.provider('openai')
+  if (openai?.provider === 'openai') {
+    const ready = await hasOpenAIKey(ctx)
+    for (const model of imageModels(openai, 'manage')) add('openai', openai.name, model, ready)
+    for (const model of mediaSpecs(openai, 'openai', 'manage')) {
+      add('openai', openai.name, { ...empty, ...model, key: mediaKey('openai', model), operation: model.action }, ready)
+    }
+  }
+  const mini = catalog.provider('minimax')
+  for (const { providerId: id } of mini?.media ?? []) {
+    const specs = mediaSpecs(mini, id, 'manage')
     const actions = new Set(specs.map(model => model.action))
-    const eligible = new Set(await Promise.all([...actions].map(async action =>
-      (await miniMaxAvailableAccounts(ctx, id, action).catch(() => [])).length ? action : undefined)))
-    const models = specs.filter(model => eligible.has(model.action))
-    if (!models.length) continue
-    result.push({ id, name: id === 'minimax' ? 'MiniMax International' : 'MiniMax China', models: models.map(model => ({ ...model,
-      key: mediaKey(id, model), operation: model.action, actions: [], quality: [], formats: [], maxImages: 0, mask: false, markup: false })) })
+    const eligible = new Set<Operation | undefined>(await Promise.all([...actions].map(async action =>
+      action !== 'fetch' && action !== 'audio_read' && (await miniMaxAvailableAccounts(ctx, id, action).catch(() => [])).length ? action : undefined)))
+    for (const model of specs) add(id, id === 'minimax' ? 'MiniMax International' : 'MiniMax China',
+      { ...empty, ...model, key: mediaKey(id, model), operation: model.action }, eligible.has(model.action))
+  }
+  const step = catalog.provider('stepfun')
+  if (step?.provider === 'stepfun' && step.media?.length) {
+    const services = gateways(catalog).filter(s => s.owner === 'stepfun')
+    for (const entry of step.media) {
+      const service = services.find(s => s.id === entry.providerId)
+      if (!service) continue
+      const ready = (await mediaAccounts(ctx, catalog, service.id)).some(a => a.source.gateway?.owner === 'stepfun')
+      for (const model of entry.models) add(service.id, service.name,
+        { ...empty, ...model, key: mediaKey(service.id, model), operation: model.action }, ready)
+    }
+  }
+  const tavily = catalog.provider('tavily')
+  if (tavily?.provider === 'tavily' && tavily.media?.length) {
+    const ready = (await tavilyAccounts(ctx, catalog)).length > 0
+    for (const route of tavily.media) {
+      for (const model of route.models) add(route.providerId, tavily.name,
+        { ...empty, ...model, key: mediaKey(route.providerId, model), operation: model.action }, ready)
+    }
+  }
+  for (const { rule, key, account } of local) {
+    add(rule.provider, account?.name ?? rule.provider, { ...empty, key, id: rule.model, name: rule.name,
+      operation: rule.action, billing: 'api', local: { id: rule.id, label: account?.label ?? rule.account,
+        usdPerCall: rule.usdPerCall, edit: !!rule.file && rule.action === 'image_gen' } }, !!account)
   }
   return result
 }

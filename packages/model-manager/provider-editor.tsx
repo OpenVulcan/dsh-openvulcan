@@ -3,6 +3,8 @@ import type { LlmDiscoveredModel } from '@deepseek-ai/dsh-llm/types'
 import type { SettingsNamespaceView } from '@deepseek-ai/dsh-settings/types'
 import { commitProfile, customProfile, fields, inLibrary, keyRef, piNamespace, removeProfile,
   type Fields, type ModelRemote, type Profile } from '../harness/providers.ts'
+import { supportedLevels, validMapping } from '../harness/model-options.ts'
+import { InputTypes, Mapping } from './capabilities.tsx'
 import type { Translate } from './locales.ts'
 
 type Props = {
@@ -46,7 +48,7 @@ export function ProviderEditor({ row, pi, protocols, levels, retries, taken, t, 
   const piRoute = !row || row.route.declared !== undefined
   const inputField = piRoute ? 'input' : 'inputModalities'
   const gemini = protocol === 'google-generative-ai'
-  const supported = gemini ? levels.filter(l => ['minimal', 'low', 'medium', 'high', 'xhigh'].includes(l)) : levels
+  const supported = supportedLevels(protocol, levels)
   const canEditModels = !(fields(data.modelOverrides) && Object.keys(data.modelOverrides).length)
   const acceptsKey = !row || !!data.apiKeyEnv || !row.route.nativeAuth?.oauth || row.route.nativeAuth.env.length > 0
   const change = editing && url.trim() !== text(data.baseURL)
@@ -97,10 +99,8 @@ export function ProviderEditor({ row, pi, protocols, levels, retries, taken, t, 
     if (endpoint !== text(data.baseURL)) patch.baseURL = endpoint
     if (protocol !== text(data.api)) patch.api = protocol
     if (mode !== text(policy.mode)) patch.retryPolicy = mode ? { mode, ...(policy.backoff && { backoff: policy.backoff }) } : ''
-    if (gemini && models.some(m => fields(m.reasoningEfforts) &&
-      Object.entries(m.reasoningEfforts).some(([key, value]) => !supported.includes(key) || key !== value))) {
-      throw new Error(t('invalidForm'))
-    }
+    if (piRoute && (edited || patch.api !== undefined) &&
+      models.some(m => !validMapping(m.reasoningEfforts, supported, gemini))) throw new Error(t('invalidMapping'))
     if (edited) patch.models = models.map(m => ({ ...m, id: text(m.id).trim() }))
     const stored = await commitProfile(remote, target, patch, secret.trim())
     setSecret('')
@@ -191,37 +191,11 @@ export function ProviderEditor({ row, pi, protocols, levels, retries, taken, t, 
           </div>
           <details>
             <summary>{t('advanced')}</summary>
-            <div className="ov-actions">{t('inputs')}
-              {(['text', 'image'] as const).map(kind => {
-                const raw = model[inputField]
-                const inputs = Array.isArray(raw) ? raw : piRoute ? [] : ['text']
-                return <label key={kind} className="ov-ack">
-                  <input type="checkbox" disabled={!piRoute && inputs.length === 1 && inputs.includes(kind)} checked={inputs.includes(kind)}
-                    onChange={e => update(index, inputField, e.target.checked ? [...inputs, kind] : inputs.filter(k => k !== kind))} />
-                  {t(kind)}
-                </label>
-              })}
-            </div>
-            {supported.length > 0 && <div className="ov-actions">{t('effort')}
-              <select aria-label={t('effort')} value={model.reasoningEfforts === false ? 'off' : fields(model.reasoningEfforts) ? 'levels' : ''}
-                onChange={e => update(index, 'reasoningEfforts', e.target.value === 'off' ? false
-                  : e.target.value ? Object.fromEntries(supported.filter(l => l !== 'off').map(l => [l, l])) : '')}>
-                <option value="">{t('automatic')}</option>
-                <option value="off">{t('disabled')}</option>
-                <option value="levels">{t('customEffort')}</option>
-              </select>
-              {fields(model.reasoningEfforts) && supported.map(l => {
-                const mapped = model.reasoningEfforts as Fields
-                return <label key={l} className="ov-ack">
-                  <input type="checkbox" checked={Object.hasOwn(mapped, l)} onChange={e => {
-                    const next = { ...mapped }
-                    if (e.target.checked) next[l] = l === 'off' ? null : l
-                    else delete next[l]
-                    update(index, 'reasoningEfforts', Object.keys(next).length ? next : false)
-                  }} />{l}
-                </label>
-              })}
-            </div>}
+            <InputTypes t={t} inherit={piRoute}
+              inputs={Array.isArray(model[inputField]) ? model[inputField] : piRoute ? [] : ['text']}
+              change={next => update(index, inputField, next)} />
+            <Mapping t={t} levels={supported} identity={gemini} value={model.reasoningEfforts}
+              change={value => update(index, 'reasoningEfforts', value ?? '')} />
           </details>
           <button className="ov-delete" type="button"
             onClick={() => updateModels(models.filter((_, i) => i !== index))}>{t('deleteModel')}</button>

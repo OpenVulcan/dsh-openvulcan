@@ -1,3 +1,4 @@
+import { serviceFor, type Thresholds } from '../core/thresholds.ts'
 import { isEnabled, modelKey, type Visibility } from '../core/catalog.ts'
 import type { AccountDirectory } from '../accounts/contracts.ts'
 import type { Directory } from '../harness/directory.ts'
@@ -9,12 +10,12 @@ interface Observable<T> {
   subscribe(fn: () => void): () => void
 }
 export interface PickerCatalog extends Observable<State> { set?(state: State): void }
-export type Preferences = Observable<{ status: string; value?: { models: Visibility; modelAccounts?: Visibility } }>
+export type Preferences = Observable<{ status: string; value?: Thresholds & { models: Visibility; selectorServices?: Visibility; modelAccounts?: Visibility } }>
 
 export type PickerAccounts = Observable<AccountDirectory | null | undefined>
 
-export function pickerCatalog(source: Catalog, flags: Visibility, accounts?: AccountDirectory | null, enabledAccounts?: Visibility): Catalog {
-  const groups = pickerGroups(source.groups, flags, accounts, enabledAccounts)
+export function pickerCatalog(source: Catalog, flags: Visibility, accounts?: AccountDirectory | null, enabledAccounts?: Visibility, services?: Visibility): Catalog {
+  const groups = pickerGroups(source.groups, flags, accounts, enabledAccounts, services)
   if (groups === source.groups) return source
   const ids = new Set(groups.map(group => group.id))
   return { ...source, groups, routableProviders: source.routableProviders.filter(id => ids.has(id)) }
@@ -24,16 +25,18 @@ export function pickerCatalog(source: Catalog, flags: Visibility, accounts?: Acc
 // management, so never feed that unfiltered list directly to a model chooser.
 // 两个选择框都从实时路由筛选，设置页保留的隐藏模型不能直接作为候选。
 export function pickerGroups(live: Directory['groups'], flags: Visibility,
-  accounts?: AccountDirectory | null, enabledAccounts?: Visibility): Directory['groups'] {
+  accounts?: AccountDirectory | null, enabledAccounts?: Visibility, services?: Visibility): Directory['groups'] {
   const sources = new Map(accounts?.sources.map(s => [s.id, s]))
   const unavailable = new Set(accounts?.accounts.filter(a => !a.ready || a.blocked).map(a => a.id))
   let changed = false
   const groups = live.flatMap(group => {
-    if (!group.models.length || unavailable.has(group.id) || (enabledAccounts && !isEnabled(enabledAccounts, group.id))) {
+    const service = serviceFor(group.id, accounts)
+    if (!group.models.length || unavailable.has(group.id) || services?.[service] === false || (enabledAccounts && !isEnabled(enabledAccounts, group.id))) {
       changed = true
       return []
     }
-    const models = group.models.filter(model => isEnabled(flags, modelKey(group, model)))
+    const models = group.models.filter(model => services?.[service + '/' + model.id] !== false
+      && isEnabled(flags, modelKey(group, model)))
     const route = sources.get(group.id)
     const provider = group.name === group.id && route?.name ? route.name : group.name
     const name = route?.originalLabel ? provider + ' · ' + route.originalLabel : provider
@@ -53,6 +56,7 @@ export function bindSelector(store: PickerCatalog, preferences: Preferences, acc
   let published: Catalog | null = null
   let flags: Visibility = {}
   let enabledAccounts: Visibility | undefined
+  let services: Visibility | undefined
   let directory: AccountDirectory | null | undefined
   function sync() {
     const state = store.getSnapshot()
@@ -60,12 +64,14 @@ export function bindSelector(store: PickerCatalog, preferences: Preferences, acc
     const form = preferences.getSnapshot()
     const next = form.status === 'ready' ? form.value?.models ?? {} : flags
     const active = form.status === 'ready' ? form.value?.modelAccounts : enabledAccounts
+    const available = form.status === 'ready' ? form.value?.selectorServices : services
     const info = accounts?.getSnapshot()
-    if (published === state.value && next === flags && active === enabledAccounts && directory === info) return
+    if (published === state.value && next === flags && active === enabledAccounts && available === services && directory === info) return
     directory = info
     flags = next
+    services = available
     enabledAccounts = active
-    published = source && pickerCatalog(source, flags, directory, enabledAccounts)
+    published = source && pickerCatalog(source, flags, directory, enabledAccounts, services)
     if (published !== state.value) store.set!({ ...state, value: published })
   }
   const offCatalog = store.subscribe(() => { if (store.getSnapshot().value !== published) sync() })

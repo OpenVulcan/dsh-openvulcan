@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Environment variables",
+    "description": "Manage public variables, secrets and MCP references in Settings → Environment variables."
+  }
+}

@@ -1,8 +1,8 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import type { SettingsNamespaceView, SettingsPathOpView } from '@deepseek-ai/dsh-settings/types'
-import { section } from '../packages/core/catalog.ts'
-import { readSettings, setContextWindow, setModel, setModels, type Remote } from '../packages/harness/settings.ts'
+import { section, activeMedia, mediaAdmitted } from '../packages/core/catalog.ts'
+import { readSettings, setContextWindow, setModel, setModels, setProviderOrder, type Remote } from '../packages/harness/settings.ts'
 
 function profile(mutate: Remote['settings']['mutate'], writable = true) {
   const view: SettingsNamespaceView = {
@@ -36,6 +36,39 @@ test('only the edited key is submitted with its revision, returning to default r
   ])
 })
 
+test('provider order uses the live namespace revision and does not retry a conflict', async () => {
+  let calls = 0
+  const { remote, view } = profile(async (ns, ops, revision) => {
+    calls++
+    assert.equal(ns, section)
+    assert.equal(revision, view.revision)
+    assert.deepEqual(ops, [{ op: 'set', path: ['providerOrder'], value: ['b', 'a'] }])
+    if (calls > 1) return { ok: false, error: { code: 'conflict', message: 'conflict' } }
+    view.value = { models: {}, providerOrder: ['b', 'a'] }
+    return { ok: true, value: view }
+  })
+  const original = await readSettings(remote)
+  assert.deepEqual(original.providerOrder, [])
+  await setProviderOrder(remote, original, ['b', 'a'])
+  assert.deepEqual((await readSettings(remote)).providerOrder, ['b', 'a'])
+  await assert.rejects(setProviderOrder(remote, { ...original, writable: false }, ['b', 'a']))
+  await assert.rejects(setProviderOrder(remote, original, ['b', 'a']))
+  assert.equal(calls, 2)
+  view.value = { models: {}, providerOrder: ['valid', null] }
+  await assert.rejects(readSettings(remote))
+})
+
+test('restoring the provider order removes only the user override', async () => {
+  const { remote, view } = profile(async (ns, ops, revision) => {
+    assert.equal(ns, section)
+    assert.equal(revision, view.revision)
+    assert.deepEqual(ops, [{ op: 'unset', path: ['providerOrder'] }])
+    return { ok: true, value: view }
+  })
+  view.value = { models: {}, providerOrder: ['b', 'a'] }
+  await setProviderOrder(remote, await readSettings(remote))
+})
+
 test('bulk selection deduplicates scoped keys and commits only changes in one revision', async () => {
   let writes = 0
   const { remote, view } = profile(async (ns, ops, revision) => {
@@ -66,10 +99,11 @@ test('media is opt-in, scoped to a single model and separate from chat preferenc
     return { ok: true, value: view }
   })
   const key = 'openai/images/gpt-image-test'
+  view.value = { models: {}, mediaEntries: { [key]: true } }
   const current = await readSettings(remote)
   assert.deepEqual(current.media, {})
   await setModel(remote, current, key, true, 'mediaModels')
-  view.value = { models: {}, mediaModels: { [key]: true } }
+  view.value = { models: {}, mediaEntries: { [key]: true }, mediaModels: { [key]: true } }
   await setModel(remote, await readSettings(remote), key, false, 'mediaModels')
   view.base = { models: {}, mediaModels: { [key]: true } }
   await setModel(remote, await readSettings(remote), key, false, 'mediaModels')
@@ -79,6 +113,37 @@ test('media is opt-in, scoped to a single model and separate from chat preferenc
     { op: 'set', path: ['mediaModels', key], value: false },
   ])
   view.value = { models: {}, mediaModels: { [key]: 'true' } }
+  await assert.rejects(readSettings(remote))
+})
+
+test('media entry admission precedes activation and suspends existing extensions without losing settings', async () => {
+  const changes: SettingsPathOpView[] = []
+  const { remote, view } = profile(async (_, ops) => {
+    changes.push(...ops)
+    return { ok: true, value: view }
+  })
+  const key = 'openai/media/transcribe/speech'
+  const current = await readSettings(remote)
+  assert.equal(mediaAdmitted(current.mediaEntries, current.media, key), false)
+  await assert.rejects(setModel(remote, current, key, true, 'mediaModels'))
+  await setModel(remote, current, key, true, 'mediaEntries')
+  assert.deepEqual(changes.splice(0), [{ op: 'set', path: ['mediaEntries', key], value: true }])
+  assert.deepEqual(activeMedia({ [key]: true }, {}), {})
+  await setModel(remote, { ...current, mediaEntries: { [key]: true } }, key, false, 'mediaEntries')
+  assert.deepEqual(changes.splice(0), [{ op: 'unset', path: ['mediaEntries', key] }])
+  const mediaModels = { [key]: true }
+  view.value = { models: {}, mediaModels }
+  const legacy = await readSettings(remote)
+  assert.deepEqual(activeMedia(legacy.mediaEntries, legacy.media), mediaModels)
+  await setModel(remote, legacy, key, false, 'mediaEntries')
+  assert.deepEqual(changes.splice(0), [{ op: 'set', path: ['mediaEntries', key], value: false }])
+  assert.deepEqual(activeMedia({ [key]: false }, mediaModels), {})
+  await setModel(remote, legacy, key, false, 'mediaModels')
+  assert.deepEqual(changes.splice(0), [
+    { op: 'set', path: ['mediaEntries', key], value: true },
+    { op: 'unset', path: ['mediaModels', key] },
+  ])
+  view.value = { models: {}, mediaEntries: { [key]: 'true' } }
   await assert.rejects(readSettings(remote))
 })
 
@@ -94,7 +159,7 @@ test('bulk media edits keep default-off semantics and commit distinct changes in
     ])
     return { ok: true, value: view }
   })
-  view.value = { models: {}, mediaModels: { 'b/image': false, 'c/image': true } }
+  view.value = { models: {}, mediaEntries: { 'a/image': true, 'b/image': true }, mediaModels: { 'b/image': false, 'c/image': true } }
   view.base = { models: {}, mediaModels: { 'b/image': true } }
   const current = await readSettings(remote)
   await setModels(remote, current, ['a/image', 'b/image', 'a/image', 'c/image'], true, 'mediaModels')

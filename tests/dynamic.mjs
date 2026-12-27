@@ -2,6 +2,8 @@
 // 使用各宿主自己的依赖，临时签名密钥不进入安装包。
 import assert from 'node:assert/strict'
 import { createHash, generateKeyPairSync, sign } from 'node:crypto'
+import { withLimits } from '../packages/accounts/services.ts'
+import { resolveAdapterOptions, resolveListedCatalog } from '@deepseek-ai/dsh-llm-deepseek'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { Catalog, toolVersion } from '../packages/model-catalog/runtime.ts'
 import seed from '../packages/model-catalog/builtin.json' with { type: 'json' }
@@ -382,18 +384,56 @@ const full = goSupplement(goModels, { getModels: () => [] })
   const combined = await extra.adapter.listModels(row.id)
   assert.deepEqual(new Set(combined.map(m => m.id)), new Set([...existing, 'future-go']))
 }
+// Use the same discovery resolver as DeepSeek Account and exercise a listing refresh.
+// 使用 DeepSeek 账号的真实发现逻辑，验证刷新目录后仍只覆盖指定模型。
+{
+  const { models: supported, maxTokens: routeMaxTokens } = resolveAdapterOptions({})
+  const model = supported.find(m => m.contextWindow > 96000)
+  assert(model)
+  const listing = supported.map(m => ({
+    id: m.id, requirement: { kind: 'none' },
+    capabilities: { usable: true, facts: { contextWindow: m.contextWindow, inputModalities: m.inputModalities ?? ['text'] } },
+  }))
+  const overrides = { [model.id]: { contextWindow: 96000, maxTokens: 4096 } }
+  const result = resolveListedCatalog({ supported, listing, routeMaxTokens, overrides })
+  assert.deepEqual(result.overrideErrors, [])
+  const updated = result.offered.find(m => m.id === model.id)
+  assert.equal(updated.contextWindow, 96000)
+  assert.equal(updated.maxTokens, 4096)
+  assert.equal(result.offered.length, supported.length)
+}
 const services = shippedSources.filter(s => s.gateway?.models.length)
 services.push({ ...go, gateway: full })
+for (const { gateway } of services) {
+  const model = gateway.models.find(m => m.maxContextWindow > 16000)
+  if (!model) continue
+  const key = gateway.id + '/' + model.id
+  const limit = { contextWindow: 16000, maxTokens: 2048 }
+  const scoped = withLimits(gateway, { [key]: limit })
+  const updated = scoped.models.find(m => m.id === model.id)
+  assert.equal(updated.contextWindow, limit.contextWindow)
+  assert.equal(updated.maxOutputTokens, Math.min(limit.maxTokens, model.maxOutputTokens ?? Infinity))
+  for (const m of gateway.models) if (m.id !== model.id) assert(scoped.models.includes(m))
+  const lowered = { ...gateway, models: [{ ...model, maxContextWindow: 12000, maxOutputTokens: 1024 }] }
+  const refreshed = withLimits(lowered, { [key]: limit }).models.find(m => m.id === model.id)
+  assert.equal(refreshed.contextWindow, 12000)
+  assert.equal(refreshed.maxOutputTokens, 1024)
+  assert.equal(limit.contextWindow, 16000)
+}
 let requests = 0
 for (const service of services) {
   const row = { id: 'ov-account-' + service.id, label: 'Work', provider: service.id, binding: service.binding }
   const key = 'key-' + service.id
-  const auth = service.oauth ? { type: 'oauth', access: key, refresh: '', controlKey: 'never-forward',
+  // Browser approval on Step Plan yields an API key, unlike an OpenDesign account grant.
+  // Step Plan 网页授权发放 API 密钥，OpenDesign 账号则持有专属授权凭据。
+  const auth = service.oauth && !service.key ? { type: 'oauth', access: key, refresh: '', controlKey: 'never-forward',
     expires: Number.MAX_SAFE_INTEGER } : { type: 'api_key', key }
   const { adapter } = nativeAccount(ctx, row, service, { read: async () => auth }, new AbortController().signal)
   const offered = await adapter.listModels(row.id)
   assert.deepEqual(new Set(offered.map(m => m.id)), new Set(service.gateway.models.map(m => m.id)))
-  for (const model of new Map(service.gateway.models.map(m => [m.api, m])).values()) {
+  const checkAll = ['stepfun', 'open-design'].includes(service.gateway.owner)
+  const candidates = checkAll ? service.gateway.models : new Map(service.gateway.models.map(m => [m.api, m])).values()
+  for (const model of candidates) {
     const seen = []
     globalThis.fetch = async (input, init) => {
       const r = new Request(input, init)

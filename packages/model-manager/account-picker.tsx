@@ -1,3 +1,4 @@
+import { ThresholdDock } from './threshold-dock.tsx'
 import { useCallback, useSyncExternalStore, type ComponentType } from 'react'
 import { goSupplementId, accountPrefix, codexId, type AccountDirectory } from '../accounts/contracts.ts'
 import { planId } from '../provider-chatgpt/contracts.ts'
@@ -27,7 +28,7 @@ interface ModelDirectory {
   }
   select(input: Selection): Promise<{ ok: boolean }>
 }
-interface Props {
+export interface Props {
   session: string
   inputs: ReturnType<typeof pickerInputs>
   modelDirectory: ModelDirectory; translate: Translate; workspace: ModelWorkspace
@@ -92,7 +93,8 @@ function useChoices({ modelDirectory: { store }, translate: t, directory, prefer
   const original = source?.originalLabel
   const originalId = base === 'opencode-go' && state.groups.find(g => g.id === goSupplementId)
     ?.models.some(m => m.id === state.current?.model) ? goSupplementId : base
-  const choices = base && (extra.length || original) ? [
+  const choices = base && flags?.selectorServices?.[base] !== false
+    && flags?.selectorServices?.[base + '/' + state.current?.model] !== false && (extra.length || original) ? [
     ...(source?.managed ? [] : [{ id: originalId!, label: original ?? t('originalAccount'), blocked: false, ready: true }]),
     ...extra,
   ].filter(row => !flags || !state.current || (isEnabled(flags.modelAccounts ?? {}, row.id)
@@ -170,6 +172,10 @@ function AccountPane(props: Props & Controls) {
 }
 
 function UsageDock(props: Props) {
+  return <><ThresholdDock {...props} /><UsageLabel {...props} /></>
+}
+
+function UsageLabel(props: Props) {
   const { translate: t, workspace } = props
   const store = workspace.usage
   const { current, info, groups } = useChoices(props)

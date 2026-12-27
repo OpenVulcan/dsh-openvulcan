@@ -9,7 +9,7 @@ const row = page => page.getByRole('group', { name: 'ChatGPT', exact: true }).ge
 const click = (page, label) => page.getByRole('button', { name: label, exact: true }).click()
 const events = home => readFileSync(join(home, 'events.jsonl'), 'utf8').trim().split('\n').map(s => JSON.parse(s))
 
-export async function login(page, home) {
+export async function login(page, home, { onlyLogin = false } = {}) {
   let authorization
   await page.context().route('https://auth.openai.com/**', async route => {
     authorization = new URL(route.request().url())
@@ -53,7 +53,11 @@ export async function login(page, home) {
   await page.locator('.ov-account-identity').filter({ hasText: 'tester@example.invalid' }).waitFor()
   assert.equal(await page.getByText('Hidden model').count(), 0)
   assert.equal(await page.getByText('Unknown route').count(), 0)
+  const card = page.locator('[data-account=openvulcan-chatgpt]')
+  await card.locator('.vk-ms-usage-note').waitFor()
+  assert.equal(await card.locator('.vk-ms-usage-facts').count(), 0)
   await page.screenshot({ path: join(home, 'plan.png') })
+  if (onlyLogin) return
   await checkLibrary(page, home)
   await toggle(page).click()
   await page.getByRole('switch', { name, checked: false }).waitFor()
@@ -100,19 +104,16 @@ export async function chat(page, home) {
 
   // Switch the same test session to Full access. The second pair must finish without clicking any approval.
   // 在同一隔离测试会话中切到完全权限，第二组生成和编辑必须在无人确认时完成。
-  await click(page, 'Access mode, current: Workspace Write')
-  await page.getByText('Full access', { exact: true }).click()
-  await page.getByText('I understand the risks and want to continue', { exact: true }).click()
-  await click(page, 'Enable Full access')
-  await page.getByRole('button', { name: 'Access mode, current: Full access' }).waitFor()
+  await enableFixtureAccess(page)
   await page.locator('[contenteditable=true]').first().fill('OpenVulcan integration full')
   await click(page, 'Send message')
   const complete = page.getByText('Full access completed', { exact: true }).first()
   const prompt = page.getByRole('button', { name: 'Allow once', exact: true })
-  await complete.or(prompt).first().waitFor()
+  await complete.or(prompt).first().waitFor({ timeout: 30000 })
   assert.equal(await prompt.count(), 0)
   await complete.waitFor()
   const all = events(home)
+  assert.deepEqual(all.filter(e => e.endpoint.startsWith('local-')).map(e => e.endpoint), ['local-lookup', 'local-skill-complete'])
   assert.deepEqual(all.filter(e => e.endpoint === 'image-step' && e.full).map(e => e.step), [0, 1, 2, 3, 4])
   assert.deepEqual(all.filter(e => ['generate', 'edit'].includes(e.endpoint)).map(e => e.endpoint),
     ['generate', 'edit', 'generate', 'edit'])
@@ -179,4 +180,12 @@ export async function disconnect(page, home) {
 export function checkPicker(page, present) {
   if (present) return row(page).waitFor()
   return row(page).waitFor({ state: 'hidden' })
+}
+
+export async function enableFixtureAccess(page) {
+  await click(page, 'Access mode, current: Workspace Write')
+  await page.getByText('Full access', { exact: true }).click()
+  await page.getByText('I understand the risks and want to continue', { exact: true }).click()
+  await click(page, 'Enable Full access')
+  await page.getByRole('button', { name: 'Access mode, current: Full access' }).waitFor()
 }

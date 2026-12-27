@@ -120,3 +120,22 @@ test('an orphaned account keeps its card for removal without inheriting models f
     { id: row.id, name: row.provider, models: [] },
   ])
 })
+
+test('entry and entry-model visibility mask all aliases independently of account selections', () => {
+  const directory = { sources: [], accounts: [{ id: 'alias', provider: 'host', label: 'Work', ready: true, blocked: false }] }
+  const catalog = { ...source, groups: [...source.groups, { id: 'api', name: 'API', models: [model] }],
+    routableProviders: [...source.routableProviders, 'api'] }
+  const flags = { 'host/other': false }
+  const preferences = store({ status: 'ready', value: { models: flags, selectorServices: {} as Visibility } })
+  const live = store<ReturnType<PickerCatalog['getSnapshot']>>({ value: catalog })
+  const dispose = bindSelector(live, preferences, store(directory))
+  for (const selectorServices of [{ host: false }, { ['host/' + model.id]: false }, {}] as Visibility[]) {
+    preferences.set({ status: 'ready', value: { models: flags, selectorServices } })
+    const current = live.getSnapshot().value!
+    assert.deepEqual(current.groups, pickerGroups(catalog.groups, flags, directory, {}, selectorServices))
+    assert.deepEqual(current.routableProviders, Object.keys(selectorServices).length ? ['api'] : ['host', 'alias', 'api'])
+    assert(!current.groups.some(g => g.models.includes(other)))
+  }
+  dispose()
+  assert.equal(live.getSnapshot().value, catalog)
+})

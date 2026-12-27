@@ -1,7 +1,7 @@
 import type { SettingsDescribeValue, SettingsNamespaceView, SettingsPathOpView } from '@deepseek-ai/dsh-settings/types'
 import { automaticWindow, windowCeiling, windowOptions, type PlanWindow, type WindowPreferences } from '../provider-chatgpt/windows.ts'
 import type { DirectoryRemote } from './directory.ts'
-import { isEnabled, section, type Visibility } from '../core/catalog.ts'
+import { isEnabled, mediaAdmitted, section, type Visibility } from '../core/catalog.ts'
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: { code: string; message: string } }
 
@@ -17,10 +17,15 @@ const defaultNs = 'agent-default-model'
 
 export interface Snapshot {
   defaults?: Pick<SettingsNamespaceView, 'revision' | 'base' | 'user'>
+  providerOrder?: string[]
+  selectorServices?: Visibility
+  inheritedServices?: Visibility
   modelAccounts?: Visibility
   inheritedAccounts?: Visibility
   models: Visibility
   inherited: Visibility
+  mediaEntries?: Visibility
+  inheritedMediaEntries?: Visibility
   media: Visibility
   inheritedMedia: Visibility
   windows: WindowPreferences
@@ -33,7 +38,16 @@ function preferences(value: SettingsNamespaceView['value']) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error('OpenVulcan settings unavailable')
   }
-  const { models, modelAccounts = {}, contextWindows = {}, mediaModels = {} } = value
+  const { models, providerOrder = [], selectorServices = {}, modelAccounts = {}, contextWindows = {}, mediaModels = {}, mediaEntries = {} } = value
+  if (!Array.isArray(providerOrder) || !providerOrder.every((id): id is string => typeof id === 'string' && !!id)) {
+    throw new Error('Invalid provider order.')
+  }
+  if (!selectorServices || typeof selectorServices !== 'object' || Array.isArray(selectorServices)
+    || Object.values(selectorServices).some(flag => typeof flag !== 'boolean')) throw new Error('Invalid service visibility.')
+  if (!mediaEntries || typeof mediaEntries !== 'object' || Array.isArray(mediaEntries)
+    || Object.values(mediaEntries).some(flag => typeof flag !== 'boolean')) {
+    throw new Error('Invalid media entry preferences.')
+  }
   if (!mediaModels || typeof mediaModels !== 'object' || Array.isArray(mediaModels)
     || Object.values(mediaModels).some(flag => typeof flag !== 'boolean')) {
     throw new Error('Invalid OpenVulcan media preferences.')
@@ -50,7 +64,12 @@ function preferences(value: SettingsNamespaceView['value']) {
     || Object.values(contextWindows).some(n => typeof n !== 'number' || !Number.isSafeInteger(n) || n < automaticWindow)) {
     throw new Error('Invalid OpenVulcan context window preferences.')
   }
-  return { modelAccounts: modelAccounts as Visibility, models: models as Visibility, media: mediaModels as Visibility, windows: contextWindows as WindowPreferences }
+  return {
+    mediaEntries: mediaEntries as Visibility,
+    providerOrder, selectorServices: selectorServices as Visibility,
+    modelAccounts: modelAccounts as Visibility, models: models as Visibility, media: mediaModels as Visibility,
+    windows: contextWindows as WindowPreferences,
+  }
 }
 
 function snapshot(view: SettingsNamespaceView | undefined, writable: boolean): Snapshot {
@@ -58,8 +77,10 @@ function snapshot(view: SettingsNamespaceView | undefined, writable: boolean): S
   const base = view.base === undefined ? undefined : preferences(view.base)
   return {
     ...preferences(view.value),
+    inheritedServices: base?.selectorServices ?? {},
     inheritedAccounts: base?.modelAccounts ?? {},
     inherited: base?.models ?? {},
+    inheritedMediaEntries: base?.mediaEntries ?? {},
     inheritedMedia: base?.media ?? {},
     inheritedWindows: base?.windows ?? {},
     revision: view.revision,
@@ -77,7 +98,15 @@ export async function readSettings(remote: Remote) {
   }
 }
 
-type ModelField = 'models' | 'modelAccounts' | 'mediaModels'
+type ModelField = 'selectorServices' | 'models' | 'modelAccounts' | 'mediaEntries' | 'mediaModels'
+
+export async function setProviderOrder(remote: Remote, current: Snapshot, order?: string[]) {
+  if (!current.writable) throw new Error('Read-only profile')
+  const result = await remote.settings.mutate(section, [
+    order ? { op: 'set', path: ['providerOrder'], value: order } : { op: 'unset', path: ['providerOrder'] },
+  ], current.revision)
+  if (!result.ok) throw new Error(result.error.message)
+}
 
 export function setModel(remote: Remote, current: Snapshot, id: string, value: boolean, field: ModelField = 'models') {
   return setModels(remote, current, [id], value, field)
@@ -91,12 +120,29 @@ export async function setModels(remote: Remote, current: Snapshot, ids: readonly
   // Media requires an explicit opt-in. Conversation models and accounts default to enabled.
   // 媒体模型必须显式开启，不能沿用会话模型和账号的默认开启规则。
   const [flags, inherited] = field === 'mediaModels' ? [current.media, current.inheritedMedia]
+    : field === 'selectorServices' ? [current.selectorServices ?? {}, current.inheritedServices ?? {}]
     : field === 'modelAccounts' ? [current.modelAccounts ?? {}, current.inheritedAccounts ?? {}]
     : [current.models, current.inherited]
   const enabled = field === 'mediaModels' ? (values: Visibility, key: string) => values[key] === true : isEnabled
   const changes: SettingsPathOpView[] = []
   for (const id of new Set(ids)) {
+    if (field === 'mediaEntries') {
+      if (mediaAdmitted(current.mediaEntries, current.media, id) !== value) {
+        const path = [field, id]
+        // An explicit deny must also mask a previously enabled model.
+        // 已启用的旧模型也要被明确的入口关闭操作拦住。
+        changes.push(value === mediaAdmitted(current.inheritedMediaEntries, current.media, id)
+          ? { op: 'unset', path } : { op: 'set', path, value })
+      }
+      continue
+    }
     if (enabled(flags, id) === value) continue
+    if (field === 'mediaModels') {
+      if (!mediaAdmitted(current.mediaEntries, current.media, id)) throw new Error('Enable the model at its service entry first.')
+      if (current.mediaEntries?.[id] === undefined) {
+        changes.push({ op: 'set', path: ['mediaEntries', id], value: true })
+      }
+    }
     const path = [field, id]
     changes.push(value === enabled(inherited, id) ? { op: 'unset', path } : { op: 'set', path, value })
   }

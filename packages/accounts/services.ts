@@ -1,3 +1,4 @@
+import type { ServiceLimit } from './contracts.ts'
 import type { Provider } from '@earendil-works/pi-ai'
 import type { PiAiProviderProfile, ResolvedPiAiProviderProfile } from '@deepseek-ai/dsh-llm-pi-ai'
 import type { Catalog, ModelSpec, ModelApi } from '../model-catalog/runtime.ts'
@@ -33,6 +34,20 @@ export function gateways(catalog: Pick<Catalog, 'info'>) {
     if (!entry && !(service.id === 'tavily' && doc.usage?.some(u => u.providerId === service.id))) return []
     return [{ ...service, models: entry?.models ?? [] }]
   })
+}
+
+// Keep the signed capability ceiling separate from the request budget. A catalog
+// refresh can lower the ceiling without rewriting the user's saved preferences.
+// 签名清单更新可降低能力上限，生效时取较小值，不改写用户配置。
+export function withLimits(service: Gateway, limits: Record<string, ServiceLimit>): Gateway {
+  return { ...service, models: service.models.map(model => {
+    const limit = limits[service.id + '/' + model.id]
+    if (!limit) return model
+    const contextWindow = Math.min(limit.contextWindow ?? model.contextWindow, model.maxContextWindow)
+    const maxOutputTokens = limit.maxTokens === undefined ? model.maxOutputTokens
+      : Math.min(limit.maxTokens, model.maxOutputTokens ?? model.maxContextWindow)
+    return { ...model, contextWindow, maxOutputTokens }
+  }) }
 }
 
 function fields(m: ModelSpec) {

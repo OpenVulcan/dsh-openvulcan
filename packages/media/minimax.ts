@@ -10,7 +10,7 @@ import { miniMaxOrigins as origins, miniMaxGrant, miniMaxToken, isMiniMax } from
 import { sources } from '../accounts/native.ts'
 import { accountRecords, isolated } from '../accounts/store.ts'
 import type { Visibility } from '../core/catalog.ts'
-import type { Catalog, Provider } from '../model-catalog/runtime.ts'
+import type { Catalog, MediaEntry, Provider } from '../model-catalog/runtime.ts'
 import type { Extension } from '../toolbox/index.ts'
 import { object } from '../provider-chatgpt/protocol.ts'
 import { imageFiles } from './access.ts'
@@ -20,15 +20,15 @@ export type MiniMaxAction = 'image_gen' | 'video_gen' | 'speech' | 'vision' | 's
 export interface MediaSpec {
   id: string
   name: string
-  action: MiniMaxAction
+  action: MediaEntry['models'][number]['action']
   billing: 'plan' | 'api'
 }
 type MediaCatalog = Pick<Catalog, 'provider'>
 type Params = Record<string, unknown>
 export type MiniMaxAuth = { providerId: MiniMaxProvider; account: string; origin: string; key: string }
-const inputLimit = 16 * 1024 ** 2
-const jsonLimit = 24 * 1024 ** 2
-const resourceLimit = 128 * 1024 ** 2
+export const inputLimit = 16 * 1024 ** 2
+export const jsonLimit = 24 * 1024 ** 2
+export const resourceLimit = 128 * 1024 ** 2
 
 export const mediaKey = (provider: string, model: MediaSpec) => provider + '/media/' + model.action + '/' + model.id
 export function mediaSpecs(
@@ -165,10 +165,10 @@ export async function miniMaxCredential(
 export async function boundedBody(response: Response, maxBytes: number) {
   if (!response.ok) {
     await response.body?.cancel()
-    throw new Error('MiniMax request returned HTTP ' + response.status + '.')
+    throw new Error('Media request returned HTTP ' + response.status + '.')
   }
   const reader = response.body?.getReader()
-  if (!reader) throw new Error('Missing MiniMax response body.')
+  if (!reader) throw new Error('Missing media response body.')
   const parts: Uint8Array[] = []
   let size = 0
   try {
@@ -176,7 +176,7 @@ export async function boundedBody(response: Response, maxBytes: number) {
       const { value, done } = await reader.read()
       if (done) return Buffer.concat(parts, size)
       size += value.byteLength
-      if (size > maxBytes) throw new Error('MiniMax response exceeds the byte limit.')
+      if (size > maxBytes) throw new Error('Media response exceeds the byte limit.')
       parts.push(value)
     }
   } finally {
@@ -212,7 +212,7 @@ export async function miniMaxJson(auth: MiniMaxAuth, path: string, body: unknown
   return data
 }
 
-function publicIP(address: string) {
+export function publicIP(address: string) {
   if (isIP(address) === 6) return /^[23][0-9a-f]{3}:/i.test(address) && !/^2001:db8:/i.test(address)
   const parts = address.split('.').map(Number)
   return (
@@ -230,8 +230,8 @@ function publicIP(address: string) {
 
 // Provider delivery URLs are fetched without credentials and must resolve to public HTTPS addresses.
 // 资源下载不携带凭据，且只接受解析到公网地址的 HTTPS 链接。
-export async function miniMaxDownload(value: unknown, signal: AbortSignal, limit = resourceLimit) {
-  if (typeof value !== 'string') throw new Error('Missing MiniMax delivery URL.')
+export async function downloadMedia(value: unknown, signal: AbortSignal, limit = resourceLimit) {
+  if (typeof value !== 'string') throw new Error('Missing Media delivery URL.')
   const url = URL.parse(value)
   if (
     !url ||
@@ -241,10 +241,10 @@ export async function miniMaxDownload(value: unknown, signal: AbortSignal, limit
     (url.port && url.port !== '443') ||
     !/^[a-z0-9.-]+$/i.test(url.hostname)
   )
-    throw new Error('Invalid MiniMax delivery URL.')
+    throw new Error('Invalid Media delivery URL.')
   const addresses = await lookup(url.hostname, { all: true })
   if (!addresses.length || addresses.some(({ address }) => !publicIP(address)))
-    throw new Error('Non-public MiniMax delivery URL.')
+    throw new Error('Non-public Media delivery URL.')
   const address = addresses[0]!
   return new Promise<Buffer>((resolve, reject) => {
     const request = get(
@@ -257,7 +257,7 @@ export async function miniMaxDownload(value: unknown, signal: AbortSignal, limit
       (response) => {
         if (response.statusCode !== 200) {
           response.destroy()
-          reject(new Error('MiniMax media download failed.'))
+          reject(new Error('Media media download failed.'))
           return
         }
         const parts: Buffer[] = []
@@ -265,17 +265,17 @@ export async function miniMaxDownload(value: unknown, signal: AbortSignal, limit
         response.on('data', (part: Buffer) => {
           size += part.byteLength
           if (size > limit) {
-            response.destroy(new Error('MiniMax resource exceeds the byte limit.'))
+            response.destroy(new Error('Media resource exceeds the byte limit.'))
             return
           }
           parts.push(part)
         })
         response.once('error', reject)
         response.once('end', () => resolve(Buffer.concat(parts, size)))
-        response.once('aborted', () => reject(new Error('MiniMax media download was interrupted.')))
+        response.once('aborted', () => reject(new Error('Media media download was interrupted.')))
       }
     )
-    request.once('error', () => reject(new Error('MiniMax media download failed.')))
+    request.once('error', () => reject(new Error('Media media download failed.')))
   })
 }
 
@@ -389,10 +389,10 @@ export async function miniMaxSpeech(auth: MiniMaxAuth, options: SpeechOptions, s
   }
   const data = await miniMaxJson(auth, '/v1/t2a_v2', body, signal)
   if (!object(data.data)) throw new Error('Missing MiniMax speech output.')
-  const bytes = await miniMaxDownload(data.data.audio, signal)
+  const bytes = await downloadMedia(data.data.audio, signal)
   const subtitles =
     options.timestamps && data.data.subtitle_file
-      ? await miniMaxDownload(data.data.subtitle_file, signal, 1024 ** 2)
+      ? await downloadMedia(data.data.subtitle_file, signal, 1024 ** 2)
       : undefined
   return {
     data: bytes,
@@ -668,7 +668,7 @@ export function miniMaxExtension(
           if (Buffer.from(data).toString('base64') !== encoded || data.byteLength > inputLimit)
             throw new Error('Invalid MiniMax image bytes.')
         } else
-          data = await miniMaxDownload(
+          data = await downloadMedia(
             Array.isArray(reply.data.image_urls) ? reply.data.image_urls[0] : undefined,
             exec.signal,
             inputLimit
@@ -768,7 +768,7 @@ export function miniMaxExtension(
         exec.signal
       )
       if (!object(result.file)) throw new Error('Missing MiniMax video file.')
-      const data = await miniMaxDownload(result.file.download_url, exec.signal)
+      const data = await downloadMedia(result.file.download_url, exec.signal)
       if (data.byteLength < 12 || data.toString('ascii', 4, 8) !== 'ftyp') throw new Error('Invalid MiniMax MP4 file.')
       await files.write(data)
       return {

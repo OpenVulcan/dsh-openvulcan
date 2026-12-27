@@ -5,6 +5,10 @@ div:has(> [data-shell-overlay]):has(> div > [data-global-panel] [data-ov-setting
   --ov-ui-text: 14px;
   --ov-ui-control: 13px;
   --ov-ui-caption: 12px;
+  --vk-fs-md: var(--ov-ui-text);
+  --vk-fs-sm: var(--ov-ui-control);
+  --vk-fs-xs: var(--ov-ui-caption);
+  --vk-fs-2xs: calc(var(--ov-ui-caption) - 1px);
   --ov-nav-width: clamp(212px, 18vw, 240px);
   --dsh-windows-sidebar-width: var(--ov-nav-width) !important;
   grid-template-columns: 0 minmax(0, 1fr) 0 !important;
@@ -15,6 +19,7 @@ div:has(> [data-shell-overlay]):has(> div > [data-global-panel] [data-ov-setting
   [data-global-panel] { padding: 0 !important; }
 }
 [data-ov-settings] {
+  --ov-settings-inset: 10px;
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -31,7 +36,7 @@ div:has(> [data-shell-overlay]):has(> div > [data-global-panel] [data-ov-setting
   flex-direction: column;
   gap: 12px;
   min-height: 0;
-  padding: 10px;
+  padding: var(--ov-settings-inset);
 }
 [data-ov-settings] > nav button {
   display: flex;
@@ -101,7 +106,7 @@ html[data-windows-titlebar]:not([data-ov-square]) .ov-settings-pane {
   border-top-left-radius: var(--dsh-windows-content-radius);
 }
 html[data-platform="darwin"] [data-ov-settings] > nav {
-  padding-top: max(10px, var(--dsh-frame-top-clearance, 0px));
+  padding-top: max(var(--ov-settings-inset), var(--dsh-frame-top-clearance, 0px));
 }
 .ov-settings-body {
   max-width: 768px;
@@ -122,8 +127,8 @@ html[data-platform="darwin"] [data-ov-settings] > nav {
 [data-ov-settings-section="agent-presets"] [data-slot="settings.section"] > [data-slot-item] > section > div:first-child > h2:first-child,
 [data-ov-settings-section="remote-connection"] [data-slot="settings.remoteConnection.content"] > section > h2:first-child { display: none; }
 .ov-settings-heading h1 { margin: 0; font-size: 22px; font-weight: 600; line-height: 1.4; }
-[data-ov-settings-section="models"] .ov-settings-body { max-width: 1320px; padding-inline: 24px; }
-[data-ov-settings-section="models"] .ov-settings-heading { margin-bottom: 12px; }
+:is([data-ov-settings-section="models"], [data-ov-settings-section="openvulcan-environment"]) .ov-settings-body { max-width: 1320px; padding-inline: 24px; }
+:is([data-ov-settings-section="models"], [data-ov-settings-section="openvulcan-environment"]) .ov-settings-heading { margin-bottom: 12px; }
 [data-ov-settings] .ov-toolbar { background: var(--dsw-alias-bg-base); }
 
 @media (max-width: 760px) {

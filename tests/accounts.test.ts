@@ -4,7 +4,7 @@ import { credentialKey, type CredentialKey, type CredentialProvider, type Creden
 import type { Provider } from '@earendil-works/pi-ai'
 import { localAuth, ProviderLogin } from '../packages/accounts/login.ts'
 import { PlatformLogin, platformKey } from '../packages/accounts/deepseek.ts'
-import { accountRecords, add, isolated, label, remove, rename, setOriginalName } from '../packages/accounts/store.ts'
+import { accountRecords, add, isolated, label, newProfile, remove, rename, saveNew, setOriginalName } from '../packages/accounts/store.ts'
 import { codexId } from '../packages/accounts/contracts.ts'
 import { accountUsage, codexUsage as queryCodex, UsageLoginRequired as CodexLoginRequired, parseUsage } from '../packages/accounts/usage.ts'
 import type { Source } from '../packages/accounts/native.ts'
@@ -196,6 +196,64 @@ test('rotating, renaming and removing one account never writes other grants or r
   assert.equal(data.get(original), initial)
   assert.equal(await localAuth.env(), undefined)
   for (const invalid of ['', ' ', 'a\nb', 'x'.repeat(49), 90]) assert.throws(() => label(invalid))
+})
+
+test('legacy empty MiniMax profiles do not occupy names or hide valid credentials', async () => {
+  const { store, data } = memory()
+  for (const provider of ['minimax', 'minimax-cn']) {
+    const row = newProfile(provider, 'binding', 'Work')
+    data.set(credentialKey('openvulcan-accounts', row.id), {
+      kind: 'grant', payload: { version: 1, provider, name: row.label, binding: row.binding },
+    })
+    await assert.rejects(add(store, provider, 'binding', 'Empty'))
+  }
+  const prior = new Map(data)
+  assert.deepEqual((await accountRecords(store, [])).rows, [])
+  assert.deepEqual(data, prior)
+  const key = await add(store, 'minimax', 'binding', 'Work', { type: 'api_key', key: 'key' })
+  const oauth = await add(store, 'minimax-cn', 'binding', 'Work',
+    { type: 'oauth', region: 'minimax-cn', access: 'expired', refresh: 'refresh', expires: 1 })
+  const platform = await add(store, 'deepseek-account', 'binding', 'Platform')
+  assert.deepEqual((await accountRecords(store, [])).rows, [key, oauth, platform])
+})
+
+test('device login saves only a completed grant and allows retry after denial or cancellation', async t => {
+  const { store, data } = memory()
+  const login = new ProviderLogin()
+  let granted = false
+  const expires = Date.now() + 60000
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    if (url.endsWith('/device/code')) return Response.json({
+      state: new URLSearchParams(String(init.body)).get('state'), verification_uri: 'https://platform.minimaxi.com/login',
+      user_code: 'TEST', interval: 1, expired_in: expires,
+    })
+    return Response.json(granted ? { status: 'success', access_token: 'access', refresh_token: 'refresh', expired_in: expires }
+      : { status: 'denied' })
+  })
+  const begin = () => {
+    const profile = newProfile('minimax-cn', 'binding', 'Work')
+    const done = new Promise<void>(resolve => login.device(profile, async (auth, signal) => {
+      await saveNew(store, profile, auth, signal)
+    }, resolve))
+    return { profile, done }
+  }
+  const denied = begin()
+  assert.equal(login.challenge?.id, denied.profile.id)
+  assert.equal(data.size, 0)
+  await denied.done
+  assert.equal(login.failed, denied.profile.id)
+  assert.equal(data.size, 0)
+  granted = true
+  begin()
+  login.cancel()
+  assert.equal(data.size, 0)
+  const retry = begin()
+  await retry.done
+  assert.equal(login.failed, undefined)
+  assert.equal(login.challenge, undefined)
+  assert.deepEqual((await accountRecords(store, [])).rows, [retry.profile])
+  assert.equal((await isolated(store, retry.profile).read(retry.profile.id))?.type, 'oauth')
+  assert.equal(data.size, 1)
 })
 
 test('interactive OAuth prompts are account- and step-scoped and never publish the reply', async () => {

@@ -72,6 +72,9 @@ export function connectTheme(ctx: ThemeContext, form: Form<Appearance>, media: M
     if (square && !corners) corners = theme.overrideTokens(section, squareCornerTokens())
     if (!square && corners) { corners(); corners = undefined }
     root.toggleAttribute('data-ov-square', square)
+    const width = state.value?.readingWidth
+    if (choice !== 'dsh' && width && width !== appearanceDefaults.readingWidth) root.dataset.ovReadingWidth = width
+    else delete root.dataset.ovReadingWidth
     mark(theme.getTheme().active.id)
   }
 
@@ -117,6 +120,7 @@ export function connectTheme(ctx: ThemeContext, form: Form<Appearance>, media: M
     restore()
     for (const off of registrations.reverse()) off()
     delete root.dataset.ovSkin
+    delete root.dataset.ovReadingWidth
     root.removeAttribute('data-ov-square')
   }
   try {

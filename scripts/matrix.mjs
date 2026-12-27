@@ -9,12 +9,14 @@ import { chromium } from 'playwright-core'
 import { login, enable, chat, disconnect, checkPicker, checkDisabled } from './plan-check.mjs'
 import { accountSwitch, createNativeProvider, checkNativeProvider, checkRestoredWindow, mediaSelection } from './library-check.mjs'
 import { fixtureKey } from '../tests/images-upstream.mjs'
+import { checkEnvironment } from './environment-check.mjs'
 import { versions } from './versions.mjs'
 import { dynamic } from './dynamic-check.mjs'
 import { checkLocaleUpgrade } from './locale-upgrade-check.mjs'
-import { checkTheme, restoreTheme } from './theme-check.mjs'
+import { checkMacWorkspace, checkTheme, restoreTheme } from './theme-check.mjs'
 
-const selected = process.argv.slice(2)
+const environmentOnly = process.argv.includes('--environment')
+const selected = process.argv.slice(2).filter(arg => arg !== '--environment')
 const targets = selected.length ? selected : versions
 assert(targets.every(v => versions.includes(v)), 'Unsupported matrix version')
 const manifest = JSON.parse(readFileSync('packages/openvulcan/package.json'))
@@ -98,7 +100,7 @@ function harness(version) {
     } catch (err) {
       await page.screenshot({ path: path.join(home, 'failure.png') }).catch(() => {})
       const summary = [log.slice(-900), (await page.locator('body').innerText().catch(() => '')).slice(-600),
-        ...errors, err.message].join('\n').replace(/http\S+|[\w-]{40,}/g, '[redacted]')
+        ...errors, err.stack ?? err.message].join('\n').replace(/http\S+|[\w-]{40,}/g, '[redacted]')
       throw new Error(summary)
     } finally {
       await context.close()
@@ -122,10 +124,16 @@ async function settings(page) {
   const panel = page.locator('[data-global-panel] [data-ov-settings]')
   await panel.locator('[data-brand=openai]').waitFor()
   assert.equal(await page.locator('[data-shortcut-modal=settings], #root[inert]').count(), 0)
-  assert.equal(await button(panel, 'Back to chat').count(), 1)
+  assert.equal(await button(page, 'Back to chat').count(), 1)
   const size = await panel.boundingBox()
-  assert.equal(size.width, page.viewportSize().width)
-  assert.equal(size.height, page.viewportSize().height)
+  const themed = await page.locator('html[data-ov-skin]').count() > 0
+  assert.equal(await page.locator('[data-ov-workspace-bar]').count(), Number(themed))
+  const rail = themed ? await page.locator('[data-ov-rail]').boundingBox() : null
+  const footer = await page.locator('[data-shell-bottom]:visible').evaluateAll(els => els[0]?.getBoundingClientRect().height ?? 0)
+  assert.equal(size.x, rail?.width ?? 0)
+  assert.equal(size.x + size.width, page.viewportSize().width)
+  assert.equal(size.y, themed ? 40 : 0)
+  assert.equal(size.height + size.y + footer, page.viewportSize().height)
   await panel.locator('[data-brand=openai]').click()
   assert.equal(await panel.locator('.ov-models').count(), 1)
   assert.equal(await button(page, 'Add model provider').count(), 0)
@@ -134,6 +142,145 @@ async function settings(page) {
 async function closeSettings(page) {
   await button(page, 'Back to chat').click()
   await page.locator('[data-ov-settings]').waitFor({ state: 'detached' })
+}
+
+async function checkDeviceAccount(page, home, label, state, provider = 'minimax') {
+  const directory = await page.evaluate(async () => {
+    const response = await fetch('/api/openvulcan/accounts', {
+      method: 'POST', headers: { 'X-OpenVulcan': '1', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'status' }),
+    })
+    return response.json()
+  })
+  const rows = directory.accounts.filter(row => row.provider === provider && row.label === label)
+  assert.equal(rows.length, state === 'saved' ? 1 : 0)
+  assert.equal(readFileSync(path.join(home, '.credentials.yaml'), 'utf8').includes(label), state === 'saved')
+  if (state === 'saved') assert.equal(rows[0].ready, true)
+  if (state === 'pending') assert.deepEqual(directory.challenge?.addition, { provider, label })
+  else assert.equal(directory.challenge, undefined)
+}
+
+async function checkWebProviders(page, home) {
+  await settings(page)
+  const media = page.locator('.ov-media')
+  const dialog = page.locator('dialog.ov-modal')
+  const open = async id => {
+    await media.locator('[data-media-node=' + id + ']').click()
+    await media.locator('[data-media-view=' + id + ']').waitFor()
+  }
+  await button(page, 'Multimodal models').click()
+  await open('search')
+  await media.locator('[data-media-list=support]').click()
+  const add = media.locator('[data-connect=minimax]').first()
+  const challenge = dialog.getByText('OV-FIXTURE', { exact: true })
+  const start = async () => {
+    await add.click()
+    await button(dialog, 'Sign in with MiniMax').click()
+    await dialog.getByLabel('Account name').fill('Device fixture')
+    await dialog.locator('button[type=submit]').click()
+    await challenge.waitFor()
+    await checkDeviceAccount(page, home, 'Device fixture', 'pending')
+    assert.equal(await dialog.locator('a').getAttribute('href'), 'https://platform.minimax.io/test')
+  }
+  await start()
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'hidden' })
+  await add.click()
+  await challenge.waitFor()
+  await button(dialog, 'Cancel').click()
+  await dialog.waitFor({ state: 'hidden' })
+  await checkDeviceAccount(page, home, 'Device fixture', 'cancelled')
+  await start()
+  await page.screenshot({ path: path.join(home, 'media-device-login.png') })
+  await dialog.waitFor({ state: 'hidden' })
+  await checkDeviceAccount(page, home, 'Device fixture', 'saved')
+  await media.locator('[data-provider=minimax] [data-admit]').first().waitFor()
+
+  await open('transcribe')
+  await media.locator('[data-media-list=support]').click()
+  const step = media.locator('[data-provider=stepfun-plan-cn]').first()
+  await step.locator('[data-connect]').click()
+  await button(dialog, 'Sign in with Step Plan').click()
+  await dialog.getByLabel('Account name').fill('Plan fixture')
+  await dialog.locator('button[type=submit]').click()
+  await dialog.locator('a[href="https://platform.stepfun.com/cli-login-remote?flow_id=ov-plan"]').waitFor()
+  await checkDeviceAccount(page, home, 'Plan fixture', 'pending', 'stepfun-plan-cn')
+  await dialog.waitFor({ state: 'hidden' })
+  await checkDeviceAccount(page, home, 'Plan fixture', 'saved', 'stepfun-plan-cn')
+  await step.locator('[data-admit]').click()
+  await step.getByRole('switch', { checked: false }).click()
+  await step.getByRole('switch', { checked: true }).waitFor()
+  await page.screenshot({ path: path.join(home, 'step-audio.png') })
+  await step.getByRole('switch', { checked: true }).click()
+  await step.getByRole('switch', { checked: false }).waitFor()
+  await open('search')
+  await media.locator('[data-media-list=support]').click()
+  await media.locator('[data-connect=tavily]').click()
+  await dialog.getByLabel('Account name').fill('Web fixture')
+  await dialog.locator('input[type=password]').fill('tvly-fixture')
+  await dialog.locator('button[type=submit]').click()
+  await dialog.waitFor({ state: 'hidden' })
+  const web = id => media.locator('#ov-' + id + 'Provider')
+  const native = id => page.locator('#plugin-config-web-' + id + '-provider')
+  const names = { search: 'Tavily Search · Web fixture', fetch: 'Tavily Extract · Web fixture' }
+  const row = media.locator('[data-provider=tavily]')
+  for (const id of ['search', 'fetch']) {
+    await open(id)
+    await row.locator('[data-admit]').click()
+    await row.getByRole('switch', { checked: false }).click()
+    await web(id).selectOption({ label: names[id] })
+    await media.locator('.ov-web-provider img').waitFor()
+    await web(id).and(page.locator(':enabled')).waitFor()
+  }
+  await closeSettings(page)
+  await button(page, 'Plugins').click()
+  await page.getByText('Web search and fetch', { exact: true }).first().click()
+  await native('fetch').getByText(names.fetch, { exact: true }).waitFor()
+  await page.screenshot({ path: path.join(home, 'native-web.png') })
+  for (const id of ['search', 'fetch']) {
+    assert.equal((await native(id).textContent()).trim(), names[id])
+    await native(id).click()
+    await page.getByText(id === 'search' ? 'DeepSeek Search API' : 'DeepSeek Fetch API', { exact: true }).last().click()
+  }
+  await button(page, 'Save').click()
+  await button(page, 'Save').and(page.locator(':disabled')).waitFor()
+  await page.keyboard.press('Control+Alt+,')
+  await button(page, 'Models').click()
+  await button(page, 'Multimodal models').click()
+  for (const id of ['search', 'fetch']) {
+    await open(id)
+    assert.equal(await web(id).inputValue(), 'deepseek-' + id + '-api')
+    await web(id).selectOption(id === 'search' ? '' : 'http')
+    await media.locator('.ov-web-provider img').waitFor({ state: 'detached' })
+    await row.getByRole('switch', { checked: true }).click()
+    await row.getByRole('switch', { checked: false }).waitFor()
+    await web(id).locator('option').filter({ hasText: names[id] }).waitFor({ state: 'detached' })
+  }
+  // Restoring the entry permissions independently from model activation
+  // leaves an unmodified plugin configuration for the uninstall check.
+  // 分别验证扩展开关和入口权限的恢复，再验证无自定义配置的卸载。
+  await button(page, 'Model library').click()
+  for (const [brand, id] of [['stepfun', 'stepfun-plan-cn'], ['tavily', 'tavily'], ['minimax', 'minimax'], ['openai', 'openai']]) {
+    await page.locator('[data-brand="' + brand + '"]').click()
+    const entry = page.locator('[data-entry="' + id + '"]')
+    if (id === 'openai' && !await entry.count()) {
+      await button(page, 'Add entry').click()
+      await dialog.locator('[data-add=openai]').click()
+      await button(dialog, 'Add provider').click()
+    }
+    await entry.click()
+    const control = page.locator('article[data-service="' + id + '"] .ov-entry-media')
+    const heading = control.locator('.ov-entry-media-heading')
+    if (await heading.getAttribute('aria-expanded') === 'false') await heading.click()
+    await control.getByRole('switch', { checked: true }).first().waitFor()
+    await control.locator('.ov-entry-media-actions input').check()
+    const toolbar = control.getByRole('toolbar')
+    await button(toolbar, 'Disable').click()
+    await toolbar.waitFor({ state: 'hidden' })
+    await control.getByRole('switch', { checked: true }).first().waitFor({ state: 'detached' })
+  }
+  await closeSettings(page)
+  console.log('MiniMax and Step Plan login, speech activation and bidirectional native web provider selection passed')
 }
 
 async function checkComponents(page) {
@@ -157,8 +304,17 @@ async function checkComponents(page) {
     assert.equal(await page.locator('.ov-models').count(), 0)
   }
   await closeSettings(page)
+  await toggle('environment', false)
+  await button(page.locator('[data-slot=sidebar]'), 'Environment variables').waitFor({ state: 'detached' })
+  await settings(page)
+  assert.equal(await button(page, 'Environment variables').count(), 0)
+  await closeSettings(page)
+  await toggle('environment', true)
+  await button(page.locator('[data-slot=sidebar]'), 'Environment variables').waitFor()
   await toggle('model-manager', false)
   await nativeModels()
+  await button(page.locator('[data-ov-settings]'), 'Environment variables').click()
+  await page.locator('[data-ov-environment]').waitFor()
   await button(page, 'General').click()
   await page.locator('.ov-appearance').waitFor()
   await closeSettings(page)
@@ -269,20 +425,66 @@ async function picker(page) {
   assert.equal(await page.getByText(/OpenVulcan Mock|Mock Count|Mock Echo/).count(), 0)
 }
 
+async function checkProviderOrder(page, restarted) {
+  const rail = page.locator('.ov-library .vk-ms-rail nav')
+  const openai = rail.locator('[data-brand=openai]')
+  const mini = rail.locator('[data-brand=minimax]')
+  await mini.waitFor()
+  const ids = () => rail.locator('[data-brand]').evaluateAll(rows => rows.map(row => row.dataset.brand))
+  const before = await ids()
+  assert.equal(before.indexOf('minimax') < before.indexOf('openai'), restarted)
+  const grip = mini.locator('.ov-provider-grip')
+  await page.mouse.move(0, 0)
+  assert(await grip.evaluate(el => getComputedStyle(el).cursor === 'grab' && Number(getComputedStyle(el).opacity) > 0))
+  assert(await mini.evaluate(el => !el.draggable && getComputedStyle(el).cursor === 'default'))
+  await grip.click()
+  assert.equal(await openai.getAttribute('aria-pressed'), 'true')
+  const box = await openai.boundingBox()
+  const targetPosition = { x: box.width / 2, y: restarted ? box.height - 4 : 4 }
+  await mini.dragTo(openai, { targetPosition })
+  assert.deepEqual(await ids(), before)
+  await grip.dragTo(openai, { targetPosition })
+  await page.locator('.ov-models[aria-busy=false] .ov-library nav [data-brand=openai][aria-pressed=true]').waitFor()
+  const after = await ids()
+  assert.equal(after.indexOf('minimax') < after.indexOf('openai'), !restarted)
+  assert.deepEqual(after.filter(id => id !== 'minimax'), before.filter(id => id !== 'minimax'))
+  assert.equal(await page.locator('.ov-provider-preview').count(), 0)
+  const reset = button(page, 'Restore default order')
+  await reset.waitFor()
+  if (restarted) {
+    await reset.click()
+    await reset.waitFor({ state: 'detached' })
+    await rail.locator('[data-brand=openai][aria-pressed=true]').waitFor()
+  }
+  console.log('Provider drag order and selection passed', restarted ? 'after restart' : 'before restart')
+}
+
 async function checkUsage(page, home) {
   const library = page.locator('.ov-library')
   const layout = await library.boundingBox()
-  assert(layout.width > page.viewportSize().width - 300, 'model library does not fill the settings pane: ' + layout.width)
+  assert(layout.width >= (await page.locator('.ov-settings-pane').boundingBox()).width - 60, 'model library does not fill the settings pane: ' + layout.width)
   const panel = page.locator('[data-global-panel] [data-ov-settings]')
   await panel.evaluate(el => {
     document.documentElement.setAttribute('data-windows-titlebar', '')
     document.documentElement.style.setProperty('--dsh-windows-titlebar-height', '40px')
+    // Mirror the preload's menu host and shadow defaults without invoking Electron.
+    // 模拟预加载脚本的原生菜单宿主和默认定位，不调用窗口接口。
+    const menu = document.createElement('div')
+    menu.dataset.windowsMenu = ''
+    menu.attachShadow({ mode: 'open' }).innerHTML =
+      '<style>:host {position:fixed;top:0;left:48px}</style><button>App</button><button>Edit</button>'
+    document.body.append(menu)
   })
   const box = await panel.boundingBox()
+  const native = await page.locator('[data-windows-menu]').boundingBox()
+  const reserved = page.viewportSize().width - native.x - native.width
+  assert(native.y === 0 && native.height === box.y && reserved >= 138 && reserved < 154)
+  assert.equal(await page.locator('[data-ov-web-menu]:visible').count(), 0)
   assert.equal(await panel.locator('.ov-settings-pane').evaluate(el => getComputedStyle(el).borderTopLeftRadius), '0px')
   assert.equal(box.y, 40)
-  assert.equal(box.height, page.viewportSize().height - 40)
+  assert.equal(box.y + box.height, (await page.locator('[data-ov-status]').boundingBox()).y)
   await panel.evaluate(() => {
+    document.querySelector('[data-windows-menu]').remove()
     document.documentElement.removeAttribute('data-windows-titlebar')
     document.documentElement.style.removeProperty('--dsh-windows-titlebar-height')
   })
@@ -330,12 +532,16 @@ async function checkUsage(page, home) {
   assert.deepEqual(await meters.evaluateAll(items => items.map(m => Number(m.getAttribute('aria-valuenow')))), [77, 42, 0])
   assert.equal(await library.getByText(/Resets/).count(), 2)
   assert(!(await library.innerText()).includes('fixture-codex'))
+  const balance = library.locator('.vk-ms-usage-facts .ov-balance')
+  assert.match(await balance.innerText(), /12\.34/)
+  assert(await balance.evaluate(el => getComputedStyle(el).fontSize === getComputedStyle(el.parentElement).fontSize))
   await page.screenshot({ path: path.join(home, 'usage.png') })
   await library.locator('[data-brand=minimax]').click()
   await library.locator('[data-usage=minimax-cn] [role=progressbar]').first().waitFor()
   assert.deepEqual(await meters.evaluateAll(items => items.map(m => Number(m.getAttribute('aria-valuenow')))), [74, 65])
   assert(await meters.evaluateAll(items => items.every(m => m.querySelectorAll('i').length === 20)))
   const card = library.locator('[data-account=minimax-cn]')
+  assert.equal(await card.locator('.vk-ms-usage-facts').count(), 0)
   assert(await card.evaluate(el => el.clientWidth <= 400 && el.clientWidth < el.parentElement.clientWidth))
   await page.screenshot({ path: path.join(home, 'minimax.png') })
   await button(library, 'Add entry').click()
@@ -345,12 +551,13 @@ async function checkUsage(page, home) {
   await button(mini, 'Sign in with MiniMax').click()
   await mini.getByLabel('Account name').fill('Token plan test')
   await button(mini, 'Continue').click()
-  const login = page.locator('[data-service=minimax] dialog')
-  await login.getByText('OV-FIXTURE').waitFor()
-  assert.equal(await login.getByRole('link').getAttribute('href'), 'https://platform.minimax.io/test')
+  await mini.getByText('OV-FIXTURE').waitFor()
+  await checkDeviceAccount(page, home, 'Token plan test', 'pending')
+  assert.equal(await library.locator('[data-service=minimax]').count(), 0)
+  assert.equal(await mini.getByRole('link').getAttribute('href'), 'https://platform.minimax.io/test')
   await page.screenshot({ path: path.join(home, 'device.png') })
-  await button(login, 'Sign in with MiniMax').waitFor()
-  await button(login, 'Close').click()
+  await mini.waitFor({ state: 'hidden' })
+  await checkDeviceAccount(page, home, 'Token plan test', 'saved')
   await library.locator('[data-service=minimax] [role=progressbar]').first().waitFor()
   const account = library.locator('[data-service=minimax] [data-account]')
   await button(account, 'Account actions').click()
@@ -545,16 +752,20 @@ async function checkDock(page, home) {
 async function check(version, browser) {
   assert.equal(createHash('sha256').update(readFileSync(archive)).digest('hex'), sha256)
   const { cli, web, home } = harness(version)
-  await dynamic(path.join(base, version), path.join(home, 'test-catalog'), node)
+  if (!environmentOnly) await dynamic(path.join(base, version), path.join(home, 'test-catalog'), node)
   const config = () => cli('web', '--dump-config')
   assert(!config().includes(manifest.name))
   cli('plugin', '--profile', 'web', 'add', 'file:' + archive.replaceAll('\\', '/'))
   const installed = config()
   assert(installed.includes(manifest.name))
   assert(installed.includes('documentsDirectory:') && installed.includes(path.basename(run)))
-  for (const file of ['lib/client.js', 'lib/index.js', 'lib/theme.js', 'lib/models.js']) {
+  for (const file of ['lib/client.js', 'lib/index.js', 'lib/theme.js', 'lib/models.js', 'lib/environment.js']) {
     assert.deepEqual(readFileSync(path.join(home, 'profiles/web/node_modules', manifest.name, file)),
       readFileSync(path.join('dist/package', file)))
+  }
+  if (environmentOnly) {
+    await checkEnvironment({ browser, home, web, button, modelButton, settings, closeSettings })
+    return
   }
   await checkLocaleUpgrade(path.join(home, 'locale-upgrade'), path.join(home, 'profiles/web/node_modules', manifest.name), manifest.name)
   console.log(version, 'installed')
@@ -575,6 +786,7 @@ async function check(version, browser) {
     await settings(page)
     await checkSettingsPage(page, home)
     await checkTheme(page, home, path.join(base, version))
+    await checkProviderOrder(page, false)
     await checkUsage(page, home)
     await createNativeProvider(page, home)
     await page.locator('[data-brand=openai]').click()
@@ -587,12 +799,14 @@ async function check(version, browser) {
     await page.getByRole('menuitemradio', { name: /Native Doc/ }).first().click()
     await page.keyboard.press('Escape')
     await button(page, /^Select model, current Native Doc/).waitFor()
+    await checkMacWorkspace(page)
   })
   console.log(version, 'native provider, Codex usage and model visibility passed')
   await web(browser, async page => {
     await button(page, /^Select model, current Native Doc/).waitFor({ timeout: 35000 })
     await settings(page)
     await restoreTheme(page)
+    await checkProviderOrder(page, true)
     await mediaSelection(page, home, 'check')
     await enable(page, home)
     await checkRestoredWindow(page)
@@ -622,6 +836,14 @@ async function check(version, browser) {
     await page.getByText('Fixture title', { exact: true }).first().click()
     await page.getByText('Full access completed', { exact: true }).first().waitFor()
     await checkDisabled(page, home)
+    const ring = page.locator('[data-composer-dock] [style*="--dsh-context-"] button')
+    await ring.click()
+    const presets = page.locator('.ov-quick-nodes')
+    await presets.locator('[data-node="200000"]').click()
+    await presets.locator('[data-node="200000"][aria-pressed=true]').waitFor()
+    await ring.locator('.ov-locked-node').waitFor()
+    await page.screenshot({ path: path.join(home, 'threshold-chatgpt.png') })
+    await ring.click()
     await page.locator('[contenteditable=true]').first().fill('Inline remote probe ' + 'history '.repeat(600))
     await button(page, 'Send message').click()
     await page.getByText('Inline verified', { exact: true }).first().waitFor()
@@ -634,7 +856,14 @@ async function check(version, browser) {
     await button(page, 'Send message').click()
     await page.getByText('Inline restart verified', { exact: true }).first().waitFor()
     const trace = readFileSync(path.join(home, 'events.jsonl'), 'utf8').trim().split('\n').map(s => JSON.parse(s))
-    assert.equal(trace.filter(e => e.endpoint === 'inline').length, 1)
+    assert.deepEqual(trace.filter(e => e.endpoint === 'inline').map(e => e.threshold), [200000])
+    const ring = page.locator('[data-composer-dock] [style*="--dsh-context-"] button')
+    await ring.click()
+    const presets = page.locator('.ov-quick-nodes')
+    await presets.locator('[data-node="200000"][aria-pressed=true]').waitFor()
+    await presets.locator('.vk-sum-title button').click()
+    await presets.locator('.vk-sum-title button:disabled').waitFor()
+    await ring.click()
     assert.deepEqual(trace.filter(e => e.endpoint === 'inline-result').map(e => e.restart), [false, true])
     assert.equal(trace.filter(e => e.endpoint === 'compact').length, 2)
     console.log(version, 'inline compaction, tool result and restart passed')
@@ -662,6 +891,8 @@ async function check(version, browser) {
     const gateway = library.locator('[data-service=open-design]')
     await gateway.getByText('Design test', { exact: true }).waitFor()
     assert.equal(await gateway.locator('.ov-quota').count(), 0)
+    await gateway.locator('.vk-ms-usage-note').waitFor()
+    assert.equal(await gateway.locator('.vk-ms-usage-facts').count(), 0)
     const toggle = gateway.locator('.ov-catalog-rows').getByRole('switch').first()
     await toggle.waitFor()
     assert.equal(await toggle.getAttribute('aria-checked'), 'true')
@@ -695,12 +926,43 @@ async function check(version, browser) {
     await accountSwitch(page, home, true)
     await accountSwitch(page, home, false)
     await settings(page)
+    await button(page, 'General').click()
+    await page.locator('[data-ov-choice=vulcan-light]').click()
+    await page.locator('html[data-ov-skin=vulcan-light]').waitFor()
+    await closeSettings(page)
+    const size = page.viewportSize()
+    await page.setViewportSize({ width: 1760, height: 880 })
+    const selectedRow = page.locator('[data-slot=sidebar] [role=treeitem][aria-selected=true]').first()
+    await selectedRow.waitFor()
+    const project = page.locator('[data-ov-project]')
+    await project.waitFor()
+    const workspace = await project.boundingBox()
+    const title = await page.locator('[data-slot="conversation.session.header"] nav').boundingBox()
+    const tabs = await page.locator('[data-conversation-tabs]').boundingBox()
+    const corner = await page.locator('[data-conversation-header-corner]').boundingBox()
+    assert(workspace.x + workspace.width <= title.x && title.y + title.height <= tabs.y)
+    assert(tabs.y < corner.y + corner.height && corner.y < tabs.y + tabs.height)
+    assert.equal(await selectedRow.evaluate(el => getComputedStyle(el).backgroundClip), 'padding-box')
+    const tick = page.locator('nav[aria-label] button[data-index][aria-label]').first()
+    await tick.hover()
+    const card = page.locator('nav > [role=tooltip][style*="--turn-preview-center"]')
+    await card.waitFor()
+    const border = await card.evaluate(el => getComputedStyle(el).borderLeftWidth)
+    assert.equal(border, '2px')
+    await page.screenshot({ path: path.join(home, 'turn-preview.png'), animations: 'disabled' })
+    await page.setViewportSize(size)
+    await settings(page)
+    await button(page, 'General').click()
+    await page.locator('.ov-skin-title button').click()
+    await page.locator('html:not([data-ov-skin])').waitFor()
+    await button(page, 'Models').click()
     await page.locator('[data-brand=open-design]').click()
     const gateway = page.locator('[data-service=open-design]')
     await gateway.getByText('Design test', { exact: true }).waitFor()
     await gateway.locator('[role=switch][aria-checked=false]').click()
     await gateway.locator('[role=switch][aria-checked=false]').waitFor({ state: 'detached' })
     await closeSettings(page)
+    await checkWebProviders(page, home)
   })
   console.log(version, 'account registration, restart, selection and credentials passed')
   cli('plugin', '--profile', 'web', 'remove', manifest.name)

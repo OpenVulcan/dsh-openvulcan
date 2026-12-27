@@ -1,3 +1,4 @@
+import type { Remote } from '../harness/settings.ts'
 import type { Directory } from '../harness/directory.ts'
 import { UsageStore } from './usage-store.ts'
 
@@ -11,7 +12,7 @@ export class ModelWorkspace {
   target?: { service: string; selection: Directory['default'] }
   last?: { brand: string; service: string; account: string }
 
-  constructor(private readonly ctx: Navigation) {}
+  constructor(private readonly ctx: Navigation, readonly remote: Remote) {}
 
   open(service: string | undefined, selection: Directory['default'] | null) {
     const navigation = this.ctx.get('settingsNavigation')

@@ -1,14 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { SettingsNamespaceView } from '@deepseek-ai/dsh-settings/types'
 import type { AccountDirectory, AccountSource } from '../accounts/contracts.ts'
-import { platformId } from '../accounts/contracts.ts'
+import { platformId, isStepPlan } from '../accounts/contracts.ts'
 import { planId } from '../provider-chatgpt/contracts.ts'
 import { profileOptions, type ModelRemote, type Profile, type SettingsSchema } from '../harness/providers.ts'
 import type { availableEntries } from './brands.ts'
 import { ProviderIcon } from './icon.tsx'
 import type { Translate } from './locales.ts'
 import { ProviderEditor } from './provider-editor.tsx'
-import { accounts } from './accounts.tsx'
+import { accounts, Login } from './accounts.tsx'
 import { AccountControls, type usePlan } from './plan.tsx'
 
 interface Props {
@@ -25,6 +25,8 @@ interface Props {
   initial?: Profile
   account?: AccountSource
   caption(id: string, name: string): string
+  onLogin(info: AccountDirectory): void
+  retryPoll?(): void
   close(): void
   done(id?: string, keyError?: boolean, account?: string): void
 }
@@ -35,6 +37,7 @@ export function Providers(props: Props) {
   const [busy, lock] = useState(false)
   const [familyId, setFamily] = useState(props.family)
   const [device, setDevice] = useState(false)
+  const [loginId, track] = useState<string>()
   const [target, select] = useState(props.account?.id ?? initial?.route.provider)
   const [query, search] = useState('')
   const [label, setLabel] = useState('')
@@ -44,9 +47,11 @@ export function Providers(props: Props) {
   const source = info?.sources.find(s => s.id === target)
   const managed = adding ?? (source?.managed || source?.id === platformId ||
     (!initial && source?.deviceLogin) ? source : undefined)
-  const mini = managed?.deviceLogin
-  const useDevice = mini && device
-  const requiresKey = managed?.key && (mini ? !device : !managed.interactive && !managed.oauth)
+  const pending = managed && info?.challenge?.addition?.provider === managed.id ? info.challenge : undefined
+  const hasDeviceLogin = managed?.deviceLogin
+  const useDevice = hasDeviceLogin && device
+  const step = managed && isStepPlan(managed.id)
+  const requiresKey = managed?.key && (hasDeviceLogin ? !device : !managed.interactive && !managed.oauth)
   const chat = !managed && target === planId
   const row = target ? profiles.get(target) : undefined
   // Freeze the form's settings revision when the user selects an entry.
@@ -76,7 +81,20 @@ export function Providers(props: Props) {
     if (chat && plan.status?.signedIn) done(planId)
   }, [chat, plan.status?.signedIn, done])
 
+  useEffect(() => {
+    if (pending?.addition) {
+      track(pending.id)
+      setLabel(pending.addition.label)
+      setDevice(true)
+    } else if (loginId && info) {
+      const saved = info.accounts.find(a => a.id === loginId && a.ready)
+      if (saved) done(saved.provider, false, saved.id)
+    }
+  }, [pending, loginId, info, done])
+
   const entries = props.available.filter(item => props.family ? item.family.id === props.family : !item.existing)
+  const maintained = new Set(info?.sources.filter(s => s.maintained).map(s => s.id))
+  const badge = <span className="ov-maintainer">{t('maintained')}</span>
   const needle = query.toLowerCase().trim()
   const families = new Map(entries.filter(({ id, name, family }) =>
     [id, name, family.name, caption(id, name)].some(label => label.toLowerCase().includes(needle)))
@@ -93,6 +111,7 @@ export function Providers(props: Props) {
       edit(undefined)
       select(undefined)
     }
+    track(undefined)
     setLabel('')
     setKey('')
     setDevice(false)
@@ -112,7 +131,7 @@ export function Providers(props: Props) {
       if (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom) dismiss()
     }}>
     <div className="ov-heading">
-      {!initial && !props.account && ((family && !props.family) || target !== undefined) && <button type="button" aria-label={t('back')}
+      {!pending && !initial && !props.account && ((family && !props.family) || target !== undefined) && <button type="button" aria-label={t('back')}
         disabled={busy || (chat && (plan.busy || plan.status?.pending))} onClick={back}>←</button>}
       <h2>{title}</h2>
       <button type="button" disabled={busy} aria-label={t('close')} onClick={dismiss}>×</button>
@@ -123,10 +142,11 @@ export function Providers(props: Props) {
           edit(profiles.get(id))
           select(id)
         }}>
-          <ProviderIcon id={family.id} name={family.name} />
+          <ProviderIcon id={id} name={family.name} />
           <span><strong>{caption(id, name)}</strong>
             <small>{id}</small>
           </span>
+          {maintained.has(id) && badge}
           <span aria-hidden="true">›</span>
         </button>)}
     </div> : target === undefined ? <>
@@ -141,31 +161,55 @@ export function Providers(props: Props) {
           onClick={() => setFamily(item.id)}>
           <ProviderIcon id={item.id} name={item.name} />
           <strong>{item.name}</strong>
+          {entries.some(e => e.family.id === item.id && maintained.has(e.id)) && badge}
           <span aria-hidden="true">›</span>
         </button>)}
       </div>
       {!families.size && needle && <p>{t('noResults')}</p>}
-    </> : managed ? <form className="ov-editor ov-add-account" onSubmit={async e => {
+    </> : pending?.addition ? <fieldset className="ov-account-login" disabled={busy}>
+      <strong>{pending.addition.label}</strong>
+      <Login view={pending} t={t} run={async body => {
+        if (busy) return false
+        lock(true)
+        fail(false)
+        try {
+          const next = await accounts(body)
+          props.onLogin(next)
+          if (body.action === 'cancel') close()
+          return true
+        } catch { fail(true); return false }
+        finally { lock(false) }
+      }} />
+      {failed && <p role="alert">{t('accountFail')}</p>}
+      {props.retryPoll && <p role="alert">{t('accountFail')} <button type="button" onClick={props.retryPoll}>
+        {t('retry')}</button></p>}
+    </fieldset> : managed ? <form className="ov-editor ov-add-account" onSubmit={async e => {
       e.preventDefault()
       if (busy || !label.trim() || (requiresKey && !key.trim())) return
       lock(true)
       fail(false)
       try {
-        const pending = accounts({ action: 'add', provider: managed.id, binding: managed.binding,
+        const request = accounts({ action: 'add', provider: managed.id, binding: managed.binding,
           label, method: useDevice ? 'oauth' : undefined, key: managed.key && !useDevice && key ? key : undefined })
         setKey('')
-        const next = await pending
+        const next = await request
+        if (useDevice) {
+          if (next.challenge?.addition?.provider !== managed.id) throw new Error('Device sign-in unavailable.')
+          track(next.challenge.id)
+          props.onLogin(next)
+          return
+        }
         const row = next.accounts.find(a => a.provider === managed.id && a.label === label.trim())
         done(managed.id, false, row?.id)
       } catch { fail(true) }
       finally { lock(false) }
     }}>
       <p>{managed.endpoint}</p>
-      {mini && <div className="ov-actions ov-methods">
+      {hasDeviceLogin && <div className="ov-actions ov-methods">
         <button type="button" disabled={busy} aria-pressed={!device} onClick={() => setDevice(false)}>{t('accountKey')}</button>
-        <button type="button" disabled={busy} aria-pressed={device} onClick={() => { setDevice(true); setKey('') }}>{t('deviceLogin')}</button>
+        <button type="button" disabled={busy} aria-pressed={device} onClick={() => { setDevice(true); setKey('') }}>{t(step ? 'stepLogin' : 'deviceLogin')}</button>
       </div>}
-      <p>{t(useDevice ? 'codeHint' : managed.key ? 'serviceKey' : 'serviceLogin')}</p>
+      <p>{t(useDevice ? (step ? 'stepHint' : 'codeHint') : managed.key ? 'serviceKey' : 'serviceLogin')}</p>
       <label>{t('accountLabel')}
         <input autoComplete="off" value={label} onChange={e => setLabel(e.target.value)}
           required maxLength={48} disabled={busy} />
@@ -178,7 +222,8 @@ export function Providers(props: Props) {
         <button className="ov-primary" type="submit" disabled={busy || !label.trim() || (requiresKey && !key.trim())}>
           {t(useDevice ? 'accountContinue' : 'addAccount')}</button>
       </div>
-      {failed && <p role="alert">{t('accountFail')}</p>}
+      {failed ? <p role="alert">{t('accountFail')}</p> :
+        loginId && info?.failed === loginId && useDevice && <p role="alert">{t('loginFailed')}</p>}
     </form> : chat ? <AccountControls t={t} plan={plan} />
       : <>
         {source && !initial && <div className="ov-actions">

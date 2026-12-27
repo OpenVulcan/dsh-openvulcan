@@ -1,0 +1,216 @@
+import { Menu, Toast, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { settingsPanelId } from '../settings/navigation.ts'
+import manifest from '../openvulcan/package.json' with { type: 'json' }
+import { isVulcanTheme } from './themes.ts'
+import { QuickSettings, type QuickProps } from './quick-settings.tsx'
+import type { Translate } from '../model-manager/locales.ts'
+import type { AppearanceContext } from './appearance.tsx'
+
+interface Props extends QuickProps {
+  layout: AppearanceContext['layout']
+  panelName(id: string): string | undefined
+  sidebar(key: 'toggle.open' | 'toggle.collapse'): string
+  usePanelInfo<T>(read: (info: { activePanelId: string | null }) => T): T
+}
+
+// A host menu can move focus into a portal. Remember the selection, never the
+// editor's contents, and restore it only for an explicit editing command.
+// 菜单可能把焦点移入弹层。只记录选区，不读取输入内容，执行编辑操作时才还原。
+function editTarget(element: Element | null) {
+  const field = element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement ? element : null
+  const start = field?.selectionStart
+  const end = field?.selectionEnd
+  const editor = field ?? (element instanceof HTMLElement && element.isContentEditable ? element : null)
+  const selection = document.getSelection()
+  const range = !field && selection?.rangeCount ? selection.getRangeAt(0).cloneRange() : null
+  const selected = field ? start !== end : !!range && !range.collapsed
+  const writable = field ? !field.readOnly && !field.disabled : !!editor
+  const exportable = selected && field?.type !== 'password'
+  return {
+    writable, selected, exportable,
+    async run(command: string) {
+      if ((editor && !editor.isConnected) || (range && !range.commonAncestorContainer.isConnected)) return false
+      editor?.focus({ preventScroll: true })
+      if (field && start != null && end != null) field.setSelectionRange(start, end)
+      if (selection && range) {
+        selection.removeAllRanges()
+        selection.addRange(range)
+      }
+      // The browser disallows scripted paste. Use a user-initiated clipboard read
+      // and an editor transaction so input listeners and undo history stay intact.
+      // 浏览器限制脚本粘贴。用户点击后读取剪贴板，通过编辑命令保留输入事件与撤销记录。
+      if (command === 'paste') {
+        const text = await navigator.clipboard.readText()
+        return document.activeElement === editor && (!text || document.execCommand('insertText', false, text))
+      }
+      return document.execCommand(command)
+    },
+  }
+}
+
+function editItems(t: Translate, target: ReturnType<typeof editTarget>): MenuEntry[] {
+  const { selected, writable, exportable } = target
+  return [
+    { id: 'undo', label: t('menuUndo'), disabled: !writable || !document.queryCommandEnabled('undo') },
+    { id: 'redo', label: t('menuRedo'), disabled: !writable || !document.queryCommandEnabled('redo') },
+    { id: 'clipboard', type: 'separator' },
+    { id: 'cut', label: t('menuCut'), disabled: !writable || !exportable },
+    { id: 'copy', label: t('menuCopy'), disabled: !exportable },
+    { id: 'paste', label: t('menuPaste'), disabled: !writable || !navigator.clipboard?.readText },
+    { id: 'delete', label: t('menuDelete'), disabled: !writable || !selected },
+    { id: 'selection', type: 'separator' },
+    { id: 'selectAll', label: t('menuSelectAll') },
+  ]
+}
+
+function WebEdit({ t }: Pick<Props, 't'>) {
+  const [open, setOpen] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const target = useRef<ReturnType<typeof editTarget> | null>(null)
+  const [items, setItems] = useState<MenuEntry[]>([])
+  const close = () => { target.current = null; setOpen(false) }
+  const execute = async (command: string) => {
+    const selection = target.current
+    close()
+    try { setFailed(!await selection?.run(command)) }
+    catch { setFailed(true) }
+  }
+  const remember = (el: Element | null) => {
+    target.current = editTarget(el)
+    setItems(editItems(t, target.current))
+  }
+  return <>
+    <Menu portal compact align="end" listClassName="ov-bar-popup" open={open} onClose={close} onSelect={execute} items={items}
+      anchor={<button type="button" aria-haspopup="menu" aria-expanded={open}
+        data-ov-command="edit" aria-label={t('menuEdit')} title={t('menuEdit')}
+        onMouseDown={event => event.preventDefault()}
+        onFocus={event => remember(event.relatedTarget instanceof Element ? event.relatedTarget : null)}
+        onClick={event => {
+          if (document.activeElement !== event.currentTarget) remember(document.activeElement)
+          setOpen(!open)
+        }}>{t('menuEdit')}</button>} />
+    {failed && <Toast text={t('editFailed')} onDone={() => setFailed(false)} />}
+  </>
+}
+
+interface ProjectProps {
+  conversation(key: 'workspace.defaultName'): string
+  sessionId: string
+  useTheme<T>(read: (state: { active: { id: string } }) => T): T
+  useWorkspaces<T>(read: (state: { items: readonly { title: string; sessionIds: readonly string[] }[] }) => T): T
+}
+
+export function WorkspaceProject({ conversation, sessionId, useTheme, useWorkspaces }: ProjectProps) {
+  const active = useTheme(state => isVulcanTheme(state.active.id))
+  const title = useWorkspaces(state => state.items.find(item => item.sessionIds.includes(sessionId))?.title)
+  if (!active || !title) return null
+  const name = title === 'default-workspace' ? conversation('workspace.defaultName') : title
+  return <span data-ov-project="" title={name}>
+    <svg width="15" height="15" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
+      <path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+    </svg>
+    <span>{name}</span><span aria-hidden="true">/</span>
+  </span>
+}
+
+export function WorkspaceBar(props: Props) {
+  const { form, t, locale, navigation, layout, usePanelInfo, sidebar, panelName } = props
+  const revision = useSyncExternalStore(useCallback(fn => locale.subscribe(fn), [locale]), () => locale.getSnapshot().revision)
+  const state = useSyncExternalStore(useCallback(fn => form.subscribe(fn), [form]), () => form.getSnapshot())
+  const root = document.documentElement
+  const enabled = !!state.value && state.value.skin !== 'dsh'
+  const mac = root.dataset.platform === 'darwin'
+  const desktop = root.hasAttribute('data-windows-titlebar')
+  const active = usePanelInfo(info => info.activePanelId)
+  const settings = active === settingsPanelId
+  const panel = settings ? 'settings' : active === 'plugins' || active === 'schedules' || active === 'forge-review' ? active : undefined
+  const [folded, setFolded] = useState<string>()
+  const collapsed = !!panel && folded === panel
+  const toggle = sidebar(collapsed ? 'toggle.open' : 'toggle.collapse')
+  const bar = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    // Follow the host's resizable grid track, including its collapsed width.
+    // 跟随宿主的侧栏宽度和折叠状态，避免在插件里再存一份布局设置。
+    const frame = bar.current?.closest('[data-shell-overlay]')?.parentElement
+    const sidebar = frame?.querySelector(':scope > div > [data-slot="sidebar"]')?.parentElement
+    if (!frame || !sidebar) return
+    const measure = () => frame.style.setProperty('--ov-sidebar-width', sidebar.getBoundingClientRect().width + 'px')
+    const observer = new ResizeObserver(measure)
+    observer.observe(sidebar)
+    measure()
+    return () => { observer.disconnect(); frame.style.removeProperty('--ov-sidebar-width') }
+  }, [enabled])
+  useLayoutEffect(() => {
+    if (panel !== 'plugins' || collapsed) return
+    const frame = bar.current?.closest('[data-shell-overlay]')?.parentElement
+    const main = frame?.querySelector('[data-global-panel]')
+    if (!frame || !main) return
+    // DSH writes the resized directory width on its Installed tab, which
+    // remounts on tab changes. 只跟随「我的」页签的宽度，不写回宿主布局。
+    const sync = () => {
+      const workspace = main.querySelector<HTMLElement>('[data-plugin-body] > div[style*="--mine-sidebar-width"]')
+      frame.style.setProperty('--ov-plugin-width', workspace?.style.getPropertyValue('--mine-sidebar-width') ?? '')
+    }
+    const observer = new MutationObserver(sync)
+    observer.observe(main, { subtree: true, childList: true, attributeFilter: ['style'] })
+    sync()
+    return () => { observer.disconnect(); frame.style.removeProperty('--ov-plugin-width') }
+  }, [enabled, panel, collapsed])
+  if (!enabled) return null
+  return <header ref={bar} data-ov-workspace-bar="" data-ov-panel={panel} data-ov-folded={collapsed || undefined}>
+    <div data-ov-rail="">
+      <button type="button" aria-label={t('returnToChat')} title={t('returnToChat')}
+        aria-current={active === null ? 'page' : undefined} onClick={() => layout.selectPanel(null)}>
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
+          <path d="M5 14H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v1M9 8h11a2 2 0 0 1 2 2v11l-5-3H9a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2Z" />
+        </svg>
+      </button>
+      <button type="button" aria-label={t('settingsTitle')} title={t('settingsTitle')} aria-current={settings ? 'page' : undefined}
+        disabled={!navigation()} onClick={() => navigation()?.open({ section: 'general' })}>
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
+          <circle cx="12" cy="12" r="3.25" />
+          <path d="m10 2-.6 2.7-2 .9-2.6-.8-2 3.4L5 10v4l-2.2 1.8 2 3.4 2.6-.8 2 .9L10 22h4l.6-2.7 2-.9 2.6.8 2-3.4L19 14v-4l2.2-1.8-2-3.4-2.6.8-2-.9L14 2Z" />
+        </svg>
+      </button>
+    </div>
+    {panel && !collapsed && <span data-ov-panel-brand="" aria-hidden="true">Open<strong>Vulcan</strong></span>}
+    {panel && <div data-ov-panel-heading="">
+      <button type="button" title={toggle} aria-label={toggle} aria-expanded={!collapsed}
+        onClick={() => setFolded(collapsed ? undefined : panel)}>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+          <rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" />
+        </svg>
+      </button>
+      {!settings && <h1>{panelName(panel)}</h1>}
+    </div>}
+    {desktop ? <QuickSettings {...props} desktop key={revision} /> : <div data-ov-web-menu="" key={revision}>
+      <QuickSettings {...props} desktop={false} />
+      {!mac && <WebEdit t={t} />}
+    </div>}
+  </header>
+}
+
+interface StatusProps extends Pick<ProjectProps, 'useTheme' | 'useWorkspaces' | 'conversation'> {
+  hooks: { connectionState: unknown }
+  locale: Props['locale']
+  settingsText(key: 'connection.error' | 'connection.connecting' | 'connection.connected'): string
+  useConnectionState<T>(read: (state: 'connected' | 'connecting' | 'disconnected') => T): T
+  useSessions<T>(read: (state: { byId: Record<string, { id: string; retainedBy: { mainView?: number } }> }) => T): T
+}
+
+export function WorkspaceStatus({ locale, settingsText, conversation, useTheme, useConnectionState, useSessions, useWorkspaces }: StatusProps) {
+  useSyncExternalStore(useCallback(fn => locale.subscribe(fn), [locale]), () => locale.getSnapshot().revision)
+  const enabled = useTheme(state => isVulcanTheme(state.active.id))
+  const connection = useConnectionState(state => state)
+  const session = useSessions(state => Object.values(state.byId).find(item => item.retainedBy.mainView)?.id)
+  const workspace = useWorkspaces(state => session && state.items.find(item => item.sessionIds.includes(session))?.title)
+  if (!enabled) return null
+  return <footer data-ov-status="">
+    <span role="status" data-connection={connection}>
+      {settingsText(connection === 'disconnected' ? 'connection.error' : `connection.${connection}`)}
+    </span>
+    {workspace && <span>{workspace === 'default-workspace' ? conversation('workspace.defaultName') : workspace}</span>}
+    <span>OpenVulcan v{manifest.version}</span>
+  </footer>
+}

@@ -7,6 +7,8 @@ import { planId } from '../provider-chatgpt/contracts.ts'
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: { message: string } }
 export type ModelRemote = NativeRemote & {
+  web: { listProviders(): Promise<Result<import('@deepseek-ai/dsh-web/types').WebProviderList>> }
+  $on(event: 'web/providers-changed', listener: () => void): () => void
   credentials: {
     describe(refs: string[]): Promise<Result<Record<string, CredentialInfo>>>
     set(ref: string, secret: string): Promise<Result<unknown>>

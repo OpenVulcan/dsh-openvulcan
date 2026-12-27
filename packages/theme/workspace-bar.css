@@ -1,0 +1,487 @@
+/* The caption is the frame's top inset on both clients. Electron supplies
+   the native drag surface and the unobstructed area in CSS pixels.
+   顶栏只占主框架的一处顶部留白。桌面拖动区与可用宽度由 Electron 提供。 */
+[data-ov-workspace-bar] { display: none; }
+html[data-ov-skin] {
+  --ov-bar-height: var(--dsh-windows-titlebar-height, 40px);
+  --ov-bar-controls: 0px;
+  --ov-bar-gap: 6px;
+
+  &[data-windows-titlebar] {
+    --ov-bar-controls: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 138px)));
+  }
+  &[data-windows-titlebar]:has([data-window-controls]) {
+    /* DSH Linux caption: three 44px buttons. Linux 端为三个 44px 的窗口按钮。 */
+    --ov-bar-controls: calc(3 * 44px);
+  }
+  [data-ov-workspace-bar] {
+    position: absolute;
+    inset: 0 0 auto;
+    height: var(--ov-bar-height);
+    display: flex;
+    align-items: center;
+    pointer-events: none;
+  }
+  :is([data-windows-menu], [data-ov-web-menu]) {
+    position: fixed;
+    top: 0;
+    left: auto;
+    right: calc(var(--ov-bar-controls) + var(--ov-bar-gap));
+    height: var(--ov-bar-height);
+    width: max-content;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    pointer-events: auto;
+  }
+  &[data-fullscreen]:not([data-platform="darwin"]) :is([data-ov-workspace-bar], [data-windows-menu]),
+  &[data-windows-titlebar] [data-ov-web-menu] { display: none; }
+}
+
+/* Leave the platform flag alone. Web keeps its native responsive drawer.
+   网页沿用 DSH 的窄屏抽屉行为，不修改宿主平台标识。 */
+html[data-ov-skin]:not([data-platform="darwin"], [data-windows-titlebar], [data-fullscreen]) {
+  --dsh-frame-top-clearance: var(--ov-bar-height);
+  --dsh-frame-chrome-top: var(--ov-bar-height);
+  --dsh-frame-overlay-top: calc(var(--ov-bar-height) + 20px);
+
+  div:has(> [data-shell-overlay] [data-ov-workspace-bar]) {
+    padding-top: var(--ov-bar-height);
+    background: var(--dsw-specific-sidebar-fill);
+    > div:has(> [data-global-panel]) { background: var(--dsw-alias-bg-base); }
+    > [data-shell-leading] { top: calc((var(--ov-bar-height) - 28px) / 2); }
+    &[data-sidebar-drawer] > div:has(> [data-slot="sidebar"]) { top: var(--ov-bar-height); }
+    &[data-sidebar-drawer]:not([data-sidebar-collapsed]) > [data-shell-leading] { visibility: hidden; }
+    &:not([data-sidebar-drawer]) [data-sidebar-toggle] {
+      position: fixed;
+      left: 12px;
+      top: calc((var(--ov-bar-height) - 28px) / 2);
+      z-index: 30;
+      width: 28px;
+      height: 28px;
+    }
+    &[data-sidebar-collapsed]:not([data-sidebar-drawer]) [data-sidebar-toggle] {
+      > span[aria-hidden="true"] { display: none; }
+      > svg { display: inline; }
+    }
+    &[data-sidebar-collapsed]:not([data-sidebar-drawer]) [data-window-drag]:has([data-sidebar-toggle]) {
+      height: 0;
+      margin-bottom: 0;
+    }
+    &:not([data-sidebar-drawer], [data-sidebar-collapsed]) [data-window-drag]:has([data-sidebar-toggle]) {
+      height: var(--ov-bar-height);
+      margin-bottom: 6px;
+      padding-block: 0;
+    }
+  }
+}
+
+html[data-ov-skin] {
+  .ov-bar-popup { --dsh-frame-overlay-top: var(--ov-bar-height); }
+  [data-ov-web-menu] button {
+    padding: 0 10px;
+    height: 28px;
+    font: inherit;
+    font-size: 14px;
+    color: var(--dsw-alias-label-secondary);
+    border: 0;
+    background: transparent;
+    cursor: default;
+  }
+  [data-ov-web-menu] button:is(:hover, [aria-expanded="true"]) {
+    color: var(--dsw-alias-label-primary);
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+  [data-ov-web-menu] button:focus-visible {
+    outline: 2px solid var(--dsw-alias-state-business-primary);
+    outline-offset: -2px;
+  }
+}
+
+/* macOS owns the traffic lights and leading seat, including in fullscreen.
+   Keep the trailing button in the conversation column when the right pane opens.
+   macOS 左侧留给系统和原生侧栏按钮，快捷菜单跟随会话列的右边缘。 */
+html[data-ov-skin][data-platform="darwin"] {
+  --ov-bar-height: var(--dsh-frame-top-clearance);
+  [data-ov-web-menu] {
+    -webkit-app-region: no-drag;
+    position-anchor: --ov-mac-header;
+    right: calc(anchor(right, 0px) + 12px);
+  }
+  header[data-window-drag]:has(> [data-conversation-header-leading]) {
+    anchor-name: --ov-mac-header;
+    padding-right: calc(var(--ov-command-size) + 32px);
+  }
+  [data-rightbar-fullscreen] [data-ov-web-menu] { display: none; }
+  [data-ov-settings] .ov-settings-body { padding-top: var(--ov-bar-height); }
+}
+.ov-quick-row {
+  display: flex;
+  width: min(184px, calc(100vw - 110px));
+  gap: 16px;
+  align-items: baseline;
+  justify-content: space-between;
+  > span:last-child {
+    color: var(--dsw-alias-label-secondary);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+}
+
+/* Use DSH's common width axis so the conversation, dock and composer stay
+   aligned. Standard leaves the native adaptive width and saved drag untouched.
+   共用宿主宽度轴。标准档沿用 DSH 自适应或用户拖动的宽度，不覆盖其记录。 */
+html[data-ov-skin][data-ov-reading-width] {
+  &[data-ov-reading-width="compact"] { --ov-reading-max: 640px; }
+  &[data-ov-reading-width="wide"] { --ov-reading-min: 720px; --ov-reading-ratio: .76; --ov-reading-max: 1080px; }
+  &[data-ov-reading-width="xwide"] { --ov-reading-min: 800px; --ov-reading-ratio: .88; --ov-reading-max: 1320px; }
+  [data-conversation-content][data-conversation-variant="main"] {
+    --ov-reading-available: max(0px, calc(var(--dsh-conversation-column-width) - 64px));
+    --ov-reading-target: clamp(var(--ov-reading-min, 0px),
+      calc(var(--dsh-conversation-column-width) * var(--ov-reading-ratio, 1)),
+      var(--ov-reading-max, var(--ov-reading-available)));
+    --dsh-chat-user-width: min(var(--ov-reading-target), var(--ov-reading-available)) !important;
+    [data-width-handle] { display: none; }
+  }
+}
+
+[data-ov-rail], [data-ov-project] { display: none; }
+html[data-ov-skin] {
+  --ov-command-size: 30px;
+  --ov-edit-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linejoin='round'%3E%3Cpath d='m4 16 13-13 4 4-13 13-5 1zM14 6l4 4M12 21h9'/%3E%3C/svg%3E");
+  --ov-app-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  [data-ov-web-menu] { flex-direction: row-reverse; }
+  [data-ov-web-menu] button[data-ov-command] {
+    padding: 0;
+    font-size: 0;
+    width: var(--ov-command-size);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    &::before {
+      content: "";
+      width: 16px;
+      height: 16px;
+      background: currentColor;
+      mask: var(--ov-edit-icon) center/contain no-repeat;
+    }
+    &[data-ov-command="app"]::before { mask-image: var(--ov-app-icon); }
+  }
+}
+
+/* The panel list, account, title, mode and tabs stay mounted in their DSH slots.
+   原位保留 DSH 的面板、账号和会话控件，收起项目栏时仍能操作功能栏。 */
+@media (min-width: 768px) {
+  html[data-ov-skin]:is([data-platform="darwin"], :not([data-fullscreen]))
+    div:has(> [data-shell-overlay] [data-ov-workspace-bar]):not([data-sidebar-drawer]) {
+    --ov-rail-size: 48px;
+    --ov-item-size: 36px;
+    --ov-rail-gap: 6px;
+    --ov-rail-step: calc(var(--ov-item-size) + var(--ov-rail-gap));
+    --ov-brand-start: max(calc(var(--ov-rail-size) + 12px), var(--ov-mac-leading, 0px));
+    --ov-title-start: calc(max(var(--ov-rail-size), var(--ov-sidebar-width, 0px)) + 8px);
+    --ov-title-end: calc(var(--ov-bar-controls) + 2 * var(--ov-command-size) + 20px);
+    [data-ov-rail] {
+      position: fixed;
+      inset: 0 auto 0 0;
+      width: var(--ov-rail-size);
+      box-sizing: border-box;
+      border-right: 1px solid var(--vk-line);
+      display: flex;
+      align-items: center;
+      flex-direction: column;
+      gap: var(--ov-rail-gap);
+      &::before {
+        content: var(--ov-hero-mark) / "";
+        display: grid;
+        place-items: center;
+        height: var(--ov-bar-height);
+      }
+      button {
+        pointer-events: auto;
+        -webkit-app-region: no-drag;
+        display: grid;
+        place-items: center;
+        &:last-child {
+          margin-top: auto;
+          margin-bottom: calc(var(--ov-item-size) + 2 * var(--ov-rail-gap));
+        }
+      }
+    }
+    [data-slot="sidebar"] {
+      > div { padding-left: calc(var(--ov-rail-size) + 8px); }
+      [data-window-drag]:has([data-sidebar-toggle]) {
+        height: 0;
+        margin: 0;
+        padding: 0;
+        > :is(button, span):has([data-slot="sidebar.brand.name"]) {
+          position: fixed;
+          left: calc(var(--ov-rail-size) + 12px);
+          top: 0;
+          width: max-content;
+          height: var(--ov-bar-height);
+          padding: 0;
+          z-index: 30;
+          -webkit-app-region: no-drag;
+        }
+      }
+      [data-slot="sidebar.brand.name"]::after { content: none; }
+      [data-sidebar-toggle] {
+        position: fixed;
+        top: calc((var(--ov-bar-height) - 28px) / 2);
+        left: var(--ov-title-start);
+        z-index: 30;
+      }
+      div:has(> div > nav [data-slot-factory="sidebar.panel.icon"]) { container-type: normal; }
+      div:has(> [data-slot="sidebar.session.action"]) { margin-top: 0; }
+      [data-slot="sidebar.session.action"] > button {
+        > span:has(kbd) { display: none; }
+        > span:first-child { mask-image: none; overflow: visible; }
+        height: 32px;
+        background: var(--vk-ink);
+        color: var(--vk-ink-inverse);
+        &:hover { background: var(--vk-ink-2); }
+      }
+      nav:has([data-slot-factory="sidebar.panel.icon"]) {
+        position: fixed;
+        left: 0;
+        animation: none;
+        top: calc(var(--ov-bar-height) + var(--ov-item-size) + 2 * var(--ov-rail-gap));
+        max-height: calc(100dvh - var(--ov-bar-height) - 3 * var(--ov-rail-step) - 2 * var(--ov-rail-gap) - var(--ov-shortcuts, 0px));
+        overflow: hidden auto;
+        scrollbar-width: none;
+        width: var(--ov-rail-size);
+        margin: 0;
+        padding: 0;
+        z-index: 30;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: var(--ov-rail-gap);
+        > :is(div, span) {
+          flex: none;
+          width: var(--ov-item-size);
+          height: var(--ov-item-size);
+          > button:first-child {
+            margin: 0;
+            display: flex;
+            justify-content: center;
+            > span:first-child { flex: none; }
+            > span:nth-child(2):not(:has([data-slot-factory])) {
+              position: fixed;
+              left: calc(var(--ov-rail-size) + 3px);
+              width: max-content;
+              max-width: 220px;
+              padding: 3px 8px;
+              font-size: 12px;
+              background: var(--vk-ink);
+              color: var(--vk-ink-inverse);
+              opacity: 0;
+              pointer-events: none;
+            }
+            &:is(:hover,:focus-visible) > span:nth-child(2) {
+              opacity: 1;
+              transition: opacity 100ms 300ms;
+            }
+            > span:has([data-slot-factory="sidebar.panel.trailing"]) {
+              position: absolute;
+              right: 0;
+              bottom: 0;
+              width: auto;
+              padding: 0;
+            }
+          }
+          > button + button {
+            top: 0;
+            right: -4px;
+            transform: none;
+            width: 15px;
+            height: 15px;
+            background: var(--vk-panel);
+            svg { width: 11px; height: 11px; }
+          }
+        }
+      }
+      [data-slot="settings.launcher"] > [data-inset] {
+        position: fixed;
+        bottom: var(--ov-rail-gap);
+        left: var(--ov-rail-gap);
+        width: var(--ov-item-size);
+        z-index: 30;
+        button[data-signed-out] {
+          margin: 0;
+          justify-content: center;
+          /* Avatar status is optional, including for a signed-in account.
+             已登录的账号也可能没有头像状态，始终保留首个头像。 */
+          > :is(svg, span) + span { display: none; }
+          &[data-signed-out="true"] > svg { display: none; }
+          &[data-signed-out="true"]::before {
+            content: "";
+            width: 20px;
+            height: 20px;
+            background: currentColor;
+            mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6'%3E%3Ccircle cx='12' cy='8' r='4'/%3E%3Cpath d='M4 21a8 8 0 0 1 16 0'/%3E%3C/svg%3E") center/contain no-repeat;
+          }
+        }
+      }
+    }
+    :is([data-ov-rail] button, nav:has([data-slot-factory="sidebar.panel.icon"]) > :is(div,span) > button:first-child, [data-slot="settings.launcher"] button[data-signed-out]) {
+      box-sizing: border-box;
+      flex: none;
+      width: var(--ov-item-size);
+      height: var(--ov-item-size);
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: var(--vk-ink-2);
+      svg { width: 18px; height: 18px; }
+      &:hover { background: var(--vk-hover); color: var(--vk-ink); }
+      &[aria-current="page"] {
+        color: var(--vk-ink);
+        background: var(--vk-panel);
+        box-shadow: inset 2px 0 var(--ov-flame), inset 0 0 0 1px var(--vk-line);
+      }
+    }
+    &[data-sidebar-collapsed] {
+      [data-slot="sidebar"] > div { padding-left: 0; }
+      [data-slot="sidebar"] div:has(> div > [data-slot="sidebar.settings"]) { display: flex; animation: none; }
+      [data-slot="sidebar.session.action"] > button {
+        position: fixed;
+        top: calc((var(--ov-bar-height) - 28px) / 2);
+        left: calc(var(--ov-title-start) + 34px);
+        animation: none;
+        height: 28px;
+        width: 28px;
+        z-index: 30;
+      }
+      --ov-shortcuts: calc(2 * var(--ov-rail-step));
+      [data-slot="sidebar"] div:has(> [data-slot="sidebar.workspaces"]) {
+        position: fixed;
+        left: var(--ov-rail-gap);
+        bottom: calc(2 * var(--ov-rail-step) + var(--ov-rail-gap));
+        width: var(--ov-item-size);
+        height: var(--ov-shortcuts);
+        animation: none;
+        display: flex;
+        align-items: center;
+        z-index: 30;
+        [data-sidebar-workspace-header] { margin: 0; padding: 0; }
+      }
+      --ov-new-offset: 34px;
+    }
+    header[data-window-drag]:has(> [data-conversation-header-leading]) {
+      display: flex;
+      align-items: center;
+      min-height: 38px;
+      padding: 0 12px 0 20px;
+      > [data-slot="conversation.session.header"] {
+        > div:has(> [data-conversation-tabs]) {
+          order: -1;
+          flex: 1;
+          min-width: 0;
+          margin: 0;
+          align-self: end;
+        }
+        > div:has(> [data-conversation-header-corner]) {
+          container-type: normal;
+          flex: none;
+          margin-left: auto;
+          padding: 0;
+          > [data-conversation-header-corner] { margin-right: 0; }
+          > div:has(> nav) {
+            --start: calc(var(--ov-title-start) + 36px + var(--ov-new-offset, 0px));
+            position: fixed;
+            top: 0;
+            left: var(--start);
+            width: max-content;
+            max-width: calc(100vw - var(--start) - var(--ov-title-end));
+            height: var(--ov-bar-height);
+            margin: 0;
+            padding: 0;
+            z-index: 30;
+            mask-image: none;
+            -webkit-app-region: no-drag;
+            > nav { min-width: 0; font-weight: 600; }
+            > div:has(> [data-slot="conversation.session.header.actions"]) { display: contents; }
+            [data-ov-project] {
+              order: -1;
+              display: inline-flex;
+              align-items: center;
+              gap: 8px;
+              color: var(--vk-ink-2);
+              font-size: var(--ov-ui-caption, 12px);
+              min-width: 0;
+              max-width: min(18vw, 240px);
+              > svg { flex: none; }
+              > span:first-of-type { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+            }
+          }
+        }
+      }
+    }
+  }
+  html[data-ov-skin][data-windows-titlebar]:not([data-fullscreen])
+    div[data-sidebar-collapsed]:has(> [data-shell-overlay] [data-ov-workspace-bar]):not(:has([data-ov-panel]))
+    > div:has([data-slot="main"]) { margin-left: var(--ov-rail-size); }
+}
+
+/* On macOS the host mounts a separate title strip and a second set of
+   controls when collapsed. Keep that native leading seat clear of the rail.
+   macOS 折叠项目栏时由宿主单独提供展开、新会话按钮，保留系统窗口按钮区。 */
+@media (min-width: 768px) {
+  html[data-ov-skin][data-platform="darwin"] {
+    --ov-mac-leading: 88px;
+    &[data-fullscreen] { --ov-mac-leading: 12px; }
+    div:has(> [data-shell-overlay] [data-ov-workspace-bar]):not([data-sidebar-drawer]) {
+      padding-top: var(--ov-bar-height);
+      &::before {
+        content: "";
+        position: absolute;
+        inset: 0 0 auto;
+        height: var(--ov-bar-height);
+        background: var(--vk-ground-2);
+        -webkit-app-region: drag;
+      }
+      > [data-side] { top: var(--ov-bar-height); }
+      [data-ov-rail] { top: var(--ov-bar-height); padding-top: var(--ov-rail-gap); background: var(--vk-ground-2); }
+      [data-ov-rail]::before { display: none; }
+      [data-slot="sidebar"] > div {
+        > div:has([data-sidebar-toggle]), > div:has([data-sidebar-toggle]) + [data-window-drag] {
+          height: 0;
+          margin: 0;
+          padding: 0;
+        }
+        [data-sidebar-toggle] { transform: none; -webkit-app-region: no-drag; }
+        [data-window-drag] > span:has([data-slot="sidebar.brand.name"]) {
+          position: fixed;
+          top: 0;
+          left: var(--ov-brand-start);
+          height: var(--ov-bar-height);
+          width: max-content;
+          max-width: calc(var(--ov-title-start) - var(--ov-brand-start) - 8px);
+          z-index: 15;
+          -webkit-app-region: drag;
+        }
+      }
+      [data-ov-web-menu] { right: 12px; }
+      &:has([data-ov-panel]) {
+        --ov-brand-limit: calc(var(--ov-directory-edge) - var(--ov-brand-start) - 8px);
+        > div:has(> [data-global-panel]) {
+          --dsh-frame-top-clearance: 0px;
+          --dsh-frame-leading-clearance: 0px;
+          [data-ov-settings] .ov-settings-body { padding-top: 14px; }
+        }
+        [data-slot="sidebar"] > div [data-window-drag] > span:has([data-slot="sidebar.brand.name"]) {
+          max-width: var(--ov-brand-limit);
+        }
+      }
+      &[data-sidebar-collapsed] {
+        --ov-title-start: var(--ov-brand-start);
+        > [data-shell-leading] { left: var(--ov-brand-start); }
+        [data-slot="sidebar"] :is([data-sidebar-toggle], [data-slot="sidebar.session.action"]) { display: none; }
+        &:not(:has([data-ov-panel])) > div:has([data-slot="main"]) { margin-left: var(--ov-rail-size); }
+      }
+    }
+  }
+}

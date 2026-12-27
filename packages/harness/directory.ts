@@ -27,6 +27,7 @@ export type DirectoryRemote = Remote & {
 export interface LibraryRow extends Model {
   key: string
   accountEnabled?: boolean
+  serviceHidden?: boolean
   visible: boolean
   available: boolean
   isDefault: boolean

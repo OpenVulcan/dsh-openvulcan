@@ -1,7 +1,21 @@
+import { DefaultPicker, type DefaultNode } from './threshold-settings.tsx'
 import { useEffect, useState } from 'react'
 import { detailsPath, type Directory, type LibraryRow, type ModelDetails } from '../harness/directory.ts'
 import { automaticWindow, windowCeiling, windowOptions, type PlanWindow } from '../provider-chatgpt/windows.ts'
+import { modelEdits, readDraft, supportedLevels, type ModelTarget, type Draft } from '../harness/model-options.ts'
+import type { SettingsPathOpView } from '@deepseek-ai/dsh-settings/types'
+import { InputTypes, Mapping } from './capabilities.tsx'
+import { levelName } from './levels.ts'
 import type { Translate } from './locales.ts'
+
+export async function fetchDetails(provider: string, model: string, signal: AbortSignal): Promise<ModelDetails> {
+  const response = await fetch(detailsPath, {
+    method: 'POST', headers: { 'X-OpenVulcan': '1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ provider, model }), signal, cache: 'no-store', redirect: 'error',
+  })
+  if (!response.ok) throw new Error('Model details unavailable.')
+  return response.json()
+}
 
 interface WindowSetting {
   bounds: PlanWindow
@@ -27,7 +41,55 @@ function WindowPicker({ setting, t, busy }: { setting: WindowSetting; t: Transla
   </div>
 }
 
+interface Parameters {
+  target: ModelTarget
+  levels: string[]
+  apply(ops: SettingsPathOpView[]): void
+}
+
+function ModelParameters({ options, details, t, busy, row }: {
+  options: Parameters; details: ModelDetails; t: Translate; busy: boolean; row: LibraryRow
+}) {
+  const { target, apply } = options
+  const [draft, setDraft] = useState(() => readDraft(target))
+  const levels = supportedLevels(target.api, options.levels)
+  const { ops, error } = modelEdits(target, draft, details, levels)
+  const patch = (value: Partial<Draft>) => setDraft(last => ({ ...last, ...value }))
+  const reset: Draft = { contextWindow: '', maxTokens: '', input: [] }
+  return <form className="ov-parameters" aria-label={t('parameters')} onSubmit={e => {
+    e.preventDefault()
+    if (!busy && ops?.length) apply(ops)
+  }}>
+    <fieldset className="ov-editor" disabled={busy}>
+      <div className="ov-param-grid">
+        {(['contextWindow', 'maxTokens'] as const).map(key => {
+          const effective = key === 'contextWindow' ? details.contextWindow : details.defaultMaxTokens
+          return <label key={key}>{t(key === 'contextWindow' ? 'capacity' : 'maxOutput')}
+            <input type="number" name={key} min={1} step={1} max={target.limits?.[key] ?? Number.MAX_SAFE_INTEGER}
+              value={draft[key]} onChange={e => patch({ [key]: e.target.value })}
+              placeholder={target.current[key] === undefined && effective ? String(effective) : t('automatic')} />
+          </label>
+        })}
+        {target.custom && <InputTypes t={t} inherit inputs={draft.input ?? []}
+          change={input => patch({ input: input.filter(v => typeof v === 'string') })} />}
+        {target.pi && <Mapping t={t} levels={levels} identity={target.api === 'google-generative-ai'}
+          value={draft.reasoningEfforts} defaults={row.reasoning?.efforts.map(e => e.id)}
+          change={reasoningEfforts => patch({ reasoningEfforts })} />}
+      </div>
+      {error && <p role="alert">{t(error)}</p>}
+      <div className="ov-actions">
+        <p>{t('sharedModel')} {target.explicitCatalog && t('explicitHint')}</p>
+        <button type="button" onClick={() => setDraft(reset)} disabled={!draft.contextWindow && !draft.maxTokens &&
+          !draft.input?.length && draft.reasoningEfforts === undefined}>{t('resetModel')}</button>
+        <button type="submit" className="ov-primary" disabled={!ops?.length}>{t('saveModel')}</button>
+      </div>
+    </fieldset>
+  </form>
+}
+
 interface Props {
+  options?: Parameters
+  node?: DefaultNode
   windowSetting?: WindowSetting
   t: Translate
   catalog: Directory
@@ -39,7 +101,7 @@ interface Props {
   onSave(effort?: string): void
 }
 
-export function Details({ t, catalog, row, provider, effort, editable, busy, onSave, windowSetting }: Props) {
+export function Details({ t, catalog, row, provider, effort, editable, busy, onSave, windowSetting, options, node }: Props) {
   const [details, setDetails] = useState<ModelDetails>()
   const [failed, setFailed] = useState(false)
   const [retry, setRetry] = useState(0)
@@ -48,16 +110,9 @@ export function Details({ t, catalog, row, provider, effort, editable, busy, onS
   useEffect(() => {
     const abort = new AbortController()
     setFailed(false)
-    setDetails(undefined)
     async function load() {
       try {
-        const response = await fetch(detailsPath, {
-          method: 'POST', headers: { 'X-OpenVulcan': '1', 'Content-Type': 'application/json' },
-          body: JSON.stringify({ provider, model: row.id }),
-          signal: abort.signal, cache: 'no-store', redirect: 'error',
-        })
-        if (!response.ok) throw new Error()
-        const value: ModelDetails = await response.json()
+        const value = await fetchDetails(provider, row.id, abort.signal)
         if (!abort.signal.aborted) setDetails(value)
       } catch {
         if (!abort.signal.aborted) setFailed(true)
@@ -68,32 +123,42 @@ export function Details({ t, catalog, row, provider, effort, editable, busy, onS
   }, [provider, row.id, catalog, retry])
 
   return <div className="ov-details">
-    <code>{row.key}</code>
     {failed ? <p role="alert">{t('detailsFailed')}{' '}
       <button type="button" onClick={() => setRetry(value => value + 1)}>{t('retry')}</button>
-    </p> : !details ? <p>{t('loading')}</p> :
-      <dl>
-        {details.contextWindow != null && <div><dt>{t('capacity')}</dt><dd>{details.contextWindow.toLocaleString()}</dd></div>}
-        {windowSetting?.bounds.maximum != null && <div>
-          <dt>{t('planLimit')}</dt><dd>{windowSetting.bounds.maximum.toLocaleString()}</dd>
+    </p> : !details ? <p>{t('loading')}</p> : <>
+      <div className="ov-facts">
+        <dl>
+          {details.contextWindow != null && <div><dt>{t('capacity')}</dt><dd>{details.contextWindow.toLocaleString()}</dd></div>}
+          {windowSetting?.bounds.maximum != null && <div>
+            <dt>{t('planLimit')}</dt><dd>{windowSetting.bounds.maximum.toLocaleString()}</dd>
+          </div>}
+          {details.defaultMaxTokens != null && <div><dt>{t('output')}</dt><dd>{details.defaultMaxTokens.toLocaleString()}</dd></div>}
+          {!!details.input?.length && <div><dt>{t('inputs')}</dt><dd>{details.input.map(input =>
+            input === 'image' || input === 'text' ? t(input) : input).join(' · ')}</dd></div>}
+        </dl>
+        <code>{row.key}</code>
+      </div>
+      {options && <ModelParameters key={options.target.ns + ':' + options.target.revision}
+        options={options} details={details} t={t} busy={busy} row={row} />}
+      {node && !!details.contextWindow && <DefaultPicker setting={node} limit={details.contextWindow} t={t} />}
+      <div className="ov-preferences">
+        {windowSetting && <WindowPicker setting={windowSetting} t={t} busy={busy} />}
+        {(!!choices.length || editable) && <div>
+          <div className="ov-actions">
+            {!!choices.length && <label>{t('effort')}
+              <select aria-label={t('effort')} disabled={!editable || busy} value={level} onChange={event => setLevel(event.target.value)}>
+                <option value="">{t('automatic')}</option>
+                {choices.map(choice => <option value={choice.id} key={choice.id}>{levelName(choice.id, t, choice.name)}</option>)}
+              </select>
+            </label>}
+            {editable && <button type="button" className="ov-primary"
+              disabled={busy || (row.isDefault && level === (effort ?? '')) ||
+                (!!level && !choices.some(option => option.id === level))}
+              onClick={() => onSave(level || undefined)}>{t('setDefault')}</button>}
+          </div>
+          {editable && <p>{t('forNew')}</p>}
         </div>}
-        {details.defaultMaxTokens != null && <div><dt>{t('output')}</dt><dd>{details.defaultMaxTokens.toLocaleString()}</dd></div>}
-        {!!details.input?.length && <div><dt>{t('inputs')}</dt><dd>{details.input.map(input =>
-          input === 'image' || input === 'text' ? t(input) : input).join(' · ')}</dd></div>}
-      </dl>}
-    {windowSetting && <WindowPicker setting={windowSetting} t={t} busy={busy} />}
-    <div className="ov-actions">
-      {!!choices.length && <label>{t('effort')}{' '}
-        <select aria-label={t('effort')} disabled={!editable || busy} value={level} onChange={event => setLevel(event.target.value)}>
-          <option value="">{t('automatic')}</option>
-          {choices.map(choice => <option value={choice.id} key={choice.id}>{choice.name}</option>)}
-        </select>
-      </label>}
-      {editable && <button type="button" className="ov-primary"
-        disabled={busy || !details || (row.isDefault && level === (effort ?? '')) ||
-          (!!level && !choices.some(option => option.id === level))}
-        onClick={() => onSave(level || undefined)}>{t('setDefault')}</button>}
-    </div>
-    {editable && <p>{t('forNew')}</p>}
+      </div>
+    </>}
   </div>
 }

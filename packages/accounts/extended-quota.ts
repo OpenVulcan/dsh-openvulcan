@@ -64,13 +64,35 @@ export function usageJSON(body: string): unknown {
 function stepfun(data: Record<string, unknown>, quota: Quota) {
   const plan = usageObject(data.plan)
   const current = usageObject(data.quota)
-  check(data.schema_version === '1' && plan.state === 'known' && current.state === 'known'
-    && typeof current.allowed === 'boolean' && Array.isArray(current.credit_buckets))
-  quota.plan = label(plan.name)
+  const partial = current.state === 'partial' && plan.family === 'token' && current.credit_buckets === null
+  check(data.schema_version === '1' && plan.state === 'known' && typeof current.allowed === 'boolean' &&
+    (plan.family === undefined || typeof plan.family === 'string' && ['coding', 'token', 'none'].includes(plan.family)) &&
+    (partial || current.state === 'known' && Array.isArray(current.credit_buckets) && current.credit_buckets.length <= 256))
+  if (plan.name !== null) quota.plan = label(plan.name)
   quota.available = current.allowed
   const observed = timestamp(data.observed_at_ms, true)
   check(observed !== undefined)
   quota.observed = observed
+  if (plan.family === 'coding') {
+    check(Array.isArray(current.windows) && current.windows.length === 2 &&
+      Array.isArray(current.credit_buckets) && !current.credit_buckets.length)
+    const seen = new Set<string>()
+    quota.windows = current.windows.map(value => {
+      const w = usageObject(value)
+      const name = label(w.id)
+      check((name === 'five_hour' || name === 'weekly') && !seen.has(name) && typeof w.limited === 'boolean')
+      seen.add(name)
+      const used = w.limited ? Number(decimal(w.used_percent)) : undefined
+      check(used === undefined ? w.used_percent === null : used <= 100)
+      return { name, slot: name === 'weekly' ? 'weekly' : 'primary', unlimited: !w.limited,
+        remaining: used === undefined ? undefined : Math.round((100 - used) * 100) / 100,
+        reset: timestamp(w.resets_at_ms, true) }
+    })
+    return
+  }
+  check(current.windows === undefined || Array.isArray(current.windows) && current.windows.length === 0)
+  if (partial) { quota.partial = true; return }
+  check(Array.isArray(current.credit_buckets) && (plan.family !== 'none' || !current.allowed && !current.credit_buckets.length))
   quota.windows = current.credit_buckets.map(value => {
     const bucket = usageObject(value)
     const total = integer(bucket.total)
@@ -148,7 +170,7 @@ export function parseExtendedQuota(protocol: string, body: string): Quota | unde
   if (protocol === 'stepfun.v1') stepfun(data, quota)
   if (protocol === 'tavily.v1') tavily(data, quota)
   if (protocol === 'commandcode.v1') commandcode(data, quota)
-  check(quota.windows.length || quota.balances?.length || quota.available === false)
+  check(quota.windows.length || quota.balances?.length || quota.available === false || quota.partial === true)
   return quota
 }
 

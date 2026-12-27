@@ -1,0 +1,265 @@
+[data-ov-status], [data-ov-panel-brand], [data-ov-panel-heading] { display: none; }
+
+/* Keep narrow drawers native. macOS retains its title bar in fullscreen.
+   窄屏保留宿主抽屉。macOS 全屏时仍保留顶栏。 */
+@media (min-width: 768px) {
+  html[data-ov-skin]:is([data-platform="darwin"], :not([data-fullscreen]))
+    div:has(> [data-shell-overlay] [data-ov-workspace-bar]):not([data-sidebar-drawer]) {
+    --ov-directory: clamp(212px, 18vw, 240px);
+    --ov-directory-edge: calc(var(--ov-rail-size) + var(--ov-directory));
+    --ov-fold-size: 28px;
+    --ov-fold-start: max(calc(var(--ov-directory-edge) + 10px), var(--ov-mac-leading, 0px));
+
+    > [data-shell-bottom]:has([data-ov-status]) {
+      display: block !important;
+      background: var(--vk-ground-2);
+      padding-left: max(var(--ov-rail-size), var(--ov-sidebar-width, 0px));
+      overflow: hidden;
+    }
+    [data-ov-status] {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      height: 26px;
+      border-top: 1px solid var(--vk-line);
+      font-size: var(--ov-ui-caption, 12px);
+      color: var(--vk-ink-2);
+      padding-inline: 14px;
+      > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+      > span:last-child { flex: none; }
+      [data-connection] {
+        flex: none;
+        margin-right: auto;
+        &::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; background: var(--vk-ink-3); }
+        &[data-connection="connected"]::before { background: var(--dsw-alias-state-success-primary); }
+        &[data-connection="disconnected"]::before { background: var(--dsw-alias-state-error-primary); }
+      }
+    }
+
+    /* Reuse the mounted sidebar controls. Only the project browser gives up its
+       grid track. Never change the saved workspace widths or collapsed state.
+       保留侧栏控件，只让出项目列表的空间，不改写工作区宽度和折叠偏好。 */
+    &:has(> [data-shell-overlay] [data-ov-panel]) {
+      grid-template-columns: var(--ov-rail-size) minmax(0, 1fr) 0 !important;
+      transition: none;
+      --dsh-windows-sidebar-width: var(--ov-directory-edge) !important;
+      --ov-shortcuts: 0px;
+      > :is([data-side], [data-rightbar-col], [data-shell-leading]) { display: none; }
+      > div:has(> [data-slot="sidebar"]) {
+        display: block !important;
+        border: 0;
+        [data-sidebar-toggle], div:has(> [data-slot="sidebar.session.action"]),
+        div:has(> [data-slot="sidebar.workspaces"]), div:has(> [data-slot="sidebar.footer.action"]) {
+          display: none !important;
+        }
+        [data-slot="sidebar"] > div { width: var(--ov-rail-size) !important; padding: 0; }
+        [data-slot="sidebar"] [data-window-drag] > :is(button,span):has([data-slot="sidebar.brand.name"]) {
+          max-width: calc(var(--ov-directory) - 20px);
+        }
+      }
+      > [data-shell-bottom]:has([data-ov-status]) { padding-left: var(--ov-directory-edge); }
+      > div:has(> [data-global-panel]) {
+        margin-left: 0;
+        border: 0;
+        border-radius: 0;
+      }
+      [data-global-panel] { padding: 0; }
+      [data-ov-workspace-bar]::after {
+        content: "";
+        position: absolute;
+        inset: auto 0 0 var(--ov-rail-size);
+        height: 1px;
+        background: linear-gradient(90deg, var(--vk-line) var(--ov-directory), var(--ov-flame) 35%, var(--vk-line) 66%);
+      }
+      /* DSH unmounts its wordmark when the chat sidebar is collapsed.
+         会话项目栏折叠时宿主卸载品牌标识，在面板标题区显示插件名称。 */
+      &[data-sidebar-collapsed] [data-ov-panel-brand] {
+        display: flex;
+        align-items: center;
+        padding-left: var(--ov-brand-start);
+        font-size: 19px;
+        font-weight: 600;
+        color: var(--vk-ink);
+        strong { color: var(--ov-flame); font-weight: 500; }
+      }
+      [data-ov-panel-heading] {
+        position: absolute;
+        left: var(--ov-fold-start);
+        right: var(--ov-title-end);
+        gap: 8px;
+        display: flex;
+        align-items: center;
+        color: var(--vk-ink);
+        button {
+          width: var(--ov-fold-size);
+          height: var(--ov-fold-size);
+          flex: none;
+          pointer-events: auto;
+          -webkit-app-region: no-drag;
+          padding: 0;
+          display: grid;
+          place-items: center;
+          background: transparent;
+          border: 0;
+          color: var(--vk-ink-2);
+          &:hover { color: var(--vk-ink); background: var(--vk-hover); }
+        }
+      }
+      &:has([data-forge-review-detail]) [data-ov-panel-heading] button { display: none; }
+      /* The review container excludes the 48px rail. 评审区宽度不含左侧功能栏。 */
+      @media (max-width: 928px) {
+        [data-ov-panel="forge-review"] [data-ov-panel-heading] button { display: none; }
+      }
+      :is([data-ov-panel-heading], .ov-settings-heading) h1 {
+        font-size: var(--ov-ui-control, 13px);
+        font-weight: 600;
+        line-height: 1.35;
+        margin: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      &:has([data-ov-folded]) {
+        --ov-directory: 0px;
+        [data-slot="sidebar"] [data-window-drag] > :is(button,span):has([data-slot="sidebar.brand.name"]) { display: none; }
+      }
+    }
+
+    /* The active section and its actions remain the same React subtree.
+       设置标题和操作仍由当前设置分区提供。 */
+    &:has([data-ov-panel="settings"]) {
+      [data-ov-settings] {
+        --ov-nav-width: var(--ov-directory);
+        .ov-settings-back { display: none; }
+        /* The title now lives in the window bar. Align the first tab strip with the search box.
+           标题并入窗口顶栏后，首行页签与左侧搜索框上沿对齐。 */
+        .ov-settings-pane:has(.vk-page-tabs) .ov-settings-body { padding-top: var(--ov-settings-inset); }
+        .ov-settings-heading {
+          position: fixed;
+          z-index: 15;
+          left: calc(var(--ov-fold-start) + var(--ov-fold-size) + 8px);
+          right: var(--ov-title-end);
+          top: 0;
+          min-height: 0;
+          height: var(--ov-bar-height);
+          padding: 0;
+          margin: 0;
+          border: 0;
+          background: transparent;
+          pointer-events: none;
+          button { pointer-events: auto; -webkit-app-region: no-drag; }
+        }
+      }
+      &:has([data-ov-folded]) [data-ov-settings] {
+        > nav { display: none; }
+        > .ov-settings-pane { grid-column: 2; }
+      }
+    }
+
+    /* The plug-in manager owns its tab strip, resizing and search state. */
+    &:has([data-ov-panel="plugins"]:not([data-ov-folded])) {
+      --ov-directory-edge: calc(var(--ov-rail-size) + var(--ov-plugin-width, var(--ov-directory)));
+    }
+    [data-plugin-panel] {
+      [data-plugin-header-part="title"] { display: none; }
+      [data-plugin-bar] { background: var(--vk-ground); border-color: var(--vk-line); }
+      [data-plugin-body] > div:has(> div > nav [data-plugin-scroll-list]) {
+        --mine-sidebar-width: var(--ov-directory);
+        > div:has(> nav [data-plugin-scroll-list]) { background: var(--vk-ground-2); }
+      }
+    }
+    &:has([data-ov-panel="plugins"]):not(:has([data-plugin-body] > div:not([data-compact]) [data-plugin-scroll-list])) {
+      [data-ov-panel-heading] button { display: none; }
+    }
+    &:has([data-ov-panel="plugins"][data-ov-folded]) [data-plugin-body] > div:not([data-compact]):has(> div > nav [data-plugin-scroll-list]) {
+      grid-template-columns: minmax(0, 1fr);
+      > div:has(> nav [data-plugin-scroll-list]) { display: none; }
+    }
+
+    /* Reflow the host's controls, keeping creation, filtering and task detail
+       events on their original elements. 沿用宿主的创建、筛选和详情事件。 */
+    [data-testid="task-manager-page"] {
+      background: var(--vk-ground);
+      > div > div:has(> div > div > h1) {
+        overflow: hidden;
+        scrollbar-gutter: auto;
+        > div {
+          display: grid;
+          grid-template-columns: var(--ov-directory) minmax(0, 1fr);
+          grid-template-rows: auto auto minmax(0, 1fr);
+          height: 100%;
+          max-width: none;
+          margin: 0;
+          padding: 0;
+          background: linear-gradient(to right, var(--vk-ground-2) calc(var(--ov-directory) - 1px), var(--vk-line) var(--ov-directory), transparent var(--ov-directory));
+          > div { margin: 0; min-width: 0; }
+          > div:has(> h1) {
+            grid-area: 1/1;
+            padding: 12px 12px 0;
+            h1 { display: none; }
+            > div, [role="group"] { width: 100%; }
+            [role="group"] > button { flex: 1; }
+          }
+          > div:has(> [role="group"] > [aria-pressed]) {
+            grid-area: 3/1;
+            padding: 0 10px 12px;
+            align-content: start;
+            overflow-y: auto;
+            > [role="group"] {
+              width: 100%;
+              flex-direction: column;
+              align-items: stretch;
+              gap: 2px;
+              button {
+                text-align: left;
+                padding: 7px 12px;
+                font-size: var(--ov-ui-control, 13px);
+                line-height: 20px;
+                border: 0;
+                background: transparent;
+                color: var(--vk-ink-2);
+                &:hover { background: var(--vk-hover); }
+                &[aria-pressed="true"] {
+                  background: var(--vk-panel);
+                  box-shadow: inset 2px 0 var(--ov-flame), inset 0 0 0 1px var(--vk-line);
+                  font-weight: 600;
+                  color: var(--vk-ink);
+                }
+              }
+            }
+          }
+          > div:has(input[type="search"]) {
+            grid-area: 2/1;
+            padding: 12px;
+            --task-search-height: 32px;
+          }
+          > div:has(> ul[aria-busy]) {
+            grid-area: 1/2/-1/3;
+            overflow: auto;
+            padding: 24px;
+          }
+        }
+      }
+    }
+    &:has([data-ov-panel="schedules"][data-ov-folded]) [data-testid="task-manager-page"]
+      > div > div > div:has(> div > h1) > div:has(> h1, > [role="group"] > [aria-pressed], input[type="search"]) {
+      display: none;
+    }
+    [data-forge-review-list] {
+      background: var(--vk-ground-2);
+      border-color: var(--vk-line);
+      > div:has(> h2) { padding-inline: 12px; }
+      h2 { font-size: var(--ov-ui-control, 13px); }
+    }
+    /* DSH uses a single list/detail view at 880px. Selected requests have
+       their own list toggle. 评审详情已有列表开关，窄屏沿用宿主的单栏切换。 */
+    @container (width > 880px) {
+      [data-forge-review-page] > div:has(> [data-forge-review-list]) {
+        grid-template-columns: auto minmax(0, 1fr);
+        > [data-forge-review-list] { box-sizing: border-box; width: var(--ov-directory); }
+        > div:not([data-forge-review-list]) { grid-column: 2; }
+      }
+      &:has([data-ov-panel="forge-review"][data-ov-folded]) [data-forge-review-list] { display: none; }
+    }
+  }
+}
