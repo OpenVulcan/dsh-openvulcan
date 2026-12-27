@@ -22,7 +22,7 @@ html[data-ov-skin] [data-ov-settings] {
     }
   }
   .vk-ms-page { flex: none; }
-  .vk-ms-page[data-panel="library"] { flex: 1; min-height: 0; }
+  .vk-ms-page:is([data-panel="library"], [data-panel="media"]) { flex: 1; min-height: 0; }
   .vk-page-tabs { padding: 0; background: transparent; position: relative; }
   .vk-tabstrip .vk-dir-list { width: max-content; overflow: visible; }
   .vk-tabstrip .vk-dir-row { color: var(--vk-ink-2); font-size: var(--vk-fs-md); }
@@ -35,6 +35,9 @@ html[data-ov-skin] [data-ov-settings] {
   .ov-search .vk-ms-rail-search input:focus { border-color: var(--vk-signal); }
   .vk-ms-rail-sections nav { max-height: none; margin: 0; overflow: visible; }
   .vk-ms-rail-row { width: 100%; }
+  .ov-media .vk-ms-rail-row { display: flex; gap: 9px; }
+  .ov-media .vk-ms-section { gap: 0; }
+  .ov-media .vk-ms-rail-sections > select { margin-top: 8px; }
   .vk-ms-rail-row .ov-dot { display: none; }
   .vk-ms-rail-foot .ov-add, .vk-ms-main .ov-actions button {
     height: 24px; padding: 0 10px; margin-block: 0; font-size: var(--vk-fs-sm);
@@ -84,6 +87,7 @@ html[data-ov-skin] [data-ov-settings] {
     .vk-ms-rail-sections { grid-column: 1 / -1; }
     .vk-ms-rail-heading, .vk-ms-rail-meta { display: none; }
     .vk-ms-rail-sections nav { display: flex; overflow-x: auto; }
+    .ov-media .vk-ms-rail-sections nav { display: none; }
     .vk-ms-rail-row { padding: 4px 8px; width: auto; flex: none; display: flex; }
     .vk-ms-shell { min-height: 410px; }
   }

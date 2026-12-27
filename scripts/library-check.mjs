@@ -55,7 +55,26 @@ export async function mediaSelection(page, home, action) {
   await button(library(page), 'Multimodal models').click()
   const media = library(page).locator('.ov-media')
   const provider = media.locator('[data-provider="openai"]')
-  await provider.locator('.ov-head').click()
+  const open = async id => {
+    await media.locator('[data-media-node="' + id + '"]').click()
+    await media.locator('[data-media-view="' + id + '"]').waitFor()
+  }
+  await open('image_gen')
+  const filter = media.getByRole('searchbox')
+  await filter.fill('no-such-provider-or-model')
+  assert.equal(await media.getByRole('switch').count(), 0)
+  await filter.fill('openai')
+  await open('transcribe')
+  assert.equal(await filter.inputValue(), '')
+  assert(await provider.getByRole('switch').count() > 0)
+  assert.equal(await provider.getByRole('switch', { name: selected.name, exact: true }).count(), 0)
+  assert.equal(await provider.getByRole('switch', { checked: true }).count(), 0)
+  for (const id of ['fetch', 'video_read', 'audio_read']) {
+    await open(id)
+    await media.getByRole('status').waitFor()
+    assert.equal(await media.getByRole('switch').count(), 0)
+  }
+  await open('image_gen')
   const toggle = checked => provider.getByRole('switch', { name: selected.name, exact: true, checked })
   const initial = action !== 'enable'
   await toggle(initial).waitFor()
@@ -65,7 +84,18 @@ export async function mediaSelection(page, home, action) {
     await toggle(!initial).waitFor()
     assert.equal(await media.getByRole('switch', { checked: true }).count(), Number(!initial))
   }
-  if (action === 'enable') await page.screenshot({ path: join(home, 'media.png') })
+  if (action === 'enable') {
+    await page.screenshot({ path: join(home, 'media.png') })
+    const viewport = page.viewportSize()
+    await page.setViewportSize({ width: 800, height: 700 })
+    const compact = media.locator('aside select')
+    await compact.selectOption('transcribe')
+    await media.locator('[data-media-view=transcribe]').waitFor()
+    await compact.selectOption('image_gen')
+    await toggle(true).waitFor()
+    await page.setViewportSize(viewport)
+    await media.locator('[data-media-node=image_gen][aria-pressed=true]').waitFor()
+  }
   await button(library(page), 'Model library').click()
 }
 

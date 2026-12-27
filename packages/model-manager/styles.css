@@ -55,9 +55,6 @@
   align-items: center;
 }
 .ov-models .ov-heading { justify-content: space-between; flex-wrap: wrap; }
-.ov-models .ov-directory.ov-media .ov-row { flex-wrap: nowrap; }
-.ov-models .ov-media .ov-row > div { min-width: 0; overflow-wrap: anywhere; }
-.ov-models .ov-media .ov-row small { margin-top: 2px; }
 .ov-models .ov-heading button, .ov-models p button { color: var(--dsw-alias-state-business-primary); font-size: 13px; cursor: pointer; }
 .ov-models .ov-search { flex-wrap: wrap; }
 .ov-models .ov-heading button:hover, .ov-models p button:hover { text-decoration: underline; }
@@ -437,6 +434,58 @@ html:not([data-ov-skin]) [data-ov-settings] .ov-models {
 }
 
 .ov-library .vk-ms-main { overflow-anchor: none; }
+.ov-media .ov-media-group { min-width: 0; }
+.ov-media .ov-media-group h3 {
+  margin: 12px 10px 4px;
+  color: var(--vk-ink-2);
+  font-size: var(--vk-fs-xs);
+  font-weight: 600;
+}
+.ov-media nav .ov-media-group button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 8px 12px;
+  font-size: var(--vk-fs-md);
+}
+.ov-media .ov-media-group svg { flex: none; color: var(--vk-ink-2); }
+.ov-media .ov-media-group button[aria-pressed=true] svg { color: var(--vk-ember, var(--vk-signal)); }
+.ov-media .ov-media-group small {
+  margin-left: auto;
+  flex: none;
+  color: var(--vk-ink-2);
+  font-size: var(--vk-fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+.ov-media .vk-ms-main { min-width: 0; padding-bottom: 16px; }
+.ov-media .vk-ms-main p { font-size: var(--vk-fs-sm); margin-block: 8px; }
+.ov-media .vk-ms-main .ov-heading {
+  justify-content: flex-start;
+  gap: 7px;
+  padding-block: 10px;
+  font-size: var(--vk-fs-md);
+}
+.ov-media .ov-row { padding: 10px 0; border-color: var(--vk-line); }
+.ov-media .ov-row > div { min-width: 0; overflow-wrap: anywhere; }
+.ov-media .ov-row small { display: block; margin-top: 2px; color: var(--vk-ink-2); font-size: var(--vk-fs-sm); }
+.ov-media .ov-row .ov-badge { margin-left: 8px; font-size: var(--vk-fs-xs); }
+.ov-media .ov-actions select { max-width: 100%; min-width: 0; }
+.ov-media .vk-ms-rail-sections > select {
+  display: none;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 7px;
+  border: 1px solid var(--vk-line);
+  color: var(--vk-ink);
+  background: var(--vk-panel);
+}
+@container (max-width: 700px) {
+  .ov-library.ov-media { grid-template-columns: minmax(0, 1fr); }
+  .ov-library.ov-media aside { position: static; }
+  .ov-media .vk-ms-rail-sections > select { display: block; }
+  .ov-media .vk-ms-rail-sections nav { display: none; }
+}
 .ov-library .vk-ms-account .ov-shortcut { flex: none; }
 .ov-library .vk-ms-account .vk-ms-account-name .vk-ms-chip { max-width: 45%; flex-shrink: 0; }
 .ov-library .vk-ms-account-name .ov-shortcut { color: var(--vk-ink-3); }

@@ -4,7 +4,7 @@ import type { Brand, Service } from './brands.ts'
 import { ProviderIcon } from './icon.tsx'
 import type { Translate } from './locales.ts'
 
-function SearchIcon() {
+export function SearchIcon() {
   return <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
     <circle cx="8.5" cy="8.5" r="5.8" /><path d="m13 13 4.5 4.5" />
   </svg>
