@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "OpenVulcan",
+    "description": "Fournit la page des paramètres. Sa désactivation arrête tous les composants OpenVulcan."
+  }
+}

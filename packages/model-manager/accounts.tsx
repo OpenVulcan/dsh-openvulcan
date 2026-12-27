@@ -1,8 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { accountPath, platformId, type AccountDirectory, type AccountRow, type AccountSource, type Challenge } from '../accounts/contracts.ts'
+import { commitProfile, type ModelRemote, type Profile } from '../harness/providers.ts'
 import { planId } from '../provider-chatgpt/contracts.ts'
 import type { Translate } from './locales.ts'
-import { ProviderIcon } from './icon.tsx'
+import { isEnabled, type Visibility } from '../core/catalog.ts'
+import { enabled } from './library.tsx'
+import type { Service } from './brands.ts'
+import type { ModelWorkspace } from './navigation.ts'
+import { AccountUsage, useUsage } from './usage.tsx'
 import { AccountControls, usePlan } from './plan.tsx'
 
 export async function accounts(body: Record<string, unknown> = { action: 'status' }): Promise<AccountDirectory> {
@@ -14,60 +19,32 @@ export async function accounts(body: Record<string, unknown> = { action: 'status
   return response.json()
 }
 
-function ChatGPT({ id, t }: { id: string; t: Translate }) {
-  const plan = usePlan(id)
-  return <AccountControls t={t} plan={plan} />
-}
-
 type Action = (body: Record<string, unknown>) => Promise<boolean>
 
-export function OriginalName({ source, t, disabled, saved }: {
-  source: AccountSource; t: Translate; disabled: boolean; saved(info: AccountDirectory): void
+const glyphs = {
+  edit: 'M14 5l5 5M4 20l5-1L21 7a2 2 0 0 0 0-3l-1-1a2 2 0 0 0-3 0L5 15z',
+  eye: 'M2 12Q12 -3 22 12Q12 27 2 12ZM15 12a3 3 0 1 1-6 0a3 3 0 1 1 6 0',
+  refresh: 'M3 11a9 9 0 0 1 15-6l3 3m0-5v5h-5M21 13a9 9 0 0 1-15 6l-3-3m0 5v-5h5',
+  more: 'M4 12h.1M12 12h.1M20 12h.1',
+}
+
+function Shortcut({ icon, label, disabled, onClick, open, pressed }: {
+  icon: keyof typeof glyphs; label: string; disabled?: boolean; onClick(): void; open?: boolean; pressed?: boolean
 }) {
-  const [draft, edit] = useState<string>()
-  const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState(false)
-  const original = source.originalLabel
-  if (draft === undefined) return <button type="button" disabled={disabled} onClick={() => {
-    setFailed(false)
-    edit(original ?? '')
-  }}>{t(original ? 'renameAccount' : 'nameOriginal')}</button>
-  const save = async (value: string | null) => {
-    if (busy || disabled || (value !== null && !value.trim())) return
-    setBusy(true)
-    try {
-      const result = await accounts({ action: 'name-original', provider: source.id, binding: source.binding,
-        previous: original ?? null, label: value })
-      saved(result)
-      edit(undefined)
-    } catch { setFailed(true) }
-    finally { setBusy(false) }
-  }
-  return <span className="ov-name-editor">
-    <input autoFocus aria-label={t('accountLabel')} placeholder={t('accountLabel')} value={draft}
-      maxLength={48} disabled={busy || disabled} autoComplete="off"
-      onChange={e => { edit(e.target.value); setFailed(false) }}
-      onKeyDown={e => {
-        if (e.nativeEvent.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return
-        e.stopPropagation()
-        e.preventDefault()
-        if (e.key === 'Escape') edit(undefined)
-        else void save(draft)
-      }} />
-    <button type="button" className="ov-primary" disabled={disabled || busy || !draft.trim()}
-      onClick={() => void save(draft)}>{t('accountSave')}</button>
-    {original && <button type="button" disabled={disabled || busy}
-      onClick={() => void save(null)}>{t('resetName')}</button>}
-    <button type="button" disabled={busy} onClick={() => edit(undefined)}>{t('cancel')}</button>
-    {failed && <span role="alert">{t('nameFailed')}</span>}
-  </span>
+  return <button type="button" className={icon === 'eye' ? 'ov-shortcut vk-ms-scope-button' : 'ov-shortcut'} title={label} aria-label={label}
+    aria-pressed={pressed} aria-expanded={open} aria-haspopup={icon === 'more' ? 'menu' : undefined} disabled={disabled} onClick={onClick}>
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth={icon === 'more' ? 4 : 1.65} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={glyphs[icon]} />
+    </svg>
+  </button>
 }
 
 function Login({ view, t, run }: { view: Challenge; t: Translate; run: Action }) {
   const url = view.url && URL.parse(view.url)
   const [value, setValue] = useState(view.choices?.[0]?.id ?? '')
   return <div className="ov-account">
-    <p>{view.message ?? t('accountWorking')}</p>
+    <p>{view.message ?? t(view.code ? 'codeHint' : 'accountWorking')}</p>
     {view.code && <strong>{view.code}</strong>}
     <div className="ov-actions">
       {url && url.protocol === 'https:' && <a href={url.href} target="_blank" rel="noreferrer">{t('browser')}</a>}
@@ -86,112 +63,264 @@ function Login({ view, t, run }: { view: Challenge; t: Translate; run: Action })
   </div>
 }
 
-function Row({ row, info, run, t }: { row: AccountRow; info: AccountDirectory; run: Action; t: Translate }) {
-  const source = info.sources.find(s => s.id === row.provider)
-  const [editing, setEditing] = useState<'rename' | 'remove'>()
-  const [name, setName] = useState(row.label)
+function useAccountAction(saved: (info: AccountDirectory) => void) {
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState(false)
+  const run: Action = async body => {
+    if (busy) return false
+    setBusy(true)
+    setFailure(false)
+    try {
+      saved(await accounts(body))
+      return true
+    } catch {
+      setFailure(true)
+      return false
+    } finally { setBusy(false) }
+  }
+  return { run, busy, failure }
+}
+
+function ExtraAccess({ row, source, info, t, run }: {
+  row: AccountRow; source?: AccountSource; info: AccountDirectory; t: Translate; run: Action
+}) {
   const login = (method: string) => void run({ action: 'login', id: row.id, method })
-  return <article data-account={row.id}>
-    <div className="ov-heading">
-      <ProviderIcon id={row.provider} name={source?.name ?? row.provider} /><strong>{row.label}</strong>
-      <small>{source?.name ?? row.provider}{row.provider !== planId && ' · ' + (row.ready ? t('connected') : t('accountInactive'))}</small>
-    </div>
+  return <>
     {row.blocked ? <p role="alert">{t('accountBlocked')}</p>
-      : row.provider === planId ? <ChatGPT id={row.id} t={t} />
       : info.challenge?.id === row.id ? <Login key={info.challenge.step} t={t} run={run} view={info.challenge} />
-      : !row.ready && <div className="ov-actions">
-        {source?.oauth && <button type="button" disabled={!!info.challenge} onClick={() => login('oauth')}>OAuth</button>}
+      : <div className="ov-actions">
+        {source?.oauth && !(source.deviceLogin && row.hasKey) && <button type="button" disabled={!!info.challenge} onClick={() => login('oauth')}>{source.deviceLogin ? t('deviceLogin') : 'OAuth'}</button>}
         {source?.interactive && <button type="button" disabled={!!info.challenge}
           onClick={() => login(row.provider === platformId ? 'platform' : 'api_key')}>{t('accountLogin')}</button>}
       </div>}
     {info.failed === row.id && <p role="alert">{t('loginFailed')}</p>}
-    <div className="ov-actions">
-      {editing ? <>
-        {editing === 'rename' ? <input aria-label={t('accountLabel')} value={name}
-          maxLength={48} onChange={e => setName(e.target.value)} /> : <span>{t('confirmRemove')}</span>}
-        <button type="button" onClick={async () => {
-          if (await run({ action: editing, id: row.id, label: name })) setEditing(undefined)
-        }}>{t(editing === 'rename' ? 'accountSave' : 'removeAccount')}</button>
-        <button type="button" onClick={() => setEditing(undefined)}>{t('cancel')}</button>
-      </> : <>
-        <button type="button" onClick={() => { setName(row.label); setEditing('rename') }}>{t('renameAccount')}</button>
-        <button type="button" onClick={() => setEditing('remove')}>{t('removeAccount')}</button>
-      </>}
-    </div>
-  </article>
+  </>
 }
 
-export function Accounts({ t, writable, initial, configured, saved }: {
-  t: Translate; writable: boolean; initial?: string; configured: Set<string>; saved(info: AccountDirectory): void
+function AccountDialog({ title, busy, close, t, children }: {
+  title: string; busy: boolean; close(): void; t: Translate; children: ReactNode
 }) {
-  const [info, setInfo] = useState<AccountDirectory>()
-  const [id, select] = useState<string>(initial ?? planId)
-  const [name, setName] = useState('')
-  const [key, setKey] = useState('')
-  const [failure, setFailure] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const generation = useRef(0)
-  const run: Action = useCallback(async body => {
-    const current = ++generation.current
-    const write = body.action !== 'status'
-    if (write) setBusy(true)
-    try {
-      const value = await accounts(body)
-      if (current !== generation.current) return false
-      setInfo(value)
-      setFailure(false)
-      return true
-    } catch {
-      if (current === generation.current) setFailure(true)
-      return false
-    } finally { if (write) setBusy(false) }
+  const ref = useRef<HTMLDialogElement>(null)
+  useLayoutEffect(() => {
+    const node = ref.current!
+    node.showModal()
+    node.querySelector('input')?.select()
+    return () => node.close()
   }, [])
+  return <dialog className="ov-modal ov-account-dialog" ref={ref} aria-label={title}
+    onCancel={e => { e.preventDefault(); if (!busy) close() }}
+    onKeyDown={e => { if (e.key === 'Escape' || e.key === 'Tab') e.stopPropagation() }}>
+    <div className="ov-heading">
+      <h2>{title}</h2>
+      <button type="button" disabled={busy} aria-label={t('close')} onClick={close}>×</button>
+    </div>
+    {children}
+  </dialog>
+}
+
+function CredentialMenu({ t, disabled, remove }: { t: Translate; disabled: boolean; remove(): void }) {
+  const [open, show] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    void run({ action: 'status' })
-    return () => { generation.current++ }
-  }, [run])
+    if (!open) return
+    const root = box.current!
+    const outside = (event: Event) => { if (!root.contains(event.target as Node)) show(false) }
+    const owner = root.ownerDocument
+    owner.addEventListener('pointerdown', outside, true)
+    owner.addEventListener('focusin', outside, true)
+    root.querySelector<HTMLElement>('[role=menuitem]')?.focus({ preventScroll: true })
+    return () => {
+      owner.removeEventListener('pointerdown', outside, true)
+      owner.removeEventListener('focusin', outside, true)
+    }
+  }, [open])
+  return <div className="ov-credential-menu" ref={box} onKeyDown={event => {
+    if (open && event.key === 'Escape') {
+      event.stopPropagation()
+      event.preventDefault()
+      show(false)
+      box.current?.querySelector('button')?.focus({ preventScroll: true })
+    }
+  }}>
+    <Shortcut icon="more" label={t('accountDetails')} open={open} onClick={() => show(!open)} />
+    {open && <div role="menu" aria-label={t('accountDetails')}>
+      <button type="button" role="menuitem" disabled={disabled} onClick={() => {
+        box.current?.querySelector('button')?.focus({ preventScroll: true })
+        show(false)
+        remove()
+      }}>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7" />
+        </svg>{t('deleteCredential')}
+      </button>
+    </div>}
+  </div>
+}
+
+interface CardsProps {
+  entry: Service; info?: AccountDirectory; base?: AccountSource; current: string; disabled: boolean; title: string
+  profile?: Profile; remote: ModelRemote; reload(): Promise<void>
+  plan: ReturnType<typeof usePlan>; t: Translate; workspace: ModelWorkspace
+  flags?: Visibility; toggle(id: string, value: boolean): void
+  saved(next: AccountDirectory): void; choose(id: string): void
+}
+
+type CardProps = CardsProps & { route: Service['routes'][number] }
+type Editor = 'rename' | 'credential' | 'remove'
+
+function AccountCard({ entry, info, base, current, disabled, title, profile, remote, reload, plan, t, workspace,
+  saved, choose, flags, toggle, route: { group, label } }: CardProps) {
+  const id = group.id
+  const row = info?.accounts.find(a => a.id === id)
+  const original = id === base?.id
+  const selected = current === id
+  const chat = entry.id === planId && !row?.blocked
+  const [editor, setEditor] = useState<Editor>()
+  const challengeId = info?.challenge?.id
   useEffect(() => {
-    if (busy || failure || !info?.challenge) return
-    const timer = setTimeout(() => void run({ action: 'status' }), 1000)
-    return () => clearTimeout(timer)
-  }, [info, busy, failure, run])
-  const source = info?.sources.find(s => s.id === id)
-  return <fieldset className="ov-accounts" disabled={busy || !writable}>
-    <p>{t('accountHint')}</p>
-    {failure && <p role="alert">{t('accountFail')} <button type="button"
-      onClick={() => void run({ action: 'status' })}>{t('retry')}</button></p>}
-    {info && <>
-      <article>
-        <div className="ov-actions">
-          {source && <ProviderIcon id={source.id} name={source.name} />}
-          <select aria-label={t('accountProvider')} value={id} onChange={e => { select(e.target.value); setKey('') }}>
-            {info.sources.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-          </select>
-          <input value={name} maxLength={48} aria-label={t('accountLabel')} placeholder={t('accountLabel')}
-            onChange={e => setName(e.target.value)} />
-          {source?.key && <input type="password" autoComplete="off" aria-label={t('accountKey')} placeholder={t('accountKey')}
-            value={key} onChange={e => setKey(e.target.value)} />}
-          <button type="button" className="ov-primary" disabled={!name.trim() || !source ||
-            (source.key && !source.interactive && !source.oauth && !key.trim())} onClick={async () => {
-            const pending = run({ action: 'add', provider: id, binding: source?.binding, label: name, key: key || undefined })
-            setKey('')
-            if (await pending) setName('')
-          }}>{t('addAccount')}</button>
+    if (challengeId === id && selected) setEditor('credential')
+  }, [challengeId, id, selected])
+  const [draft, edit] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState(false)
+  const { run, busy, failure } = useAccountAction(saved)
+  const locked = disabled || busy || saving || (chat && plan.busy)
+  const on = isEnabled(flags ?? {}, id)
+  const active = group.models.filter(enabled).length
+  const ready = chat ? plan.status?.signedIn : row ? row.ready && !row.blocked
+    : profile?.credential?.configured || base?.nativeCredential || group.models.length > 0
+  const spec = base?.usage && (row ? row.ready && !row.blocked : !base.managed) ? base.usage : undefined
+  const usage = useUsage({ id, spec, namespace: base?.usageNamespace, t, store: workspace.usage })
+  const chip = entry.id === 'minimax-cn' ? t('china') : entry.id === 'minimax' ? t('global') : title
+  const name = label ?? t('originalAccount')
+  const status = !on ? 'off' : row?.blocked ? 'bad' : ready ? 'ok' : 'warn'
+  const email = chat && plan.status?.email
+  const reference = original && profile?.credential?.configured && profile.credential.writable &&
+    typeof profile.data.apiKeyEnv === 'string' && profile.data.apiKeyEnv
+  const native = original && base.nativeCredential
+  const canRemove = !!row || !!reference || native || (chat && (ready || plan.status?.problem === 'storage'))
+  const acceptsKey = !!base?.key && !row?.blocked && (row ? !row.ready || row.hasKey : original && !!profile && !native)
+  const canSignIn = !!row && (base?.interactive || base?.oauth)
+  function open(next?: Editor) {
+    edit(next === 'rename' ? label ?? '' : '')
+    setError(false)
+    setEditor(next)
+  }
+  async function confirm(reset = false) {
+    if (locked || !editor) return
+    setSaving(true)
+    setError(false)
+    try {
+      if (editor === 'rename') {
+        const value = reset ? null : draft.trim()
+        saved(await accounts(row ? { action: 'rename', id, label: value } : {
+          action: 'name-original', provider: id, binding: base!.binding, previous: label ?? null, label: value,
+        }))
+      } else if (editor === 'remove' && canRemove) {
+        if (row) saved(await accounts({ action: 'remove', id }))
+        else if (chat) {
+          if (!await plan.run('disconnect')) throw new Error()
+        } else if (native) {
+          saved(await accounts({ action: 'remove-native', provider: id, binding: base.binding }))
+        } else if (reference) {
+          const current = await remote.settings.describe()
+          if (!current.ok || !current.value.writable ||
+            current.value.namespaces.find(n => n.ns === profile!.namespace.ns)?.revision !== profile!.namespace.revision ||
+            !(await remote.credentials.unset(reference)).ok) throw new Error()
+          await reload()
+        }
+      } else if (editor === 'credential' && acceptsKey && draft.trim()) {
+        if (row) saved(await accounts({ action: 'replace-key', id, key: draft.trim() }))
+        else {
+          if (!await commitProfile(remote, profile!, {}, draft.trim())) throw new Error()
+          await reload()
+        }
+      } else return
+      open()
+    } catch { setError(true) }
+    finally { setSaving(false) }
+  }
+  const renameTitle = t(label ? 'renameAccount' : 'nameOriginal')
+  return <div className="vk-ms-account" data-account={id} data-original={original || undefined}
+    data-current={selected || undefined} data-state={status}>
+    <div className="vk-ms-account-top">
+      <div className="vk-ms-account-name">
+        {group.models.some(m => m.isDefault) && <svg className="vk-ms-account-default" viewBox="0 0 24 24"
+          role="img" aria-label={t('defaultLabel')}><path d="M12 1.8l3.3 6.7 7.4 1.1-5.4 5.2 1.3 7.4L12 18.7l-6.6 3.5 1.3-7.4-5.4-5.2 7.4-1.1z" /></svg>}
+        <span className="vk-ms-chip" title={chip}>{chip}</span>
+        <strong title={name}>{name}</strong>
+        {(original || row) && <Shortcut icon="edit" label={renameTitle} disabled={locked} onClick={() => open('rename')} />}
+      </div>
+      {canRemove && <CredentialMenu t={t} disabled={locked || (chat && !!plan.status?.pending)} remove={() => open('remove')} />}
+    </div>
+    {email && <div className="ov-account-identity" title={email}>{email}</div>}
+    <AccountUsage state={usage} t={t} spec={spec} />
+    <footer className="vk-ms-account-foot">
+      <span className="vk-ms-status" data-state={status}><i />
+        {t(!on ? 'accountOff' : ready ? 'accountReady' : 'accountInactive')} · {t('accountModels').replace('{count}', String(active))}
+      </span>
+      <div className="vk-ms-account-actions">
+        <div className="vk-ms-account-shortcuts">
+          {(chat || row || acceptsKey) && <Shortcut icon="edit" label={t('editCredential')} disabled={locked}
+            onClick={() => open('credential')} />}
+          {spec && <Shortcut icon="refresh" label={t(usage.data ? 'refreshUsage' : 'queryUsage')}
+            disabled={usage.pending} onClick={usage.query} />}
         </div>
-        {source?.endpoint && <small>{source.endpoint}</small>}
-      </article>
-      {info.sources.filter(s => configured.has(s.id))
-        .sort((a, b) => Number(b.id === id) - Number(a.id === id))
-        .map(s => <article key={s.id} data-account={s.id} data-original>
+        <span className="vk-ms-account-controls">
+          {entry.routes.length > 1 && <Shortcut icon="eye" label={t('showModels')} pressed={selected} onClick={() => choose(id)} />}
+          <button type="button" className="vk-switch" role="switch" data-state={on ? 'checked' : 'unchecked'}
+            aria-label={t('accountVisibility') + ' · ' + name} aria-checked={on} title={t('accountVisibility')}
+            disabled={disabled} onClick={() => toggle(id, !on)} />
+        </span>
+      </div>
+    </footer>
+    {editor && <AccountDialog t={t} busy={locked} close={() => open()}
+      title={editor === 'rename' ? renameTitle : t(editor === 'remove' ? 'deleteCredential' : 'editCredential') + ' · ' + name}>
+      {editor === 'credential' && <fieldset className="ov-card-controls" disabled={locked}>
+        {base?.endpoint && !row?.blocked && <small className="ov-endpoint">{base.endpoint}</small>}
+        {chat ? <AccountControls t={t} plan={plan} /> : row && info &&
+          <ExtraAccess row={row} info={info} source={base} run={run} t={t} />}
+        {!chat && !row?.blocked && !acceptsKey && !canSignIn && <p>{t('externalCredential')}</p>}
+        {failure && <p role="alert">{t('accountFail')}</p>}
+      </fieldset>}
+      {editor === 'remove' ? <>
+        <p>{t(row ? 'confirmRemove' : chat ? 'confirm' : native ? 'originalKeyHint' : 'removeKeyHint')}</p>
+        <div className="ov-actions">
+          <button type="button" disabled={locked} onClick={() => open()}>{t('cancel')}</button>
+          <button type="button" className="ov-danger" disabled={locked || !canRemove}
+            onClick={() => void confirm()}>{t('deleteCredential')}</button>
+        </div>
+      </> : (editor === 'rename' || (acceptsKey && !info?.challenge)) &&
+        <form className="ov-name-editor" onSubmit={e => { e.preventDefault(); void confirm() }}>
+          <label>{t(editor === 'rename' ? 'accountLabel' : 'editKey')}
+            <input autoComplete="off" required type={editor === 'rename' ? 'text' : 'password'} value={draft}
+              maxLength={editor === 'rename' ? 48 : undefined} disabled={locked}
+              onKeyDown={e => { if (e.key === 'Enter' && e.nativeEvent.isComposing) e.preventDefault() }}
+              onChange={e => { edit(e.target.value); setError(false) }} />
+          </label>
           <div className="ov-actions">
-            <ProviderIcon id={s.id} name={s.name} />
-            <strong>{s.originalLabel ?? t('originalAccount')}</strong>
-            <small>{s.name}{s.endpoint && ' · ' + s.endpoint}</small>
-            <OriginalName key={JSON.stringify([s.binding, s.originalLabel])} source={s} t={t} disabled={busy || !writable}
-              saved={next => { setInfo(next); saved(next) }} />
+            {editor === 'rename' && original && label && <button type="button" disabled={locked}
+              onClick={() => void confirm(true)}>{t('resetName')}</button>}
+            <button type="button" disabled={locked} onClick={() => open()}>{t('cancel')}</button>
+            <button type="submit" className="ov-primary" disabled={locked || !draft.trim()}>{t('accountSave')}</button>
           </div>
-        </article>)}
-      {info.accounts.map(row => <Row key={row.id} row={row} info={info} run={run} t={t} />)}
-    </>}
-  </fieldset>
+        </form>}
+      {error && <p role="alert">{t(editor === 'rename' ? 'nameFailed' : 'accountFail')}</p>}
+    </AccountDialog>}
+  </div>
+}
+
+function PlanCard(props: CardProps) {
+  const plan = usePlan(props.route.group.id)
+  return <AccountCard {...props} plan={plan} />
+}
+
+export function AccountCards(props: CardsProps) {
+  return <div className="vk-ms-accounts">
+    {props.entry.routes.map(route => {
+      const Card = props.entry.id === planId && route.group.id !== planId ? PlanCard : AccountCard
+      return <Card key={route.group.id} route={route} {...props} />
+    })}
+  </div>
 }

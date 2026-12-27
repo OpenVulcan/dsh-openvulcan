@@ -53,7 +53,7 @@ export function apply(ctx: Client) {
   // 同一设置 ID 只渲染优先级数值最小的一项，插件卸载即恢复原页面。
   const slot = 'settings.section'
   type Page = Parameters<typeof ModelPage>[0]
-  ctx.slots.inject(slot, () => ctx.slots.register<Omit<Page, 'close'>, Pick<Page, 'close'>>({
+  ctx.slots.inject(slot, () => ctx.slots.register<Page, { close(): void }>({
     name: slot, id: 'models', order: 10, priority: -10, label: () => t('nav'),
     inject: () => ({ remote: ctx.remote, schema: ctx.settingsSchema, t, lifetime: lifetime.signal, workspace }),
   }, ModelPage))

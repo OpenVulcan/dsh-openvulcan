@@ -12,7 +12,7 @@ export function usePlan(account?: string) {
   const [failed, setFailed] = useState(false)
   const sequence = useRef(0)
   const changing = useRef(false)
-  const run = useCallback(async (action: Action, registration?: string) => {
+  const run = useCallback(async (action: Action, registration?: string, language?: string) => {
     if (changing.current) return
     const current = ++sequence.current
     if (action !== 'status') {
@@ -23,6 +23,7 @@ export function usePlan(account?: string) {
       const result = await fetch(route + action, {
         method: 'POST', cache: 'no-store', redirect: 'error',
         headers: { 'X-OpenVulcan': '1', 'X-OpenVulcan-Login-Owner': owner,
+          ...(language && { 'X-OpenVulcan-Language': language }),
           ...(registration ? { 'X-OpenVulcan-Registration': registration } : {}),
           ...(account && { 'X-OpenVulcan-Account': account }) },
       })
@@ -38,8 +39,10 @@ export function usePlan(account?: string) {
         setLink(authorizationUrl)
         if (action === 'start') window.open(authorizationUrl, '_blank', 'noopener,noreferrer')
       }
+      return true
     } catch {
       if (current === sequence.current) setFailed(true)
+      return false
     } finally {
       if (action !== 'status') {
         changing.current = false
@@ -77,7 +80,7 @@ export function AccountControls({ plan, t }: { plan: ReturnType<typeof usePlan>;
   const action = (name: Action) => () => {
     setConfirm(false)
     if (name === 'disconnect') setSelected(undefined)
-    void run(name, name === 'start' && !status?.signedIn ? registration : undefined)
+    void run(name, name === 'start' && !status?.signedIn ? registration : undefined, name === 'start' ? t('languageTag') : undefined)
   }
   const problem = status?.problem
   return <div className="ov-account" aria-live="polite">

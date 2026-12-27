@@ -17,6 +17,8 @@ const defaultNs = 'agent-default-model'
 
 export interface Snapshot {
   defaults?: Pick<SettingsNamespaceView, 'revision' | 'base' | 'user'>
+  modelAccounts?: Visibility
+  inheritedAccounts?: Visibility
   models: Visibility
   inherited: Visibility
   media: Visibility
@@ -31,10 +33,14 @@ function preferences(value: SettingsNamespaceView['value']) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error('OpenVulcan settings unavailable')
   }
-  const { models, contextWindows = {}, mediaModels = {} } = value
+  const { models, modelAccounts = {}, contextWindows = {}, mediaModels = {} } = value
   if (!mediaModels || typeof mediaModels !== 'object' || Array.isArray(mediaModels)
     || Object.values(mediaModels).some(flag => typeof flag !== 'boolean')) {
     throw new Error('Invalid OpenVulcan media preferences.')
+  }
+  if (!modelAccounts || typeof modelAccounts !== 'object' || Array.isArray(modelAccounts)
+    || Object.values(modelAccounts).some(flag => typeof flag !== 'boolean')) {
+    throw new Error('Invalid OpenVulcan account preferences.')
   }
   if (!models || typeof models !== 'object' || Array.isArray(models)
     || Object.values(models).some(flag => typeof flag !== 'boolean')) {
@@ -44,7 +50,7 @@ function preferences(value: SettingsNamespaceView['value']) {
     || Object.values(contextWindows).some(n => typeof n !== 'number' || !Number.isSafeInteger(n) || n < automaticWindow)) {
     throw new Error('Invalid OpenVulcan context window preferences.')
   }
-  return { models: models as Visibility, media: mediaModels as Visibility, windows: contextWindows as WindowPreferences }
+  return { modelAccounts: modelAccounts as Visibility, models: models as Visibility, media: mediaModels as Visibility, windows: contextWindows as WindowPreferences }
 }
 
 function snapshot(view: SettingsNamespaceView | undefined, writable: boolean): Snapshot {
@@ -52,6 +58,7 @@ function snapshot(view: SettingsNamespaceView | undefined, writable: boolean): S
   const base = view.base === undefined ? undefined : preferences(view.base)
   return {
     ...preferences(view.value),
+    inheritedAccounts: base?.modelAccounts ?? {},
     inherited: base?.models ?? {},
     inheritedMedia: base?.media ?? {},
     inheritedWindows: base?.windows ?? {},
@@ -70,15 +77,25 @@ export async function readSettings(remote: Remote) {
   }
 }
 
-export async function setModel(remote: Remote, current: Snapshot, id: string, value: boolean) {
+export function setModel(remote: Remote, current: Snapshot, id: string, value: boolean, field: 'models' | 'modelAccounts' = 'models') {
+  return setModels(remote, current, [id], value, field)
+}
+
+// Issue one revision-checked mutation, including removals of inherited overrides.
+// 一次批量操作只提交一个版本，恢复继承值时一并移除覆盖项。
+export async function setModels(remote: Remote, current: Snapshot, ids: readonly string[], value: boolean,
+  field: 'models' | 'modelAccounts' = 'models') {
   if (!current.writable) throw new Error('Read-only profile')
-  const path = ['models', id]
-  // Returning to the inherited choice must remove the profile override.
-  // 恢复继承值时移除配置覆盖，避免卸载后残留无效的补丁条目。
-  const change: SettingsPathOpView = value === isEnabled(current.inherited, id)
-    ? { op: 'unset', path }
-    : { op: 'set', path, value }
-  const result = await remote.settings.mutate(section, [change], current.revision)
+  const inherited = field === 'models' ? current.inherited : current.inheritedAccounts ?? {}
+  const flags = current[field] ?? {}
+  const changes: SettingsPathOpView[] = []
+  for (const id of new Set(ids)) {
+    if (isEnabled(flags, id) === value) continue
+    const path = [field, id]
+    changes.push(value === isEnabled(inherited, id) ? { op: 'unset', path } : { op: 'set', path, value })
+  }
+  if (!changes.length) return current
+  const result = await remote.settings.mutate(section, changes, current.revision)
   if (!result.ok) throw new Error(result.error.message)
   return { ...snapshot(result.value, current.writable), defaults: current.defaults }
 }

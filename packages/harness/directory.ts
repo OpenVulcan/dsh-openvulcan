@@ -6,6 +6,7 @@ export interface NativeModel {
   id: string
   name: string
   description?: string
+  inputModalities?: readonly string[]
   reasoning?: { efforts: readonly { id: string; name: string }[]; defaultEffort?: string }
 }
 
@@ -25,7 +26,7 @@ export type DirectoryRemote = Remote & {
 
 export interface LibraryRow extends Model {
   key: string
-  managed: boolean
+  accountEnabled?: boolean
   visible: boolean
   available: boolean
   isDefault: boolean
@@ -36,12 +37,12 @@ export interface Group extends Provider {
   models: LibraryRow[]
 }
 
-export function groupsFor(directory: Directory, managed: readonly Provider[], view: Snapshot): Group[] {
+export function groupsFor(directory: Directory, managed: readonly Provider[], view: Snapshot,
+  inputs: ReadonlyMap<string, readonly string[]> = new Map()): Group[] {
   const own = new Map(managed.map(p => [p.id, p]))
   const live = new Map(directory.groups.map(group => [group.id, group]))
   const others = directory.groups.filter(group => !own.has(group.id))
   return [...managed, ...others].map(provider => {
-    const local = own.has(provider.id)
     const listed = new Map(live.get(provider.id)?.models.map(model => [model.id, model]))
     return {
       id: provider.id,
@@ -51,7 +52,9 @@ export function groupsFor(directory: Directory, managed: readonly Provider[], vi
         const key = modelKey(provider, model)
         return {
           key, id: model.id, name: model.name, description: model.description ?? model.id,
-          managed: local, visible: !local || isEnabled(view.models, key),
+          inputModalities: inputs.get(key) ?? model.inputModalities,
+          accountEnabled: isEnabled(view.modelAccounts ?? {}, provider.id),
+          visible: isEnabled(view.models, key),
           available: !!entry, reasoning: entry?.reasoning,
           isDefault: directory.default.provider === provider.id && directory.default.model === model.id,
         }
@@ -61,6 +64,15 @@ export function groupsFor(directory: Directory, managed: readonly Provider[], vi
 }
 
 export const detailsPath = '/api/openvulcan/models/details'
+export async function readInputs(signal: AbortSignal) {
+  const response = await fetch(detailsPath, {
+    method: 'POST', headers: { 'X-OpenVulcan': '1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'inputs' }), signal, cache: 'no-store', redirect: 'error',
+  })
+  if (!response.ok) throw new Error('Cannot read model inputs.')
+  return new Map<string, readonly string[]>(await response.json())
+}
+
 export interface ModelDetails {
   contextWindow?: number
   defaultMaxTokens?: number

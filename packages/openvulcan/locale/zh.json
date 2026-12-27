@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "OpenVulcan",
+    "description": "提供独立设置页面。关闭主控会停用所有 OpenVulcan 子插件。"
+  }
+}

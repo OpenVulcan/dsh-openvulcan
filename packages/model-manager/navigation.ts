@@ -6,6 +6,7 @@ interface Navigation {
 }
 
 export class ModelWorkspace {
+  readonly selectedAccounts = new Map<string, string>()
   readonly usage = new UsageStore()
   target?: { service: string; selection: Directory['default'] }
   last?: { brand: string; service: string; account: string }

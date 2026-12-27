@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import type { SettingsNamespaceView, SettingsPathOpView } from '@deepseek-ai/dsh-settings/types'
 import { section } from '../packages/core/catalog.ts'
-import { readSettings, setContextWindow, setMediaModel, setModel, type Remote } from '../packages/harness/settings.ts'
+import { readSettings, setContextWindow, setMediaModel, setModel, setModels, type Remote } from '../packages/harness/settings.ts'
 
 function profile(mutate: Remote['settings']['mutate'], writable = true) {
   const view: SettingsNamespaceView = {
@@ -34,6 +34,27 @@ test('only the edited key is submitted with its revision, returning to default r
     { op: 'set', path: ['models', 'test/demo'], value: false },
     { op: 'unset', path: ['models', 'test/other'] },
   ])
+})
+
+test('bulk selection deduplicates scoped keys and commits only changes in one revision', async () => {
+  let writes = 0
+  const { remote, view } = profile(async (ns, ops, revision) => {
+    writes++
+    assert.equal(ns, section)
+    assert.equal(revision, view.revision)
+    assert.deepEqual(ops, [
+      { op: 'unset', path: ['models', 'test/other'] },
+      { op: 'set', path: ['models', 'secondary/other'], value: true },
+    ])
+    return { ok: true, value: view }
+  })
+  view.base = { models: { 'secondary/other': false } }
+  view.value = { models: { 'test/other': false, 'secondary/other': false, 'third/other': false } }
+  const current = await readSettings(remote)
+  await setModels(remote, current, ['test/demo', 'test/other', 'secondary/other', 'test/other'], true)
+  await setModels(remote, current, ['test/demo'], true)
+  await setModels(remote, current, [], false)
+  assert.equal(writes, 1)
 })
 
 test('media is opt-in, scoped to a single model and separate from chat preferences', async () => {

@@ -12,7 +12,8 @@ const families = [
   { id: 'stepfun', name: 'StepFun', entries: ['stepfun-plan-cn', 'stepfun-plan-global', 'stepfun-cn', 'stepfun-global'] },
   { id: 'openai', name: 'OpenAI', entries: [planId, 'openai', codexId] },
   { id: 'deepseek', name: 'DeepSeek', entries: ['deepseek-account', 'deepseek-official', 'deepseek'] },
-  { id: 'google', name: 'Google', entries: ['google', 'google-vertex'] },
+  { id: 'google', name: 'Google', entries: ['google', 'google-vertex', 'google-ai-ultra'] },
+  { id: 'cloudflare', name: 'Cloudflare', entries: ['cloudflare-ai-gateway', 'cloudflare-workers-ai'] },
   { id: 'minimax', name: 'MiniMax', entries: ['minimax', 'minimax-cn'] },
   { id: 'moonshotai', name: 'Moonshot AI', entries: ['moonshotai', 'moonshotai-cn', 'kimi-coding'] },
   { id: 'opencode', name: 'OpenCode', entries: ['opencode', 'opencode-go', goSupplementId] },
@@ -24,6 +25,28 @@ const families = [
 
 export function brand(id: string, name: string) {
   return families.find(item => item.entries.includes(id)) ?? { id, name, entries: [id] }
+}
+
+// Menu scope always comes from the full directory, even while the sidebar is filtered.
+// 添加入口取完整目录，侧栏搜索不影响已配置判断。
+export function availableEntries(profiles: Map<string, Profile>, info: AccountDirectory | undefined,
+  configured: Brand[], chatLabel: string) {
+  const used = new Map(configured.map(item => [item.id, new Set(item.services.map(s => s.id))]))
+  const choices = new Map<string, { id: string; name: string; family: ReturnType<typeof brand>; existing: boolean }>()
+  function include(id: string, name: string) {
+    const family = brand(id, name)
+    const active = used.get(family.id)
+    if (!active?.has(id)) choices.set(id, { id, name, family, existing: !!active })
+  }
+  for (const [id, profile] of profiles) {
+    if (id !== platformId) include(id, info?.sources.find(s => s.id === id)?.name ?? profile.route.displayName)
+  }
+  for (const source of info?.sources ?? []) {
+    if (source.managed || source.id === platformId) include(source.id, source.name)
+  }
+  include(planId, chatLabel)
+  return [...choices.values()].sort((a, b) => Number(b.family.id === 'openai') - Number(a.family.id === 'openai') ||
+    a.family.name.localeCompare(b.family.name) || a.family.entries.indexOf(a.id) - b.family.entries.indexOf(b.id))
 }
 
 export interface Service {
@@ -59,7 +82,6 @@ export function brandsFor(groups: Group[], directory: AccountDirectory | undefin
   const suppliers = new Map<string, Brand>()
   const byService = new Map<string, AccountRow[]>()
   for (const account of extras.values()) {
-    if (account.blocked) continue
     const rows = byService.get(account.provider) ?? []
     rows.push(account)
     byService.set(account.provider, rows)
@@ -74,7 +96,8 @@ export function brandsFor(groups: Group[], directory: AccountDirectory | undefin
     const all = matches(family.name, id, name, label?.(service) ?? '')
     const candidates = [...(routes.has(id) ? [{ id, label: sources.get(id)?.originalLabel }] : []), ...(byService.get(id) ?? [])]
     for (const account of candidates) {
-      const group = routes.get(account.id) ?? { id: account.id, name, models: [] }
+      const route = extras.get(account.id)?.blocked ? undefined : routes.get(account.id)
+      const group = route ?? { id: account.id, name, models: [] }
       const include = all || (account.label && matches(account.label))
       const models = include ? group.models : group.models.filter(m => matches(m.name, m.id, m.key))
       if (include || models.length) service.routes.push({ group: { ...group, models }, label: account.label })

@@ -4,6 +4,7 @@ export interface Model {
   id: string
   name: string
   description: string
+  inputModalities?: readonly string[]
 }
 
 export interface Provider {

@@ -20,17 +20,17 @@ const snapshot: Snapshot = {
   inherited: {}, media: {}, inheritedMedia: {}, windows: {}, inheritedWindows: {}, writable: true, revision: 4,
 }
 
-test('model groups preserve hidden rows, provider identity and native ownership', () => {
+test('model groups preserve hidden rows, provider identity and per-route visibility', () => {
   const groups = groupsFor(directory, [managed], snapshot)
   assert.equal(groups.length, 2)
   const rows = groups.flatMap(group => group.models)
   assert.equal(rows.length, 3)
   const hidden = rows.find(row => row.id === 'hidden')
-  assert(hidden && hidden.managed && !hidden.visible && !hidden.available)
+  assert(hidden && !hidden.visible && !hidden.available)
   const active = rows.filter(row => row.visible)
-  assert.equal(active.length, 2)
-  const native = active.find(row => row.isDefault)
-  assert(native && !native.managed && native.key === 'native/shared/model')
+  assert.equal(active.length, 1)
+  const native = rows.find(row => row.isDefault)
+  assert(native && !native.visible && native.available && native.key === 'native/shared/model')
   const matching = (query: string) => brandsFor(groups, undefined, query)
     .flatMap(brand => brand.services.flatMap(service => service.routes.map(r => r.group)))
   assert.deepEqual(matching('  NaTiVe/shared  '), groups.filter(group => group.id === 'native'))
@@ -70,6 +70,26 @@ test('supplier grouping keeps same-name models under their service and selected 
   assert.equal(new Set(keys).size, 4)
   const filtered = brandsFor(groups, info, 'work').flatMap(b => b.services.flatMap(s => s.routes))
   assert.deepEqual(filtered.map(r => r.group.id), ['ov-account-work'])
+})
+
+test('three OpenAI services keep equal account names and model IDs local to each service', () => {
+  const services = ['openvulcan-chatgpt', 'openai', 'openai-codex']
+  const accounts = services.map(provider => ({ provider, id: 'extra-' + provider, label: 'Work', ready: true, blocked: false }))
+  const ids = [...services, ...accounts.map(account => account.id)]
+  const owner = { ...directory, groups: ids.map(id => ({ id, name: id, models: [model] })) }
+  const groups = groupsFor(owner, [], { ...snapshot, modelAccounts: { 'extra-openai': false },
+    models: { ['extra-openai-codex/' + model.id]: false } })
+  const brand = brandsFor(groups, { sources: [], accounts }, '').find(b => b.id === 'openai')
+  assert.deepEqual(brand?.services.map(s => s.id), services)
+  for (const service of brand!.services) {
+    const alias = 'extra-' + service.id
+    assert.deepEqual(service.routes.map(r => r.group.id), [service.id, alias])
+    for (const { group } of service.routes) {
+      const item = group.models.find(row => row.id === model.id)
+      assert.equal(item?.accountEnabled, group.id !== 'extra-openai')
+      assert.equal(item?.visible, group.id !== 'extra-openai-codex')
+    }
+  }
 })
 
 test('default change atomically replaces the route and clears a previous effort', async () => {
@@ -120,7 +140,9 @@ test('model details require a listed route and expose only declared capabilities
       })
     },
     llm: {
-      listModels: async () => {
+      listProviders: () => [external, { id: 'offline' }],
+      listModels: async (provider: string) => {
+        if (provider === 'offline') throw new Error('private adapter error')
         lookups++
         return [{ id: model.id, inputModalities: ['text'] }]
       },
@@ -141,6 +163,10 @@ test('model details require a listed route and expose only declared capabilities
   assert.equal((await request(selected, false)).status, 403)
   assert.equal((await request({ provider: external.id })).status, 400)
   assert.equal(lookups, 0)
+  const capabilities = await request({ action: 'inputs' })
+  assert.deepEqual(await capabilities.json(), [['native/shared/model', ['text']]])
+  assert.equal(lookups, 1)
+  assert.equal(resolve, 0)
   assert.equal((await request({ ...selected, model: 'missing' })).status, 404)
   assert.equal(resolve, 0)
   const result = await request(selected)

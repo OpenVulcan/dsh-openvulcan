@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { SettingsNamespaceView } from '@deepseek-ai/dsh-settings/types'
-import type { AccountDirectory } from '../accounts/contracts.ts'
+import type { AccountDirectory, AccountSource } from '../accounts/contracts.ts'
 import { platformId } from '../accounts/contracts.ts'
 import { planId } from '../provider-chatgpt/contracts.ts'
-import { inLibrary, profileOptions, type ModelRemote, type Profile, type SettingsSchema } from '../harness/providers.ts'
-import { brand } from './brands.ts'
+import { profileOptions, type ModelRemote, type Profile, type SettingsSchema } from '../harness/providers.ts'
+import type { availableEntries } from './brands.ts'
 import { ProviderIcon } from './icon.tsx'
 import type { Translate } from './locales.ts'
 import { ProviderEditor } from './provider-editor.tsx'
@@ -14,7 +14,8 @@ import { AccountControls, type usePlan } from './plan.tsx'
 interface Props {
   t: Translate
   plan: ReturnType<typeof usePlan>
-  hasPlan: boolean
+  family?: string
+  available: ReturnType<typeof availableEntries>
   info?: AccountDirectory
   profiles: Map<string, Profile>
   pi?: SettingsNamespaceView
@@ -22,22 +23,31 @@ interface Props {
   taken: Set<string>
   remote: ModelRemote
   initial?: Profile
+  account?: AccountSource
   caption(id: string, name: string): string
   close(): void
-  done(id?: string, keyError?: boolean): void
+  done(id?: string, keyError?: boolean, account?: string): void
 }
 
 export function Providers(props: Props) {
-  const { t, plan, hasPlan, profiles, info, initial, close, done, caption } = props
+  const { t, plan, profiles, info, initial, close, done, caption } = props
   const dialog = useRef<HTMLDialogElement>(null)
   const [busy, lock] = useState(false)
-  const [target, select] = useState(initial?.route.provider)
+  const [familyId, setFamily] = useState(props.family)
+  const [device, setDevice] = useState(false)
+  const [target, select] = useState(props.account?.id ?? initial?.route.provider)
   const [query, search] = useState('')
   const [label, setLabel] = useState('')
   const [key, setKey] = useState('')
   const [failed, fail] = useState(false)
-  const managed = info?.sources.find(s => s.managed && s.id === target)
-  const chat = target === planId
+  const [adding, add] = useState(props.account)
+  const source = info?.sources.find(s => s.id === target)
+  const managed = adding ?? (source?.managed || source?.id === platformId ||
+    (!initial && source?.deviceLogin) ? source : undefined)
+  const mini = managed?.deviceLogin
+  const useDevice = mini && device
+  const requiresKey = managed?.key && (mini ? !device : !managed.interactive && !managed.oauth)
+  const chat = !managed && target === planId
   const row = target ? profiles.get(target) : undefined
   // Freeze the form's settings revision when the user selects an entry.
   // 选择时固定配置版本，后台刷新不能让旧草稿覆盖新配置。
@@ -60,25 +70,34 @@ export function Providers(props: Props) {
     }
   }, [])
   useLayoutEffect(() => {
-    dialog.current?.querySelector<HTMLElement>('input:not(:disabled), .ov-account button')?.focus()
-  }, [target])
+    dialog.current?.querySelector<HTMLElement>('input:not(:disabled), .ov-account button, .ov-options button')?.focus()
+  }, [target, adding, familyId])
   useEffect(() => {
     if (chat && plan.status?.signedIn) done(planId)
   }, [chat, plan.status?.signedIn, done])
 
-  const choices = [...(info?.sources.filter(s => s.managed && !info.accounts.some(a => a.provider === s.id && !a.blocked))
-    .map(({ id, name }) => ({ id, name, family: brand(id, name) })) ?? []), ...[...profiles].filter(([id, profile]) => id !== platformId && !inLibrary(profile))
-    .map(([id, profile]) => {
-      const name = info?.sources.find(s => s.id === id)?.name ?? profile.route.displayName
-      return { id, name, family: brand(id, name) }
-    })].sort((a, b) => Number(b.family.id === 'openai') - Number(a.family.id === 'openai') ||
-      a.family.name.localeCompare(b.family.name) || a.family.entries.indexOf(a.id) - b.family.entries.indexOf(b.id))
-  if (!hasPlan) choices.unshift({ id: planId, name: t('chatgpt'), family: brand(planId, t('chatgpt')) })
+  const entries = props.available.filter(item => props.family ? item.family.id === props.family : !item.existing)
   const needle = query.toLowerCase().trim()
-  const shown = choices.filter(({ id, name, family }) =>
+  const families = new Map(entries.filter(({ id, name, family }) =>
     [id, name, family.name, caption(id, name)].some(label => label.toLowerCase().includes(needle)))
-  const title = managed ? managed.name : chat ? t('chatgpt') : row || draft ? (draft ?? row)!.route.displayName
-    : target === '' ? t('customService') : t('addService')
+    .map(({ family }) => [family.id, family]))
+  const family = families.get(familyId ?? '')
+  const title = managed ? t('addAccount') + ' · ' + caption(managed.id, managed.name) : chat ? t('chatgpt')
+    : row || draft ? (draft ?? row)!.route.displayName : target === '' ? t('customService')
+      : family ? family.name + ' · ' + t('pickEntry') : t('addService')
+  function back() {
+    if (target === undefined) setFamily(undefined)
+    else if (adding && !props.account) add(undefined)
+    else {
+      add(undefined)
+      edit(undefined)
+      select(undefined)
+    }
+    setLabel('')
+    setKey('')
+    setDevice(false)
+    fail(false)
+  }
   function dismiss() {
     if (busy || (chat && plan.busy)) return
     if (chat && plan.status?.pending) void plan.run('cancel')
@@ -93,10 +112,24 @@ export function Providers(props: Props) {
       if (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom) dismiss()
     }}>
     <div className="ov-heading">
+      {!initial && !props.account && ((family && !props.family) || target !== undefined) && <button type="button" aria-label={t('back')}
+        disabled={busy || (chat && (plan.busy || plan.status?.pending))} onClick={back}>←</button>}
       <h2>{title}</h2>
       <button type="button" disabled={busy} aria-label={t('close')} onClick={dismiss}>×</button>
     </div>
-    {target === undefined ? <>
+    {target === undefined && family ? <div className="ov-options" key={family.id}>
+      {entries.filter(item => item.family.id === family.id).map(({ id, name }) =>
+        <button data-add={id} type="button" key={id} onClick={() => {
+          edit(profiles.get(id))
+          select(id)
+        }}>
+          <ProviderIcon id={family.id} name={family.name} />
+          <span><strong>{caption(id, name)}</strong>
+            <small>{id}</small>
+          </span>
+          <span aria-hidden="true">›</span>
+        </button>)}
+    </div> : target === undefined ? <>
       <div className="ov-search">
         <label><input type="search" placeholder={t('findService')} aria-label={t('findService')}
           value={query} onChange={e => search(e.target.value)} /></label>
@@ -104,42 +137,54 @@ export function Providers(props: Props) {
       <div className="ov-options">
         {pi && options.protocols.length > 0 && !needle &&
           <button type="button" data-add="custom" onClick={() => select('')}><b>+</b>{t('customService')}</button>}
-        {shown.map(({ id, name, family }) => <button data-add={id} type="button" key={id}
-          onClick={() => { edit(profiles.get(id)); select(id) }}>
-          <ProviderIcon id={family.id} name={family.name} />
-          <span><strong>{family.name}</strong>
-            {family.name !== caption(id, name) && <small>{caption(id, name)}</small>}
-          </span>
+        {[...families.values()].map(item => <button data-family={item.id} type="button" key={item.id}
+          onClick={() => setFamily(item.id)}>
+          <ProviderIcon id={item.id} name={item.name} />
+          <strong>{item.name}</strong>
           <span aria-hidden="true">›</span>
         </button>)}
       </div>
-      {!shown.length && needle && <p>{t('noResults')}</p>}
-    </> : managed ? <form onSubmit={async e => {
+      {!families.size && needle && <p>{t('noResults')}</p>}
+    </> : managed ? <form className="ov-editor ov-add-account" onSubmit={async e => {
       e.preventDefault()
-      if (busy || !label.trim() || (managed.key && !key.trim())) return
+      if (busy || !label.trim() || (requiresKey && !key.trim())) return
       lock(true)
       fail(false)
       try {
         const pending = accounts({ action: 'add', provider: managed.id, binding: managed.binding,
-          label, key: managed.key ? key : undefined })
+          label, method: useDevice ? 'oauth' : undefined, key: managed.key && !useDevice && key ? key : undefined })
         setKey('')
-        await pending
-        done(managed.id)
+        const next = await pending
+        const row = next.accounts.find(a => a.provider === managed.id && a.label === label.trim())
+        done(managed.id, false, row?.id)
       } catch { fail(true) }
       finally { lock(false) }
     }}>
       <p>{managed.endpoint}</p>
-      <p>{t(managed.oauth ? 'serviceLogin' : 'serviceKey')}</p>
+      {mini && <div className="ov-actions ov-methods">
+        <button type="button" disabled={busy} aria-pressed={!device} onClick={() => setDevice(false)}>{t('accountKey')}</button>
+        <button type="button" disabled={busy} aria-pressed={device} onClick={() => { setDevice(true); setKey('') }}>{t('deviceLogin')}</button>
+      </div>}
+      <p>{t(useDevice ? 'codeHint' : managed.key ? 'serviceKey' : 'serviceLogin')}</p>
+      <label>{t('accountLabel')}
+        <input autoComplete="off" value={label} onChange={e => setLabel(e.target.value)}
+          required maxLength={48} disabled={busy} />
+      </label>
+      {managed.key && !useDevice && <label>{t('accountKey')}
+        <input type="password" autoComplete="off" required={requiresKey} value={key}
+          onChange={e => setKey(e.target.value)} disabled={busy} />
+      </label>}
       <div className="ov-actions">
-        <input aria-label={t('accountLabel')} autoComplete="off" placeholder={t('accountLabel')} value={label}
-          onChange={e => setLabel(e.target.value)} required maxLength={48} disabled={busy} />
-        {managed.key && <input type="password" autoComplete="off" aria-label={t('accountKey')} required
-          placeholder={t('accountKey')} value={key} onChange={e => setKey(e.target.value)} disabled={busy} />}
-        <button className="ov-primary" type="submit" disabled={busy || !label.trim() || (managed.key && !key.trim())}>
-          {t('addAccount')}</button>
+        <button className="ov-primary" type="submit" disabled={busy || !label.trim() || (requiresKey && !key.trim())}>
+          {t(useDevice ? 'accountContinue' : 'addAccount')}</button>
       </div>
       {failed && <p role="alert">{t('accountFail')}</p>}
     </form> : chat ? <AccountControls t={t} plan={plan} />
-      : <ProviderEditor {...props} {...options} pi={pi} row={draft} busy={busy} lock={lock} />}
+      : <>
+        {source && !initial && <div className="ov-actions">
+          <button type="button" disabled={busy} onClick={() => add(source)}>{t('addAccount')}</button>
+        </div>}
+        <ProviderEditor {...props} {...options} pi={pi} row={draft} busy={busy} lock={lock} />
+      </>}
   </dialog>
 }

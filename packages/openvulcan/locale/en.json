@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "OpenVulcan",
+    "description": "Provides the settings page. Disabling this controller stops all OpenVulcan components."
+  }
+}

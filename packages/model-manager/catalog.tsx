@@ -117,17 +117,17 @@ export function ModelCatalog({ t, remote, accounts, groups, writable, enable, re
             {native && <p>{t('nativeHint')}</p>}
             {entry.models.map(model => {
               const rows = routes.flatMap(route => route.models.filter(item => item.id === model.id))
-              const row = rows.find(r => r.available) ?? rows[0]
+              const row = rows.find(r => r.visible && r.available) ?? rows.find(r => r.visible) ?? rows[0]
               return <div key={model.id} className="ov-row">
                 <span><strong>{model.name}</strong><small>{model.id} · {model.contextWindow.toLocaleString()} / {model.maxContextWindow.toLocaleString()}
                   {model.maxOutputTokens && ' · ' + t('output') + ' ' + model.maxOutputTokens.toLocaleString()}</small></span>
-                {native && canSupplementNative(entry, model, info.nativeModels) ? <div className="ov-actions">
-                  <button type="button" disabled={pending || !writable}
-                    onClick={() => void add(entry, model)}>{t(row ? 'supplement' : 'addModel')}</button>
-                </div> : native ? <small>{t('nativeManagedHint')}</small> : row && !row.visible && rows.length === 1 ? <div className="ov-actions">
+                {row && !row.visible && rows.length === 1 ? <div className="ov-actions">
                   <button type="button" disabled={pending || !writable}
                     onClick={() => void enable(row.key)}>{t('addModel')}</button>
-                </div> : <small>{t(row?.available ? 'enabled' : 'inactive')}</small>}
+                </div> : native && canSupplementNative(entry, model, info.nativeModels) ? <div className="ov-actions">
+                  <button type="button" disabled={pending || !writable}
+                    onClick={() => void add(entry, model)}>{t(row ? 'supplement' : 'addModel')}</button>
+                </div> : <small>{t(row && !row.visible ? 'hidden' : row?.available ? 'enabled' : 'inactive')}</small>}
               </div>
             })}
           </div>

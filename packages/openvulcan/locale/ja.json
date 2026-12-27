@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "OpenVulcan",
+    "description": "設定画面を提供します。無効にすると、すべての OpenVulcan コンポーネントが停止します。"
+  }
+}
