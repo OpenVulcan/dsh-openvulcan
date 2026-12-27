@@ -1,5 +1,6 @@
 import { build } from 'esbuild'
 import { readFile } from 'node:fs/promises'
+import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = 'packages/openvulcan'
@@ -15,14 +16,40 @@ await build({
   banner: { js: '/*! @deepseek-ai/dsh-llm-pi-ai profile compiler\n' + license + '\n*/' },
 })
 
+// DialogPill is private to StatsPills. Export it only from the in-memory build,
+// keeping the exact dock template, useStatDialog and both CSS modules together.
+// 只在构建内存中导出 DSH 的私有组件，原样复用底栏模板、交互和样式。
+const stats = new URL(import.meta.resolve('@deepseek-ai/dsh-client-ui-chat/src/client/chat/StatsPills.tsx'))
+const chatLicense = await readFile(new URL('../../../LICENSE', stats), 'utf8')
+const hostModules = ['react', 'react/jsx-runtime', 'react-dom', '@deepseek-ai/dsh-client-ui-primitives/client']
+const statPill = {
+  name: 'dsh-stat-pill',
+  setup(builder) {
+    builder.onResolve({ filter: /^openvulcan:stat-pill$/ }, ({ path }) => ({ path, namespace: 'dsh' }))
+    builder.onLoad({ filter: /.*/, namespace: 'dsh' }, async () => {
+      const { outputFiles } = await build({
+        stdin: {
+          contents: await readFile(stats, 'utf8') + '\nexport { DialogPill, dialogCss }',
+          sourcefile: 'StatsPills.tsx', resolveDir: dirname(fileURLToPath(stats)), loader: 'tsx',
+        },
+        bundle: true, write: false, outdir: 'out', format: 'esm', target: 'es2022',
+        jsx: 'automatic', external: hostModules, minifyWhitespace: true, loader: { '.module.css': 'local-css' },
+      })
+      const js = outputFiles.find(file => file.path.endsWith('.js')).text
+      const css = outputFiles.find(file => file.path.endsWith('.css')).text
+      return { contents: js + '\nexport const statStyles = ' + JSON.stringify(css) }
+    })
+  },
+}
+
 // The Harness page owns React and resolves its own module table.
 // React 由 Harness 页面提供，通过宿主模块表加载。
 await build({
   entryPoints: [root + '/src/client.tsx'],
   outfile: root + '/lib/client.js',
   target: 'es2022', bundle: true, platform: 'browser', format: 'cjs',
-  jsx: 'automatic', external: ['react', 'react/jsx-runtime'], loader: { '.css': 'text', '.svg': 'dataurl', '.png': 'dataurl' },
-  banner: { js: 'window.__ModuleLoader__.load({id:' + JSON.stringify(name) +
+  jsx: 'automatic', external: hostModules, plugins: [statPill], loader: { '.css': 'text', '.svg': 'dataurl', '.png': 'dataurl' },
+  banner: { js: '/*! @deepseek-ai/dsh-client-ui-chat stat pills\n' + chatLicense + '\n*/\nwindow.__ModuleLoader__.load({id:' + JSON.stringify(name) +
     ',factory(require){ const module={exports:{}};const exports=module.exports;' },
   footer: { js: 'return module.exports; }});' },
 })

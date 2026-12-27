@@ -388,6 +388,45 @@ async function checkUsage(page, home) {
   await library.locator('[data-entry=openai-codex]').waitFor()
 }
 
+const usagePanel = page => page.locator('body > [role=dialog]:has([data-ov-usage-tip])')
+
+async function checkAnchor(page, stat, panel) {
+  const trigger = page.locator('[data-composer-stat=' + stat + ']:has(button[aria-expanded=true])')
+  const box = await trigger.boundingBox()
+  const card = await panel.boundingBox()
+  assert(box && card && card.x > 0 && card.y > 0, 'Statistic must be on screen')
+  assert(Math.abs(card.y + card.height - box.y + 8) <= 1, 'Card must sit above its trigger')
+  assert(card.x < box.x + box.width && card.x + card.width > box.x, 'Card must align with its own trigger')
+  const anchor = await trigger.evaluate(node => node.style.anchorName)
+  assert(anchor && await panel.evaluate(node => node.style.positionAnchor) === anchor)
+}
+
+async function checkSessionDock(page, home) {
+  const dock = page.locator('[data-composer-dock]')
+  const press = stat => dock.locator('[data-composer-stat=' + stat + '] button').click()
+  const native = page.locator('body > [role=dialog]:has([data-session-stats-usage])')
+  const activity = page.locator('body > [role=dialog]:has([data-session-stats-details])')
+  const tip = usagePanel(page)
+  const surface = panel => panel.evaluate(node => {
+    const css = getComputedStyle(node)
+    return [css.backgroundColor, css.boxShadow, css.fontSize, css.padding, css.minWidth, css.borderRadius]
+  })
+  await press('usage')
+  await native.waitFor()
+  const reference = await surface(native)
+  await press('openvulcan')
+  await native.waitFor({ state: 'hidden' })
+  await tip.waitFor()
+  await checkAnchor(page, 'openvulcan', tip)
+  assert.deepEqual(await surface(tip), reference)
+  await page.screenshot({ path: path.join(home, 'session-usage.png') })
+  await press('activity')
+  await tip.waitFor({ state: 'hidden' })
+  await activity.waitFor()
+  await page.keyboard.press('Escape')
+  await activity.waitFor({ state: 'hidden' })
+}
+
 async function checkDock(page, home) {
   await page.getByRole('menuitemradio', { name: /^MiniMax-M2\.7(?!-)/ }).first().click()
   await page.keyboard.press('Escape')
@@ -401,9 +440,10 @@ async function checkDock(page, home) {
     .filter(line => JSON.parse(line).endpoint === 'minimax-usage').length
   const before = reads()
   await dock.click()
-  const tip = page.locator('.ov-usage-tip:popover-open')
+  const tip = usagePanel(page)
   const meters = tip.getByRole('progressbar')
   await meters.first().waitFor()
+  await checkAnchor(page, 'openvulcan', tip)
   assert.equal(await dock.getAttribute('title'), null)
   assert.deepEqual(await meters.evaluateAll(items => items.map(m => Number(m.getAttribute('aria-valuenow')))), [74, 65])
   assert.equal(await page.locator('[data-ov-settings]').count(), 0)
@@ -527,6 +567,7 @@ async function check(version, browser) {
     const planDock = page.locator('[data-composer-dock] [data-ov-route=openvulcan-chatgpt]')
     await planDock.waitFor()
     assert.equal(await planDock.locator('meter').count(), 0)
+    await checkSessionDock(page, home)
     await settings(page)
     await mediaSelection(page, home, 'disable')
     await closeSettings(page)

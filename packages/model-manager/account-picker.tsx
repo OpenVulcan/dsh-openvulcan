@@ -14,6 +14,7 @@ import { ReasoningScale } from './reasoning-scale.tsx'
 import { effortScale } from './levels.ts'
 import { pickerInputs, PickerModelLabel, type LabelOwner } from './model-label.tsx'
 import scaleStyles from './vulcan-picker.css'
+import { statStyles } from 'openvulcan:stat-pill'
 import dockStyles from './dock.css'
 import pickerStyles from './picker.css'
 
@@ -199,7 +200,7 @@ export function installPicker(scope: Scope, translate: Translate, workspace: Mod
   // 选模菜单在独立弹层中，未挂载用量条或关闭主题时也需要自己的样式。
   scope.effect(() => {
     const sheet = document.createElement('style')
-    sheet.textContent = [dockStyles, scaleStyles, pickerStyles].join('\n')
+    sheet.textContent = [statStyles, dockStyles, scaleStyles, pickerStyles].join('\n')
     document.head.appendChild(sheet)
     return () => sheet.remove()
   }, 'OpenVulcan model picker styles')

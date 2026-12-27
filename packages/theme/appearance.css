@@ -55,7 +55,6 @@ html[data-ov-skin] [data-slot="conversation.hero.brand.mark"]::after {
   content: var(--ov-hero-mark) / ""; display: inline-flex; flex: none; align-items: center; margin-left: 8px;
 }
 html[data-ov-skin] [data-conversation-scroll] { background-image: var(--ov-ambient); }
-html[data-ov-skin] .ov-dock { color: var(--dsw-alias-label-primary); }
 html[data-ov-skin] [data-composer-card] {
   box-shadow: 0 0 0 1px var(--dsw-alias-border-l3), var(--dsw-shadow-lv1);
 }

@@ -186,7 +186,7 @@ export async function checkNativeProvider(page, home) {
   const dock = page.locator('[data-ov-route=ov-fixture]').filter({ hasText: 'Primary' }).first()
   await dock.waitFor()
   await dock.click()
-  const tip = page.locator('.ov-usage-tip:popover-open')
+  const tip = page.locator('body > [role=dialog]:has([data-ov-usage-tip])')
   await tip.getByText(/Primary/).first().waitFor()
   assert.equal(await tip.getByRole('progressbar').count(), 0)
   await page.keyboard.press('Escape')
