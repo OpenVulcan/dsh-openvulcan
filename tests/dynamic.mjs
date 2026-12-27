@@ -159,7 +159,6 @@ const responses = {
     plan: { state: 'known', name: 'Step Plan' }, quota: { state: 'known', allowed: true,
       credit_buckets: [{ type: 'paid', total: '90071992547409931', remaining: '90071992547409930',
         resets_at_ms: 1800000001000, expires_at_ms: 1800000002000 }] } },
-  'nodeai.v1': { isValid: true, mode: 'unrestricted', balance: -0.005, unit: 'CNY' },
   'tavily.v1': { account: { current_plan: 'fixture', plan_usage: 20, plan_limit: 100,
     paygo_usage: 2, paygo_limit: null, search_usage: 19, extract_usage: 3 },
   key: { usage: 8, limit: null, search_usage: 5, extract_usage: 3 } },
@@ -423,9 +422,8 @@ for (const service of services) {
       assert.equal(r.url.split('?')[0], service.gateway.baseURL + root + suffix, route)
       assert.equal(r.body.model, model.id, route)
       assert(r.body.stream, route)
-      const node = service.id === 'nodeai-anthropic'
-      assert.equal(r.headers.get('authorization'), node ? null : 'Bearer ' + key, route)
-      assert.equal(r.headers.get('x-api-key'), node ? key : null, route)
+      assert.equal(r.headers.get('authorization'), 'Bearer ' + key, route)
+      assert.equal(r.headers.get('x-api-key'), null, route)
     }
     requests++
   }

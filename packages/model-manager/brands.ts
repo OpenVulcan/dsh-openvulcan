@@ -8,7 +8,6 @@ import { planId } from '../provider-chatgpt/contracts.ts'
 // 仅按明确的供应商 ID 分组，品牌不会改写协议或账号路由。
 const families = [
   { id: 'open-design', name: 'OpenDesign', entries: ['open-design', 'open-design-account'] },
-  { id: 'nodeai', name: 'NODEAI', entries: ['nodeai', 'nodeai-anthropic'] },
   { id: 'stepfun', name: 'StepFun', entries: ['stepfun-plan-cn', 'stepfun-plan-global', 'stepfun-cn', 'stepfun-global'] },
   { id: 'openai', name: 'OpenAI', entries: [planId, 'openai', codexId] },
   { id: 'deepseek', name: 'DeepSeek', entries: ['deepseek-account', 'deepseek-official', 'deepseek'] },

@@ -33,15 +33,6 @@ test('StepFun preserves exact grant quantities and independent reset and expiry 
   assert.throws(parse)
 })
 
-test('NODEAI keeps its reported unit and signed wallet while refusing restricted-key quotas', () => {
-  const input = { isValid: true, mode: 'unrestricted', balance: -0.00025, unit: 'CNY' }
-  assert.deepEqual(parseQuota('nodeai.v1', JSON.stringify(input)).balances, [{ amount: '-0.00025', currency: 'CNY' }])
-  for (const mode of ['limited', 'subscription']) {
-    assert.throws(() => parseQuota('nodeai.v1', JSON.stringify({ ...input, mode })))
-  }
-  assert.throws(() => parseQuota('nodeai.v1', '{"isValid":true,"mode":"unrestricted","unit":"USD"}'))
-})
-
 test('Tavily keeps plan, key and paygo counters separate and distinguishes missing limits', () => {
   const input = { account: { current_plan: 'Developer', plan_usage: 20, plan_limit: 100,
     paygo_usage: 2, paygo_limit: null, search_usage: 19, extract_usage: 3 },

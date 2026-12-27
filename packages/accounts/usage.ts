@@ -191,7 +191,6 @@ const regionalUsage = {
   'minimax.v1': miniMaxOrigins,
   'commandcode.v1': { commandcode: 'https://api.commandcode.ai' },
   'stepfun.v1': { 'stepfun-plan-cn': 'https://api.stepfun.com', 'stepfun-plan-global': 'https://api.stepfun.ai' },
-  'nodeai.v1': { nodeai: 'https://nodeai.cc', 'nodeai-anthropic': 'https://nodeai.cc' },
   'tavily.v1': { tavily: 'https://api.tavily.com' },
   'open-design.v1': { 'open-design-account': 'https://amr-link.open-design.ai' },
 } as const

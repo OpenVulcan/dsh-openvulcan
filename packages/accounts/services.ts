@@ -15,8 +15,6 @@ const services: Service[] = [
   { owner: 'open-design', id: 'open-design', name: 'OpenDesign API', baseURL: 'https://amr-link.open-design.ai/v1', apis: [chat, messages, responses] },
   { owner: 'open-design', id: 'open-design-account', name: 'OpenDesign Account', entry: 'open-design',
     baseURL: 'https://amr-link.open-design.ai/v1', apis: [chat, messages, responses] },
-  { owner: 'nodeai', id: 'nodeai', name: 'NODEAI Responses', baseURL: 'https://nodeai.cc/v1', apis: [responses] },
-  { owner: 'nodeai', id: 'nodeai-anthropic', name: 'NODEAI Anthropic', baseURL: 'https://nodeai.cc/v1', apis: [messages] },
   { owner: 'stepfun', id: 'stepfun-cn', name: 'StepFun API · CN', baseURL: 'https://api.stepfun.com/v1', apis: [chat] },
   { owner: 'stepfun', id: 'stepfun-global', name: 'StepFun API · Global', baseURL: 'https://api.stepfun.ai/v1', apis: [chat] },
   { owner: 'stepfun', id: 'stepfun-plan-cn', name: 'Step Plan · CN', baseURL: 'https://api.stepfun.com/step_plan/v1', apis: [chat] },
@@ -90,7 +88,7 @@ export function compileGateway(service: Gateway) {
       const url = new URL(request.url)
       const root = new URL(service.baseURL)
       if (url.origin !== root.origin || !url.pathname.startsWith(root.pathname + '/')) throw new Error('Invalid inference endpoint.')
-      if (api === messages && service.id !== 'nodeai-anthropic') {
+      if (api === messages) {
         const key = request.headers.get('x-api-key')
         if (key) {
           request.headers.delete('x-api-key')

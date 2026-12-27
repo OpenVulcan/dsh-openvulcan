@@ -142,16 +142,12 @@ function commandcode(data: Record<string, unknown>, quota: Quota) {
 }
 
 export function parseExtendedQuota(protocol: string, body: string): Quota | undefined {
-  if (!['stepfun.v1', 'nodeai.v1', 'tavily.v1', 'commandcode.v1'].includes(protocol)) return
+  if (!['stepfun.v1', 'tavily.v1', 'commandcode.v1'].includes(protocol)) return
   const data = usageObject(usageJSON(body))
   const quota: Quota = { observed: Date.now(), windows: [] }
   if (protocol === 'stepfun.v1') stepfun(data, quota)
   if (protocol === 'tavily.v1') tavily(data, quota)
   if (protocol === 'commandcode.v1') commandcode(data, quota)
-  if (protocol === 'nodeai.v1') {
-    check(data.isValid === true && data.mode === 'unrestricted')
-    quota.balances = [{ amount: decimal(data.balance, true), currency: label(data.unit) }]
-  }
   check(quota.windows.length || quota.balances?.length || quota.available === false)
   return quota
 }
