@@ -1,3 +1,4 @@
+import { respond } from './callback.ts'
 import { randomUUID } from 'node:crypto'
 import { createServer, type Server, type ServerResponse } from 'node:http'
 import { once } from 'node:events'
@@ -41,14 +42,6 @@ function saved(record?: CredentialRecord): { registrations: Registration[]; gran
   const grant = record.payload.grant === undefined ? undefined : readGrant(record.payload.grant)
   if (grant && !registrations.some(r => r.client === grant.client && r.subject === grant.subject)) throw invalid
   return { registrations, grant }
-}
-
-function respond(res: ServerResponse, status: number, text: string) {
-  res.writeHead(status, {
-    'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store',
-    'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "default-src 'none'", Connection: 'close',
-  })
-  res.end(text)
 }
 
 export class PlanAccount {
@@ -175,7 +168,7 @@ export class PlanAccount {
     this.problem = reason
   }
 
-  private async start(registration?: string, owner?: string) {
+  private async start(registration?: string, owner?: string, language?: string) {
     const prior = registration === undefined ? this.grant : this.registrations.find(r => r.id === registration)
     if (registration !== undefined && (this.grant || !prior)) throw new Error('Unknown ChatGPT registration.')
     const signal = this.lifetime.signal
@@ -196,13 +189,14 @@ export class PlanAccount {
       const proof = challenge(hostId, origin + callbackPath, prior)
       let claimed = false
       server.on('request', (req, res) => {
+        const locale = language ?? req.headers['accept-language']
         const url = URL.parse(req.url ?? '', origin)
         if (claimed || req.method !== 'GET' || req.headers.host !== url?.host ||
           url?.origin !== origin || url.pathname !== callbackPath || url.searchParams.get('state') !== proof.state) {
-          return respond(res, 400, 'Invalid or expired sign-in request.')
+          return respond(res, 400, locale)
         }
         claimed = true
-        void this.complete(attempt, () => exchange(proof, url.searchParams, controller.signal, prior), res)
+        void this.complete(attempt, () => exchange(proof, url.searchParams, controller.signal, prior), res, locale)
       })
       attempt.owner = owner
       attempt.link = proof.url
@@ -213,7 +207,7 @@ export class PlanAccount {
     }
   }
 
-  private async complete(attempt: Login, exchangeCode: () => Promise<Grant>, res: ServerResponse) {
+  private async complete(attempt: Login, exchangeCode: () => Promise<Grant>, res: ServerResponse, locale?: string) {
     try {
       const grant = await exchangeCode()
       if (attempt !== this.login) return
@@ -231,12 +225,12 @@ export class PlanAccount {
       this.registrations = saved(updated).registrations
       if (this.lifetime.signal.aborted) return
       this.replace(grant)
-      respond(res, 200, 'Signed in to OpenVulcan with ChatGPT. You can close this tab.')
+      respond(res, 200, locale)
       await this.refreshCatalog()
     } catch {
       if (this.login !== attempt) return
       this.problem = 'login'
-      if (!res.headersSent) respond(res, 400, 'Sign-in failed. Please return to OpenVulcan and try again.')
+      if (!res.headersSent) respond(res, 400, locale)
     } finally {
       clearTimeout(attempt.timer)
       attempt.server.close()
@@ -272,14 +266,14 @@ export class PlanAccount {
     }
   }
 
-  async command(action: Action, registration?: string, owner?: string): Promise<PlanStatus> {
+  async command(action: Action, registration?: string, owner?: string, language?: string): Promise<PlanStatus> {
     await this.ready
     let authorizationUrl: string | undefined
     if (action !== 'status') {
       if (this.working || (this.login && action !== 'cancel')) throw new Error('Account operation in progress.')
       this.working = true
       try {
-        if (action === 'start') authorizationUrl = await this.start(registration, owner)
+        if (action === 'start') authorizationUrl = await this.start(registration, owner, language)
         if (action === 'cancel') this.cancel()
         if (action === 'disconnect') await this.disconnect()
         if (action === 'refresh' && this.grant) await this.refreshCatalog()

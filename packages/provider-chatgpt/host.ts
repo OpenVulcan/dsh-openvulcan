@@ -4,7 +4,7 @@ import type { Catalog } from '../model-catalog/runtime.ts'
 import type { Visibility } from '../core/catalog.ts'
 import type { WindowPreferences } from './windows.ts'
 import { PlanAccount } from './account.ts'
-import { PlanAdapter, supported } from './adapter.ts'
+import { PlanAdapter, planListing, supported } from './adapter.ts'
 import { installInline } from './inline.ts'
 import { actions, planId, route } from './contracts.ts'
 import { installAccounts } from '../accounts/host.ts'
@@ -52,8 +52,8 @@ export function installPlan(ctx: Context, flags: () => Visibility, windows: () =
           if (!selected || (id !== null && action !== 'status' && !ctx.settings.writable)) return new Response(null, { status: 409, headers })
           try {
             const status = await selected.command(action, request.headers.get('x-openvulcan-registration') ?? undefined,
-              request.headers.get('x-openvulcan-login-owner') ?? undefined)
-            return Response.json(status, { headers })
+              request.headers.get('x-openvulcan-login-owner') ?? undefined, request.headers.get('x-openvulcan-language') ?? undefined)
+            return Response.json({ ...status, models: status.models.map(planListing) }, { headers })
           }
           catch { return new Response(null, { status: 409, headers }) }
         },
