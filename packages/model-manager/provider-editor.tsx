@@ -9,6 +9,7 @@ import type { Translate } from './locales.ts'
 
 type Props = {
   row?: Profile
+  managedModels?: boolean
   pi?: SettingsNamespaceView
   protocols: string[]
   levels: string[]
@@ -28,7 +29,7 @@ function validURL(value: string) {
 }
 
 const text = (value: unknown) => typeof value === 'string' ? value : ''
-export function ProviderEditor({ row, pi, protocols, levels, retries, taken, t, remote, busy, lock, done, close }: Props) {
+export function ProviderEditor({ row, managedModels, pi, protocols, levels, retries, taken, t, remote, busy, lock, done, close }: Props) {
   const data = row?.data ?? {}
   const [id, setId] = useState(row?.route.provider ?? '')
   const [name, setName] = useState(text(data.displayName))
@@ -49,7 +50,9 @@ export function ProviderEditor({ row, pi, protocols, levels, retries, taken, t, 
   const inputField = piRoute ? 'input' : 'inputModalities'
   const gemini = protocol === 'google-generative-ai'
   const supported = supportedLevels(protocol, levels)
-  const canEditModels = !(fields(data.modelOverrides) && Object.keys(data.modelOverrides).length)
+  const entryModels = managedModels && !custom && !(Array.isArray(data.models) && data.models.length)
+    && url.trim() === text(data.baseURL) && protocol === text(data.api)
+  const canEditModels = !entryModels && !(fields(data.modelOverrides) && Object.keys(data.modelOverrides).length)
   const acceptsKey = !row || !!data.apiKeyEnv || !row.route.nativeAuth?.oauth || row.route.nativeAuth.env.length > 0
   const change = editing && url.trim() !== text(data.baseURL)
   const ref = text(data.apiKeyEnv) || keyRef(id)
@@ -93,15 +96,15 @@ export function ProviderEditor({ row, pi, protocols, levels, retries, taken, t, 
     const ids = models.map(m => text(m.id).trim())
     if ((custom && (!protocols.includes(protocol) || !models.length)) || (change && !authorized) ||
       ((custom || endpoint) && !validURL(endpoint)) || (keyRequired && !secret.trim()) ||
-      (edited && (new Set(ids).size !== ids.length || ids.some(id => !id)))) throw new Error(t('invalidForm'))
+      (canEditModels && edited && (new Set(ids).size !== ids.length || ids.some(id => !id)))) throw new Error(t('invalidForm'))
     const patch: Fields = {}
     if (piRoute && name.trim() !== text(data.displayName)) patch.displayName = name.trim()
     if (endpoint !== text(data.baseURL)) patch.baseURL = endpoint
     if (protocol !== text(data.api)) patch.api = protocol
     if (mode !== text(policy.mode)) patch.retryPolicy = mode ? { mode, ...(policy.backoff && { backoff: policy.backoff }) } : ''
-    if (piRoute && (edited || patch.api !== undefined) &&
+    if (piRoute && (canEditModels && edited || patch.api !== undefined) &&
       models.some(m => !validMapping(m.reasoningEfforts, supported, gemini))) throw new Error(t('invalidMapping'))
-    if (edited) patch.models = models.map(m => ({ ...m, id: text(m.id).trim() }))
+    if (canEditModels && edited) patch.models = models.map(m => ({ ...m, id: text(m.id).trim() }))
     const stored = await commitProfile(remote, target, patch, secret.trim())
     setSecret('')
     done(target.route.provider, !stored)
@@ -158,7 +161,7 @@ export function ProviderEditor({ row, pi, protocols, levels, retries, taken, t, 
         {retries.map(value => <option key={value} value={value}>{value === 'normal' ? t('retryNormal')
           : value === 'always' ? t('retryAlways') : value}</option>)}
       </select></label>}
-      {!canEditModels && <p>{t('overrideHint')}</p>}
+      {!canEditModels && <p>{t(entryModels ? 'entryModelHint' : 'overrideHint')}</p>}
       {canEditModels && <>
         <div className="ov-heading"><strong>{t('nav')}</strong>
           <button type="button" onClick={() => void run(discover)}>{t('fetchModels')}</button>

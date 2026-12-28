@@ -4,46 +4,14 @@ import type {} from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-text-to-speech'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { builtinProviders, getBuiltinModels } from '@earendil-works/pi-ai/providers/all'
 import { applyManifest, localInfo } from '../media/local.ts'
 import type { MediaProvider } from '../media/catalog.ts'
-import type { NativeCatalog } from '../harness/native.ts'
 import { planId } from '../provider-chatgpt/contracts.ts'
 import { Catalog, type Index, type Snapshot } from './runtime.ts'
 import seed from './builtin.json' with { type: 'json' }
 import { catalogPath, maxImportBytes } from './routes.ts'
 
-// Only infer a protocol when the running Harness catalog is unanimous.
-// 仅在当前 Harness 的内置模型协议一致时，才允许按原生默认协议补充配置。
-export function nativeResponses(catalog: Catalog) {
-  const targets = new Set(catalog.info().providers.flatMap(item =>
-    item.installed?.entries.filter(e => e.binding.kind === 'native').map(e => e.binding.providerId) ?? []))
-  if (!targets.size) return []
-  return builtinProviders().flatMap(({ id }) => {
-    if (!targets.has(id)) return []
-    const models = getBuiltinModels(id as Parameters<typeof getBuiltinModels>[0])
-    return models.length && models.every(m => m.api === 'openai-responses') ? [id] : []
-  })
-}
-
-// Per-model APIs come from the running pi-ai catalog. A missing model may only
-// inherit a single protocol and the exact same endpoint from every installed model.
-// 按当前宿主内置目录核对每个型号的协议，缺失型号只能继承一致的协议和完整基础地址。
-export function nativeModels(catalog: Pick<Catalog, 'info'>): NativeCatalog {
-  const targets = new Set(catalog.info().providers.flatMap(item =>
-    item.installed?.entries.filter(e => e.binding.kind === 'native').map(e => e.binding.providerId) ?? []))
-  return Object.fromEntries(builtinProviders().flatMap(provider => {
-    if (!targets.has(provider.id)) return []
-    const models = getBuiltinModels(provider.id as Parameters<typeof getBuiltinModels>[0])
-    const first = models[0]
-    const api = first && ['openai-completions', 'openai-responses', 'anthropic-messages', 'google-generative-ai'].includes(first.api)
-      && models.every(model => model.api === first.api) ? first.api : undefined
-    const baseURL = api && first && models.every(model => model.baseUrl === first.baseUrl)
-      && provider.baseUrl === first.baseUrl ? first.baseUrl : undefined
-    return [[provider.id, { models: models.map(model => ({ id: model.id, api: model.api })),
-      ...(api ? { api } : {}), ...(baseURL ? { baseURL } : {}) }]]
-  }))
-}
+const refreshInterval = 6 * 60 * 60 * 1000
 
 export function installCatalog(ctx: Context, onChange: () => void, media: (support: boolean) => Promise<MediaProvider[]>) {
   const home = resolve(process.env.DSH_HOME || join(homedir(), '.dsh'))
@@ -59,10 +27,16 @@ export function installCatalog(ctx: Context, onChange: () => void, media: (suppo
     ctx.emit('llm/models-updated', planId)
     onChange()
   })
-  ctx.effect(() => () => { active = false }, 'OpenVulcan catalog')
-  // Startup never waits on npm. Reading the model directory also discovers external npx updates.
-  // 启动不等待网络，打开目录时同时读取 npx 更新的缓存。
-  void catalog.sync()
+  // Schedule from completion so a slow registry never leaves a backlog of refreshes.
+  // 完成后再计时，避免网络缓慢时积压刷新。手动更新仍使用清单自身的串行队列。
+  let timer: NodeJS.Timeout | undefined
+  const refresh = async () => {
+    try { await catalog.sync() }
+    catch { if (active) ctx.logger.warn('Could not refresh the signed model catalog.') }
+    if (active) timer = setTimeout(refresh, refreshInterval).unref()
+  }
+  ctx.effect(() => () => { active = false; clearTimeout(timer) }, 'OpenVulcan catalog')
+  void refresh()
   ctx.inject(['connection', 'settings', 'credentials'], child => {
     child.effect(() => child.connection.fetch.register({
       path: catalogPath, methods: ['POST'], requestBody: 'buffered',
@@ -96,7 +70,7 @@ export function installCatalog(ctx: Context, onChange: () => void, media: (suppo
             const { provider } = JSON.parse(snapshot.document)
             await catalog.importSnapshot(provider, snapshot)
           } else return new Response(null, { status: 400 })
-          return Response.json({ ...catalog.info(), nativeResponses: nativeResponses(catalog), nativeModels: nativeModels(catalog) }, { headers: { 'Cache-Control': 'no-store' } })
+          return Response.json(catalog.info(), { headers: { 'Cache-Control': 'no-store' } })
         } catch { return new Response(null, { status: 409 }) }
       },
     }))

@@ -1,12 +1,12 @@
 import type { LlmConfigurableProvider, LlmModelDiscoveryRequest, LlmDiscoveredModel } from '@deepseek-ai/dsh-llm/types'
 import type { SettingsNamespaceView, SettingsPathOpView } from '@deepseek-ai/dsh-settings/types'
 import type { CredentialInfo } from '@deepseek-ai/dsh-credentials/types'
-import type { NativeRemote } from './native.ts'
+import type { DirectoryRemote } from './directory.ts'
 import { accountPrefix, platformId, supplementOwners } from '../accounts/contracts.ts'
 import { planId } from '../provider-chatgpt/contracts.ts'
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: { message: string } }
-export type ModelRemote = NativeRemote & {
+export type ModelRemote = DirectoryRemote & {
   web: { listProviders(): Promise<Result<import('@deepseek-ai/dsh-web/types').WebProviderList>> }
   $on(event: 'web/providers-changed', listener: () => void): () => void
   credentials: {
@@ -15,6 +15,7 @@ export type ModelRemote = NativeRemote & {
     unset(ref: string): Promise<Result<unknown>>
   }
   llm: {
+    listConfigurableProviders(): Promise<Result<LlmConfigurableProvider[]>>
     discoverModels(ns: string, request: LlmModelDiscoveryRequest): Promise<Result<LlmDiscoveredModel[]>>
   }
 }

@@ -1,5 +1,5 @@
 import { originalScope, usagePath, type Quota, type AccountUsageSpec as UsageSpec } from '../accounts/contracts.ts'
-import type { NativeRemote } from '../harness/native.ts'
+import type { DirectoryRemote } from '../harness/directory.ts'
 
 interface Snapshot { pending?: boolean; data?: Quota; error?: 'usageFailed' | 'usageAuth'; next?: number }
 const empty: Snapshot = {}
@@ -18,7 +18,7 @@ export class UsageStore {
   generation = () => this.revision
   snapshot = (key: string) => this.rows.get(key)?.state ?? empty
   private notify() { for (const listener of this.listeners) listener() }
-  attach(remote: NativeRemote) {
+  attach(remote: DirectoryRemote) {
     const clear = (namespace?: string) => {
       for (const [key, row] of this.rows) {
         if (namespace !== undefined && namespace !== row.namespace) continue

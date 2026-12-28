@@ -10,7 +10,9 @@ import { planProvider, usePlan } from './plan.tsx'
 import { planId } from '../provider-chatgpt/contracts.ts'
 import { commitModel, nativeTarget, serviceTarget } from '../harness/model-options.ts'
 import { piNamespace, profileOptions, readProfiles, type Profile, type ModelRemote, type SettingsSchema } from '../harness/providers.ts'
-import { ModelCatalog, NativeCandidates } from './catalog.tsx'
+import { ModelCatalog } from './catalog.tsx'
+import { AdditionalModels } from './additions.tsx'
+import { addedModels, saveAdditions } from '../harness/additions.ts'
 import { Details } from './details.tsx'
 import { AccountCards, accounts } from './accounts.tsx'
 import { codexId, accountRouteIds, originalAccountId, platformId, type AccountSource, type AccountDirectory } from '../accounts/contracts.ts'
@@ -354,9 +356,7 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
         if (!result.ok) throw new Error(result.error.message)
       })}
       batch={batchFor('mediaModels')} admission={batchFor('mediaEntries')} />}
-    {panel === 'catalog' && <ModelCatalog accounts={info} remote={remote} t={t} groups={groups} reload={reload}
-      writable={!!view?.writable && !busy}
-      enable={key => write(() => setModel(remote, view!, key, true))} />}
+    {panel === 'catalog' && <ModelCatalog t={t} />}
     {(error || writeError || (view && !info)) && <p role="alert">{error || writeError || t('requestFailed')} <button type="button"
       onClick={() => { setWriteError(''); void reload() }}>{t('retry')}</button></p>}
     {directory?.failures.map(failure => <p role="alert" key={failure.id}>{failure.name} · {failure.message}</p>)}
@@ -400,6 +400,12 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
             </button>
           </div>
           {editingService === entryId && <div className="ov-service-models">
+            {control && base?.modelApis?.length ? <AdditionalModels key={'add-' + entryId} t={t} apis={base.modelApis}
+              known={serviceRows.map(r => r.id)} rows={addedModels(control, entryId)} disabled={busy || !view.writable}
+              save={(rows, done) => void write(async () => {
+                await saveAdditions(remote, control, entryId, rows)
+                done()
+              })} /> : null}
             <ModelTable t={t} key={entryId} scopeKey={entry.id} models={serviceRows} batch={batchFor('selectorServices')}>
               {(row, check, picked) => <div key={row.key} className="ov-row vk-mcat-catalog-row" data-selected={picked || undefined}>
                 {check}
@@ -433,9 +439,6 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
             }} />
           <EntryMedia id={entry.id} t={t} view={view} admission={batchFor('mediaEntries')}
             expand={!accountModels.length} />
-          {base?.tokenPlan && <NativeCandidates key={'catalog/' + entry.id} provider={entry.id} t={t} remote={remote}
-            writable={view.writable && !busy} services={view.selectorServices} write={write}
-            configured={entry.routes.flatMap(route => route.group.models)} />}
           {!isPlan && base?.id !== 'tavily' && !group.models.length && <p className="ov-missing">{t('notConfigured')}</p>}
           {entry.routes.some(r => r.group.models.some(m => !m.serviceHidden)) && <ModelTable key={entry.id} t={t} models={accountModels}
             batch={batch} scopeKey={JSON.stringify([group.id, query])}

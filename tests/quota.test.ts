@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { parseQuota } from '../packages/accounts/quota.ts'
 import { platformQuota } from '../packages/accounts/deepseek.ts'
 import { UsageStore, walletLabel, windowFor } from '../packages/model-manager/usage-store.ts'
-import type { NativeRemote } from '../packages/harness/native.ts'
+import type { DirectoryRemote } from '../packages/harness/directory.ts'
 import type { UsageSpec } from '../packages/model-catalog/runtime.ts'
 
 const spec: UsageSpec = { providerId: 'minimax-cn', protocol: 'minimax.v1', path: '/v1/token_plan/remains',
@@ -73,7 +73,7 @@ test('bar and settings share one request, discard late data on credential change
   const off = store.attach({ $on(event: string, cb: (ns?: string) => void) {
     hooks.set(event, cb)
     return () => hooks.delete(event)
-  } } as unknown as NativeRemote)
+  } } as unknown as DirectoryRemote)
   t.after(off)
   let resolve!: (value: Response) => void
   const result = new Promise<Response>(done => { resolve = done })

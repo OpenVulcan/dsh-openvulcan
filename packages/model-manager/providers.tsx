@@ -253,7 +253,8 @@ export function Providers(props: Props) {
         {source && !initial && <div className="ov-actions">
           <button type="button" disabled={busy} onClick={() => add(source)}>{t('addAccount')}</button>
         </div>}
-        <ProviderEditor {...props} {...options} pi={pi} row={draft} busy={busy} lock={lock} />
+        <ProviderEditor {...props} {...options} pi={pi} row={draft} busy={busy} lock={lock}
+          managedModels={!!source?.modelApis?.length} />
       </>}
   </dialog>
 }
