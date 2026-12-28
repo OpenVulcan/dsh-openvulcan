@@ -10,6 +10,7 @@ import { envLocales, type EnvText } from '../../environment/locales.ts'
 import { SkillsPage } from '../../skills/page.tsx'
 import { skillLocales, type SkillText } from '../../skills/locales.ts'
 import { EnvironmentIcon, SkillsIcon } from '../../settings/page.tsx'
+import { installFeedback } from '../../settings/feedback.ts'
 import environmentLogo from '../icons/environment.png'
 import skillsLogo from '../icons/skills.png'
 import groupsLogo from '../icons/project-groups.png'
@@ -46,6 +47,7 @@ interface Client extends Navigation {
     bind(namespace: 'openvulcan-environment'): EnvText
     register(namespace: string, locales: Record<string, typeof en>): () => void
     bind(namespace: 'settings.webSearch'): import('../../model-manager/web-providers.tsx').WebText
+    bind(namespace: 'settings.account'): (key: 'contactUs') => string
     bind(namespace: string): Translate
   }
   slots: {
@@ -94,6 +96,8 @@ export function apply(ctx: Client & SettingsContext) {
     return () => sheet.remove()
   }, 'OpenVulcan component artwork')
   const t = ctx.locale.bind(section)
+  const account = ctx.locale.bind('settings.account')
+  ctx.effect(() => installFeedback(() => account('contactUs')), 'OpenVulcan feedback links')
   // DSH loads one client per package. Each subplugin has its own Cordis
   // lifetime, tied to its host registration rather than a second UI switch.
   // 一个包只加载一次客户端。各子插件跟随各自宿主注册项独立挂载和释放。

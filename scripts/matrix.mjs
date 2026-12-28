@@ -123,6 +123,8 @@ const modelButton = page => button(page, /^Select model/)
 
 async function settings(page) {
   await button(page, 'Account menu').click()
+  await page.locator('[role=menuitem] [data-ov-feedback=DSH]').waitFor()
+  assert.equal(await page.locator('[data-ov-feedback-row] [data-ov-feedback=OpenVulcan]').count(), 1)
   await page.getByRole('menuitem', {name: 'Settings', exact: true}).click()
   assert.equal(await button(page, 'OpenVulcan').count(), 0)
   await button(page, 'Models').click()

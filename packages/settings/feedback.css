@@ -1,0 +1,11 @@
+[role="menu"]:has([data-ov-feedback-row]) { width: max-content; }
+[data-ov-feedback] {
+  flex: none;
+  font-size: 11px;
+  line-height: 16px;
+  padding-inline: 5px;
+  border-radius: var(--dsw-radius-sm);
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  color: var(--vk-ink-2, var(--dsw-alias-label-secondary));
+}
+[data-ov-feedback="OpenVulcan"] { color: var(--vk-signal, var(--dsw-alias-state-business-primary)); }
