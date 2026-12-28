@@ -26,12 +26,11 @@ type Navigation = ConstructorParameters<typeof ModelWorkspace>[0]
 interface Client extends Navigation {
   inject(names: ['slots', 'locale', 'workspaces', 'contextMenus'], setup: (scope: Client & ProjectServices) => void): Feature
   inject(names: ['slots', 'settingsNavigation'], setup: (scope: Pick<Client, 'slots'> & { settingsNavigation: NonNullable<ReturnType<Navigation['get']>> }) => void): Feature
-  inject(names: ['layout', 'slots', 'locale'], setup: (scope: SettingsContext) => void): void
   configForms: {
     get(id: typeof section): GroupForm
     whileServed(names: string[], mount: () => () => void): () => void
   }
-  inject(names: ['theme', 'configForms', 'connection'], setup: (scope: AppearanceContext) => void): Feature
+  inject(names: ['theme', 'configForms'], setup: (scope: AppearanceContext) => void): Feature
   inject(names: ['slots', 'modelDirectories', 'configForms'], setup: (scope: Parameters<typeof installPicker>[0]) => void): void
   inject(names: string[], setup: (scope: Client) => void): Feature
   remote: ModelRemote
@@ -80,7 +79,7 @@ function shortcut(scope: Client, id: string, order: number, label: () => string,
   })
 }
 
-export function apply(ctx: Client) {
+export function apply(ctx: Client & SettingsContext) {
   ctx.effect(() => ctx.locale.register(section, languages), 'OpenVulcan locales')
   // A running DSH host can keep the previous package's icon exports after an upgrade.
   // 热更新后宿主可能仍按旧路径返回主包图标。只修正本包组件行，不影响导航或其他插件。
@@ -158,11 +157,11 @@ export function apply(ctx: Client) {
       id, target: 'workspace', order: 200, resolve: ({ workspaceId }) => store.menu(text, workspaceId),
     }), 'OpenVulcan workspace group menu')
   }))
-  feature('openvulcan-theme', () => ctx.inject(['theme', 'configForms', 'connection'], scope => installAppearance(scope, t)))
+  const settingsPage = installSettings(ctx, t)
+  feature('openvulcan-theme', () => ctx.inject(['theme', 'configForms'], scope => installAppearance(scope, t, settingsPage)))
   feature('openvulcan-model-manager', () => ctx.inject(
     ['remote', 'remote.settings', 'remote.models', 'remote.llm', 'remote.credentials', 'settingsSchema'],
     scope => installModels(scope, t)))
-  ctx.inject(['layout', 'slots', 'locale'], scope => installSettings(scope, t))
 }
 
 function installModels(ctx: Client, t: Translate) {

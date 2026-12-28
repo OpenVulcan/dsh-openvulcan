@@ -6,6 +6,9 @@
   html[data-ov-skin]:is([data-platform="darwin"], :not([data-fullscreen]))
     div:has(> [data-shell-overlay] [data-ov-workspace-bar]):not([data-sidebar-drawer]) {
     --ov-directory: clamp(212px, 18vw, 240px);
+    --ov-status-size: 26px;
+    --ov-status-start: max(var(--ov-rail-size), var(--ov-sidebar-width, 0px));
+    --ov-status-padding: 14px;
     --ov-directory-edge: calc(var(--ov-rail-size) + var(--ov-directory));
     --ov-fold-size: 28px;
     --ov-fold-start: max(calc(var(--ov-directory-edge) + 10px), var(--ov-mac-leading, 0px));
@@ -13,26 +16,45 @@
     > [data-shell-bottom]:has([data-ov-status]) {
       display: block !important;
       background: var(--vk-ground-2);
-      padding-left: max(var(--ov-rail-size), var(--ov-sidebar-width, 0px));
+      padding-left: var(--ov-status-start);
       overflow: hidden;
     }
     [data-ov-status] {
       display: flex;
       align-items: center;
-      gap: 18px;
-      height: 26px;
+      justify-content: flex-end;
+      height: var(--ov-status-size);
       border-top: 1px solid var(--vk-line);
       font-size: var(--ov-ui-caption, 12px);
       color: var(--vk-ink-2);
-      padding-inline: 14px;
-      > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-      > span:last-child { flex: none; }
-      [data-connection] {
-        flex: none;
-        margin-right: auto;
-        &::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; background: var(--vk-ink-3); }
-        &[data-connection="connected"]::before { background: var(--dsw-alias-state-success-primary); }
-        &[data-connection="disconnected"]::before { background: var(--dsw-alias-state-error-primary); }
+      padding-inline: var(--ov-status-padding);
+      > a {
+        display: inline-flex; align-items: center; gap: 6px; height: 100%;
+        color: inherit; white-space: nowrap; text-decoration: none;
+        &:hover, &:focus-visible { color: var(--vk-signal); }
+        &:focus-visible { outline-offset: -2px; }
+      }
+    }
+
+    /* Keep the actual DSH controls and their popover anchors in the session tree.
+       原生统计按钮和浮层仍由会话管理，只有底栏可见时才对齐到预留区域。 */
+    &:has(> [data-shell-bottom] [data-ov-status]):not(:has([data-global-panel])) {
+      /* DSH's transform hint makes the sticky seat the containing block for fixed children.
+         清除布局提示，让底栏统计按窗口定位，避免覆盖输入框。 */
+      [data-composer-seat]:has([data-composer-dock]) { will-change: auto; }
+      div:has(> [data-composer-dock] > [data-slot="conversation.composer.dock"]) { padding-bottom: 12px; }
+      [data-composer-dock]:has(> [data-slot="conversation.composer.dock"]) {
+        position: fixed;
+        bottom: 0;
+        left: calc(var(--ov-status-start) + var(--ov-status-padding) - 4px);
+        right: calc(var(--ov-repo-width) + 2 * var(--ov-status-padding));
+        height: var(--ov-status-size);
+        justify-content: flex-start;
+        gap: clamp(2px, 0.65vw, 12px);
+        min-height: 0;
+        padding: 0;
+        [data-composer-stat] { font-size: var(--ov-ui-caption, 12px); line-height: 20px; }
+        [data-composer-stat] > :is(button,span) { padding-inline: 4px; }
       }
     }
 

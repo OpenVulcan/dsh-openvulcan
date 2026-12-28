@@ -1,7 +1,8 @@
 import { Menu, Toast, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { settingsPanelId } from '../settings/navigation.ts'
-import manifest from '../openvulcan/package.json' with { type: 'json' }
+import { settingsPanelId, type settingsNavigation } from '../settings/navigation.ts'
+import { ModelsIcon } from '../settings/page.tsx'
+import { release, repository } from '../openvulcan/src/repository.ts'
 import { isVulcanTheme } from './themes.ts'
 import { QuickSettings, type QuickProps } from './quick-settings.tsx'
 import { connectSidebarTools } from './sidebar-tools.ts'
@@ -10,6 +11,7 @@ import type { AppearanceContext } from './appearance.tsx'
 
 interface Props extends QuickProps {
   layout: AppearanceContext['layout']
+  settingsPage: Pick<ReturnType<typeof settingsNavigation>, 'subscribe' | 'current'>
   panelName(id: string): string | undefined
   sidebar(key: 'toggle.open' | 'toggle.collapse'): string
   usePanelInfo<T>(read: (info: { activePanelId: string | null }) => T): T
@@ -125,6 +127,7 @@ export function WorkspaceBar(props: Props) {
   const desktop = root.hasAttribute('data-windows-titlebar')
   const active = usePanelInfo(info => info.activePanelId)
   const settings = active === settingsPanelId
+  const section = useSyncExternalStore(props.settingsPage.subscribe, props.settingsPage.current)
   const panel = settings ? 'settings' : active === 'plugins' || active === 'schedules' || active === 'forge-review' ? active : undefined
   const [folded, setFolded] = useState<string>()
   const collapsed = !!panel && folded === panel
@@ -168,7 +171,12 @@ export function WorkspaceBar(props: Props) {
           <path d="M5 14H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v1M9 8h11a2 2 0 0 1 2 2v11l-5-3H9a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2Z" />
         </svg>
       </button>
-      <button type="button" aria-label={t('settingsTitle')} title={t('settingsTitle')} aria-current={settings ? 'page' : undefined}
+      <button type="button" data-ov-models-shortcut="" aria-label={t('openModels')} title={t('openModels')}
+        aria-current={settings && section === 'models' ? 'page' : undefined}
+        disabled={!navigation()} onClick={() => { setFolded(undefined); navigation()?.open({ section: 'models' }) }}>
+        <ModelsIcon size={18} />
+      </button>
+      <button type="button" aria-label={t('settingsTitle')} title={t('settingsTitle')} aria-current={settings && section !== 'models' ? 'page' : undefined}
         disabled={!navigation()} onClick={() => navigation()?.open({ section: 'general' })}>
         <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
           <circle cx="12" cy="12" r="3.25" />
@@ -193,26 +201,26 @@ export function WorkspaceBar(props: Props) {
   </header>
 }
 
-interface StatusProps extends Pick<ProjectProps, 'useTheme' | 'useWorkspaces' | 'conversation'> {
-  hooks: { connectionState: unknown }
-  locale: Props['locale']
-  settingsText(key: 'connection.error' | 'connection.connecting' | 'connection.connected'): string
-  useConnectionState<T>(read: (state: 'connected' | 'connecting' | 'disconnected') => T): T
-  useSessions<T>(read: (state: { byId: Record<string, { id: string; retainedBy: { mainView?: number } }> }) => T): T
-}
-
-export function WorkspaceStatus({ locale, settingsText, conversation, useTheme, useConnectionState, useSessions, useWorkspaces }: StatusProps) {
-  useSyncExternalStore(useCallback(fn => locale.subscribe(fn), [locale]), () => locale.getSnapshot().revision)
+export function WorkspaceStatus({ useTheme }: Pick<ProjectProps, 'useTheme'>) {
   const enabled = useTheme(state => isVulcanTheme(state.active.id))
-  const connection = useConnectionState(state => state)
-  const session = useSessions(state => Object.values(state.byId).find(item => item.retainedBy.mainView)?.id)
-  const workspace = useWorkspaces(state => session && state.items.find(item => item.sessionIds.includes(session))?.title)
+  const link = useRef<HTMLAnchorElement>(null)
+  useLayoutEffect(() => {
+    const target = link.current
+    const frame = target?.closest('[data-shell-bottom]')?.parentElement
+    if (!target || !frame) return
+    const measure = () => frame.style.setProperty('--ov-repo-width', target.getBoundingClientRect().width + 'px')
+    const observer = new ResizeObserver(measure)
+    observer.observe(target)
+    measure()
+    return () => { observer.disconnect(); frame.style.removeProperty('--ov-repo-width') }
+  }, [enabled])
   if (!enabled) return null
   return <footer data-ov-status="">
-    <span role="status" data-connection={connection}>
-      {settingsText(connection === 'disconnected' ? 'connection.error' : `connection.${connection}`)}
-    </span>
-    {workspace && <span>{workspace === 'default-workspace' ? conversation('workspace.defaultName') : workspace}</span>}
-    <span>OpenVulcan v{manifest.version}</span>
+    <a ref={link} href={repository} target="_blank" rel="noopener noreferrer" title={repository}>
+      <svg width="14" height="14" aria-hidden="true" viewBox="0 0 16 16" fill="currentColor">
+        <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82A7.65 7.65 0 0 1 8 3.87c.68 0 1.36.09 2 .26 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
+      </svg>
+      {release}
+    </a>
   </footer>
 }

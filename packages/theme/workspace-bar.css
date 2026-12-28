@@ -184,6 +184,7 @@ html[data-ov-skin] {
     --ov-item-size: 36px;
     --ov-rail-gap: 6px;
     --ov-rail-step: calc(var(--ov-item-size) + var(--ov-rail-gap));
+    --ov-rail-bottom: calc(3 * var(--ov-rail-step));
     --ov-brand-start: max(calc(var(--ov-rail-size) + 12px), var(--ov-mac-leading, 0px));
     --ov-title-start: calc(max(var(--ov-rail-size), var(--ov-sidebar-width, 0px)) + 8px);
     --ov-title-end: calc(var(--ov-bar-controls) + 2 * var(--ov-command-size) + 20px);
@@ -208,10 +209,8 @@ html[data-ov-skin] {
         -webkit-app-region: no-drag;
         display: grid;
         place-items: center;
-        &:last-child {
-          margin-top: auto;
-          margin-bottom: calc(var(--ov-item-size) + 2 * var(--ov-rail-gap));
-        }
+        &[data-ov-models-shortcut] { margin-top: auto; }
+        &:last-child { margin-bottom: calc(var(--ov-item-size) + 2 * var(--ov-rail-gap)); }
       }
     }
     [data-slot="sidebar"] {
@@ -253,7 +252,7 @@ html[data-ov-skin] {
         left: 0;
         animation: none;
         top: calc(var(--ov-bar-height) + var(--ov-item-size) + 2 * var(--ov-rail-gap));
-        max-height: calc(100dvh - var(--ov-bar-height) - 3 * var(--ov-rail-step) - 2 * var(--ov-rail-gap) - var(--ov-shortcuts, 0px));
+        max-height: calc(100dvh - var(--ov-bar-height) - var(--ov-rail-step) - var(--ov-rail-bottom) - 2 * var(--ov-rail-gap) - var(--ov-shortcuts, 0px));
         overflow: hidden auto;
         scrollbar-width: none;
         width: var(--ov-rail-size);
@@ -479,7 +478,7 @@ html[data-ov-skin] {
       [data-slot="sidebar"] div:has(> [data-slot="sidebar.workspaces"]) {
         position: fixed;
         left: var(--ov-rail-gap);
-        bottom: calc(2 * var(--ov-rail-step) + var(--ov-rail-gap));
+        bottom: calc(var(--ov-rail-bottom) + var(--ov-rail-gap));
         width: var(--ov-item-size);
         height: var(--ov-shortcuts);
         animation: none;

@@ -1,6 +1,6 @@
 import { useCallback, useState, useSyncExternalStore, type ComponentType } from 'react'
 import { section } from '../core/catalog.ts'
-import type { SettingsContext } from '../settings/navigation.ts'
+import type { SettingsContext, settingsNavigation } from '../settings/navigation.ts'
 import type { Translate } from '../model-manager/locales.ts'
 import { connectTheme, saveAppearance, type Form, type ThemeContext } from './controller.ts'
 import { VULCAN_THEME_IDS, type Appearance, type VulcanThemeId } from './options.ts'
@@ -15,7 +15,6 @@ import settings from './vulcan-settings.css'
 type Props = { form: Form<Appearance>; t: Translate }
 export interface AppearanceContext extends ThemeContext, Pick<SettingsContext, 'layout'> {
   effect(setup: () => () => void, label: string): void
-  connection: { state: unknown }
   theme: ThemeContext['theme'] & { setFontSize(role: 'text', px: number): void }
   locale: Omit<SettingsContext['locale'], 'getSnapshot'> & {
     getSnapshot(): { revision: number; active: string; locales: readonly { id: string; label: string }[] }
@@ -24,7 +23,6 @@ export interface AppearanceContext extends ThemeContext, Pick<SettingsContext, '
     bind(name: 'settings.theme'): (key: 'fontSize.text.title') => string
     bind(name: 'conversation'): (key: 'workspace.defaultName') => string
     bind(name: 'sidebar'): (key: 'toggle.open' | 'toggle.collapse') => string
-    bind(name: 'settings'): (key: 'connection.error' | 'connection.connecting' | 'connection.connected') => string
   }
   get(name: 'settingsNavigation'): { open(target: { section: string }): void } | undefined
   slots: {
@@ -93,7 +91,7 @@ function StyleRow({ form, t }: Props) {
   </fieldset>
 }
 
-export function installAppearance(ctx: AppearanceContext, t: Translate) {
+export function installAppearance(ctx: AppearanceContext, t: Translate, settingsPage: ReturnType<typeof settingsNavigation>) {
   const form = ctx.configForms.get<Appearance>(section)
   ctx.effect(() => {
     const sheet = document.createElement('style')
@@ -107,16 +105,14 @@ export function installAppearance(ctx: AppearanceContext, t: Translate) {
   const sidebar = ctx.locale.bind('sidebar')
   const languageText = ctx.locale.bind('settings.locale')
   const fontText = ctx.locale.bind('settings.theme')
-  const settingsText = ctx.locale.bind('settings')
   const panelName = (id: string) => {
     const label = ctx.slots.entriesOfSlot('sidebar.panellist').find(entry => entry.options.id === id)?.options.label
     return typeof label === 'function' ? label() : label
   }
   // shell.bottom has one occupant. A host contribution with default priority wins.
   // 底栏是单占位插槽，优先使用宿主已有的实现。
-  ctx.slots.inject('shell.bottom', () => ctx.slots.register<Parameters<typeof WorkspaceStatus>[0], 'useConnectionState' | 'useTheme' | 'useSessions' | 'useWorkspaces'>({
-    name: 'shell.bottom', priority: 100,
-    inject: () => ({ hooks: { connectionState: ctx.connection.state }, settingsText, conversation, locale: ctx.locale }),
+  ctx.slots.inject('shell.bottom', () => ctx.slots.register<Parameters<typeof WorkspaceStatus>[0], 'useTheme'>({
+    name: 'shell.bottom', priority: 100, inject: () => ({}),
   }, WorkspaceStatus))
   const actions = 'conversation.session.header.actions'
   ctx.slots.inject(actions, () => ctx.slots.register<Parameters<typeof WorkspaceProject>[0], 'sessionId' | 'useTheme' | 'useWorkspaces'>({
@@ -127,7 +123,7 @@ export function installAppearance(ctx: AppearanceContext, t: Translate) {
     name: 'shell.overlay', id: 'openvulcan-workspace-bar', order: 0,
     inject: () => ({
       form, t, sidebar, panelName, layout: ctx.layout, locale: ctx.locale, navigation: () => ctx.get('settingsNavigation'),
-      theme: ctx.theme, languageText, fontText,
+      theme: ctx.theme, languageText, fontText, settingsPage,
     }),
   }, WorkspaceBar))
   const name = 'settings.general.item'

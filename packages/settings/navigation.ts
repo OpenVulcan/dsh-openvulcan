@@ -121,8 +121,8 @@ export function settingsNavigation(ctx: SettingsContext) {
 
 export function installSettings(ctx: SettingsContext, t: Translate) {
   const { slots } = ctx
+  const navigation = settingsNavigation(ctx)
   slots.inject('main', () => {
-    const navigation = settingsNavigation(ctx)
     const page = slots.register({
       name: 'main', key: settingsPanelId,
       children: { [actionSlot]: { kind: 'list', scope: 'root' }, [modelsSlot]: { kind: 'list', scope: 'root' },
@@ -134,4 +134,5 @@ export function installSettings(ctx: SettingsContext, t: Translate) {
     const shell = slots.inject('settings.header', navigation.connect)
     return () => { shell(); actions(); page() }
   })
+  return navigation
 }

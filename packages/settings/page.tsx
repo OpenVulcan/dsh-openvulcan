@@ -24,6 +24,10 @@ const paths: Record<string, string> = {
   general: 'M3 6h5m4 0h9M3 12h11m4 0h3M3 18h4m4 0h10M12 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm6 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm-7 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z',
 }
 
+export function ModelsIcon({ size }: { size: number }) {
+  return <Icon name="models" size={size} />
+}
+
 export function EnvironmentIcon({ size }: { size: number }) {
   return <Icon name="openvulcan-environment" size={size} />
 }
