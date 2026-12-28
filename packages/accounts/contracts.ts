@@ -101,6 +101,7 @@ export interface Challenge {
   step?: number
 }
 export interface AccountDirectory {
+  pendingPlan?: { id: string; authorizationUrl: string }
   sources: AccountSource[]
   accounts: AccountRow[]
   challenge?: Challenge

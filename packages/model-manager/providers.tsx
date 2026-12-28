@@ -9,7 +9,7 @@ import { ProviderIcon } from './icon.tsx'
 import type { Translate } from './locales.ts'
 import { ProviderEditor } from './provider-editor.tsx'
 import { accounts, Login } from './accounts.tsx'
-import { AccountControls, type usePlan } from './plan.tsx'
+import { AccountControls, planOwner, signInLink, usePlan } from './plan.tsx'
 
 interface Props {
   t: Translate
@@ -38,6 +38,8 @@ export function Providers(props: Props) {
   const [familyId, setFamily] = useState(props.family)
   const [device, setDevice] = useState(false)
   const [loginId, track] = useState<string>()
+  const [planDraft, setPlanDraft] = useState<string | null>(null)
+  const addition = usePlan(planDraft)
   const [target, select] = useState(props.account?.id ?? initial?.route.provider)
   const [query, search] = useState('')
   const [label, setLabel] = useState('')
@@ -80,6 +82,14 @@ export function Providers(props: Props) {
   useEffect(() => {
     if (chat && plan.status?.signedIn) done(planId)
   }, [chat, plan.status?.signedIn, done])
+  useEffect(() => {
+    if (!planDraft || !addition.status) return
+    if (addition.status.signedIn) done(planId, false, planDraft)
+    else if (!addition.status.pending) {
+      fail(!!addition.status.problem)
+      setPlanDraft(null)
+    }
+  }, [planDraft, addition.status, done])
 
   useEffect(() => {
     if (pending?.addition) {
@@ -118,7 +128,8 @@ export function Providers(props: Props) {
     fail(false)
   }
   function dismiss() {
-    if (busy || (chat && plan.busy)) return
+    if (busy || addition.busy || (chat && plan.busy)) return
+    if (planDraft) void addition.run('cancel')
     if (chat && plan.status?.pending) void plan.run('cancel')
     close()
   }
@@ -131,7 +142,7 @@ export function Providers(props: Props) {
       if (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom) dismiss()
     }}>
     <div className="ov-heading">
-      {!pending && !initial && !props.account && ((family && !props.family) || target !== undefined) && <button type="button" aria-label={t('back')}
+      {!pending && !planDraft && !initial && !props.account && ((family && !props.family) || target !== undefined) && <button type="button" aria-label={t('back')}
         disabled={busy || (chat && (plan.busy || plan.status?.pending))} onClick={back}>←</button>}
       <h2>{title}</h2>
       <button type="button" disabled={busy} aria-label={t('close')} onClick={dismiss}>×</button>
@@ -166,7 +177,10 @@ export function Providers(props: Props) {
         </button>)}
       </div>
       {!families.size && needle && <p>{t('noResults')}</p>}
-    </> : pending?.addition ? <fieldset className="ov-account-login" disabled={busy}>
+    </> : planDraft ? <fieldset className="ov-account-login">
+      <strong>{label}</strong>
+      <AccountControls t={t} plan={addition} />
+    </fieldset> : pending?.addition ? <fieldset className="ov-account-login" disabled={busy}>
       <strong>{pending.addition.label}</strong>
       <Login view={pending} t={t} run={async body => {
         if (busy) return false
@@ -190,9 +204,17 @@ export function Providers(props: Props) {
       fail(false)
       try {
         const request = accounts({ action: 'add', provider: managed.id, binding: managed.binding,
+          ...(managed.id === planId && { owner: planOwner, language: t('languageTag') }),
           label, method: useDevice ? 'oauth' : undefined, key: managed.key && !useDevice && key ? key : undefined })
         setKey('')
         const next = await request
+        if (managed.id === planId) {
+          if (!next.pendingPlan) throw new Error('ChatGPT sign-in unavailable.')
+          const url = signInLink(next.pendingPlan.authorizationUrl)
+          setPlanDraft(next.pendingPlan.id)
+          window.open(url, '_blank', 'noopener,noreferrer')
+          return
+        }
         if (useDevice) {
           if (next.challenge?.addition?.provider !== managed.id) throw new Error('Device sign-in unavailable.')
           track(next.challenge.id)
@@ -220,7 +242,7 @@ export function Providers(props: Props) {
       </label>}
       <div className="ov-actions">
         <button className="ov-primary" type="submit" disabled={busy || !label.trim() || (requiresKey && !key.trim())}>
-          {t(useDevice ? 'accountContinue' : 'addAccount')}</button>
+          {t(useDevice || managed.id === planId ? 'accountContinue' : 'addAccount')}</button>
       </div>
       {failed ? <p role="alert">{t('accountFail')}</p> :
         loginId && info?.failed === loginId && useDevice && <p role="alert">{t('loginFailed')}</p>}

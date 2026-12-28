@@ -3,9 +3,15 @@ import { planId, planName, route, type Action, type PlanStatus } from '../provid
 import type { Provider } from '../core/catalog.ts'
 import type { Translate } from './locales.ts'
 
-const owner = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
+export const planOwner = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
 
-export function usePlan(account?: string) {
+export function signInLink(value: string) {
+  const url = new URL(value)
+  if (url.origin !== 'https://auth.openai.com' || url.pathname !== '/api/accounts/authorize') throw new Error()
+  return value
+}
+
+export function usePlan(account?: string | null) {
   const [status, setStatus] = useState<PlanStatus>()
   const [link, setLink] = useState<string>()
   const [busy, setBusy] = useState(false)
@@ -13,7 +19,7 @@ export function usePlan(account?: string) {
   const sequence = useRef(0)
   const changing = useRef(false)
   const run = useCallback(async (action: Action, registration?: string, language?: string) => {
-    if (changing.current) return
+    if (account === null || changing.current) return
     const current = ++sequence.current
     if (action !== 'status') {
       changing.current = true
@@ -22,7 +28,7 @@ export function usePlan(account?: string) {
     try {
       const result = await fetch(route + action, {
         method: 'POST', cache: 'no-store', redirect: 'error',
-        headers: { 'X-OpenVulcan': '1', 'X-OpenVulcan-Login-Owner': owner,
+        headers: { 'X-OpenVulcan': '1', 'X-OpenVulcan-Login-Owner': planOwner,
           ...(language && { 'X-OpenVulcan-Language': language }),
           ...(registration ? { 'X-OpenVulcan-Registration': registration } : {}),
           ...(account && { 'X-OpenVulcan-Account': account }) },
@@ -34,9 +40,7 @@ export function usePlan(account?: string) {
       setStatus(next)
       if (!next.pending || !authorizationUrl) setLink(undefined)
       if (authorizationUrl) {
-        const url = new URL(authorizationUrl)
-        if (url.origin !== 'https://auth.openai.com' || url.pathname !== '/api/accounts/authorize') throw new Error()
-        setLink(authorizationUrl)
+        setLink(signInLink(authorizationUrl))
         if (action === 'start') window.open(authorizationUrl, '_blank', 'noopener,noreferrer')
       }
       return true
@@ -52,6 +56,12 @@ export function usePlan(account?: string) {
   }, [account])
 
   useEffect(() => {
+    if (account === null) {
+      setStatus(undefined)
+      setLink(undefined)
+      setFailed(false)
+      return
+    }
     const refresh = () => void run('status')
     refresh()
     window.addEventListener('focus', refresh)
@@ -59,7 +69,7 @@ export function usePlan(account?: string) {
       sequence.current++
       window.removeEventListener('focus', refresh)
     }
-  }, [run])
+  }, [run, account])
   useEffect(() => {
     if (!status?.pending || busy || failed) return
     const timer = setTimeout(() => void run('status'), 1000)

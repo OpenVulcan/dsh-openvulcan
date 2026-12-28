@@ -3,7 +3,7 @@ import type { Provider } from '@earendil-works/pi-ai'
 import { credentialKey, normalizeApiKey } from '@deepseek-ai/dsh-credentials'
 import { isEnabled, type Visibility } from '../core/catalog.ts'
 import { planListing } from '../provider-chatgpt/adapter.ts'
-import type { PlanAccount } from '../provider-chatgpt/account.ts'
+import { loginLifetime, type PlanAccount } from '../provider-chatgpt/account.ts'
 import { planId } from '../provider-chatgpt/contracts.ts'
 import { object } from '../provider-chatgpt/protocol.ts'
 import { goSupplementId, accountPath, usagePath, platformUsage, type AccountDirectory } from './contracts.ts'
@@ -24,9 +24,19 @@ interface Mounted {
   dispose(): void
 }
 
-export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row: Profile) => { plan: PlanAccount; dispose(): void },
+interface PlanRoute { plan: PlanAccount; activate(): void; dispose(): void }
+
+export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row: Profile, firstGrant?: () => Promise<void>) => PlanRoute,
   flags: () => Visibility) {
   const mounted = new Map<string, Mounted>()
+  const pending = new Map<string, { owner: string; route: PlanRoute; timer: NodeJS.Timeout }>()
+  function release(id: string, keep = false) {
+    const draft = pending.get(id)
+    if (!draft) return
+    clearTimeout(draft.timer)
+    pending.delete(id)
+    if (!keep) draft.route.dispose()
+  }
   const login = new ProviderLogin()
   const store = ctx.credentials
   let disposed = false
@@ -55,7 +65,11 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
     }
     if (previous) unmount(row.id)
     if (row.provider === planId) {
-      mounted.set(row.id, { profile: row, snapshot, ...mountPlan(row) })
+      const route = pending.get(row.id)?.route ?? mountPlan(row)
+      try { route.activate() }
+      catch (error) { route.dispose(); throw error }
+      mounted.set(row.id, { profile: row, snapshot, ...route })
+      release(row.id, true)
       return
     }
     if (source.gateway?.models.length === 0) {
@@ -107,6 +121,7 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
   }
 
   async function command(body: Record<string, unknown>): Promise<AccountDirectory> {
+    let pendingPlan: AccountDirectory['pendingPlan']
     const available = sources(ctx, catalog)
     const { rows, names, native } = await accountRecords(store, available)
     const ownsRecord = (source: Pick<Source, 'id' | 'reference' | 'managed'>) => native.has(source.id) && source.reference === undefined &&
@@ -137,6 +152,41 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
         const device = body.method === 'oauth'
         if (source.deviceLogin && !device && !value) throw new Error('Missing API key.')
         if (body.method !== undefined && (!device || !source.deviceLogin || value || login.challenge)) throw new Error('Invalid sign-in.')
+        if (source.id === planId) {
+          const owner = body.owner
+          if (typeof owner !== 'string' || !/^[a-f0-9]{32}$/.test(owner)) throw new Error('Missing sign-in owner.')
+          for (const [id, draft] of pending) {
+            if (draft.owner !== owner) continue
+            if (draft.route.plan.committing) throw new Error('Sign-in in progress.')
+            release(id)
+          }
+          const row = newProfile(source.id, source.binding, name(source.id))
+          // Keep the OAuth listener private until both identity and account name are confirmed.
+          // 登录期间只保留临时授权监听，确认身份并复核名称后才公开账号。
+          const route = mountPlan(row, () => serialize(async () => {
+            const current = sources(ctx, catalog)
+            const live = current.find(s => s.id === row.provider && s.binding === row.binding)
+            const records = await accountRecords(store, current)
+            if (!live || !pending.has(row.id) || disposed || !ctx.settings.writable) throw new Error('Login target changed.')
+            uniqueName(records.rows, records.names, row.provider, row.label)
+            await saveNew(store, row)
+            try {
+              if (disposed || !pending.has(row.id)) throw new Error('Login canceled.')
+              mount(row, live)
+            } catch (error) { await remove(store, row.id); throw error }
+          }))
+          try {
+            const result = await route.plan.command('start', undefined, owner, typeof body.language === 'string' ? body.language : undefined)
+            if (!result.authorizationUrl || disposed) throw new Error('Cannot start sign-in.')
+            const timer = setTimeout(() => {
+              if (!route.plan.committing) release(row.id)
+            }, loginLifetime + 30_000)
+            timer.unref()
+            pending.set(row.id, { owner, route, timer })
+            pendingPlan = { id: row.id, authorizationUrl: result.authorizationUrl }
+          } catch (error) { route.dispose(); throw error }
+          break
+        }
         if (device) {
           // Wait outside the command queue. Recheck the binding and name before a single credential write.
           // 授权等待不占用命令队列，写入账号和凭据前重新确认入口及名称。
@@ -248,7 +298,7 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
         const planModels = item?.plan?.models.map(planListing)
         return { id: row.id, provider: row.provider, label: row.label, ready, blocked: !item, planModels, hasKey: auth?.type === 'api_key' }
       })),
-      challenge: login.challenge, failed: login.failed,
+      pendingPlan, challenge: login.challenge, failed: login.failed,
     }
   }
 
@@ -272,6 +322,7 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
   ctx.effect(() => () => {
     disposed = true
     login.cancel()
+    for (const id of pending.keys()) release(id)
     for (const id of mounted.keys()) unmount(id)
   }, 'OpenVulcan accounts')
   ctx.inject(['connection'], child => {
@@ -321,6 +372,11 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
     refresh,
     service: (id: string) => mounted.get(id)?.profile.provider ?? id,
     lookup: (id: string) => mounted.get(id)?.plan,
+    pendingPlan(id: string, owner: string | undefined) {
+      const draft = pending.get(id)
+      return draft && draft.owner === owner ? draft.route.plan : undefined
+    },
+    releasePlan: (id: string) => release(id),
     plans: () => [...mounted.values()].flatMap(item => item.plan ? [item.plan] : []),
   }
 }

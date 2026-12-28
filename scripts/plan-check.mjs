@@ -58,6 +58,19 @@ export async function login(page, home, { onlyLogin = false } = {}) {
   assert.equal(await card.locator('.vk-ms-usage-facts').count(), 0)
   await page.screenshot({ path: join(home, 'plan.png') })
   if (onlyLogin) return
+  const label = 'Pending ChatGPT account'
+  await click(page.locator('[data-service=openvulcan-chatgpt]'), 'Add account')
+  const dialog = page.locator('dialog.ov-modal[open]')
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await dialog.getByLabel('Account name').fill(label)
+    await dialog.locator('button[type=submit]').click()
+    await link.waitFor()
+    assert(!readFileSync(join(home, '.credentials.yaml'), 'utf8').includes(label))
+    await click(dialog, 'Cancel')
+    await link.waitFor({ state: 'hidden' })
+  }
+  await click(dialog, 'Close')
+  assert(!readFileSync(join(home, '.credentials.yaml'), 'utf8').includes(label))
   await checkLibrary(page, home)
   await toggle(page).click()
   await page.getByRole('switch', { name, checked: false }).waitFor()

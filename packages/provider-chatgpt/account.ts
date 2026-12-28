@@ -8,7 +8,7 @@ import type { Catalog } from '../model-catalog/runtime.ts'
 import type { Action, PlanModel, PlanStatus } from './contracts.ts'
 
 const installation = credentialKey('openvulcan', 'installation')
-const loginLifetime = 5 * 60_000
+export const loginLifetime = 5 * 60_000
 const refreshMargin = 3 * 60_000
 const callbackPath = '/auth/callback'
 
@@ -71,7 +71,8 @@ export class PlanAccount {
 
   constructor(private readonly storage: Store, private readonly supported: ReadonlySet<string>,
     private readonly notify: () => void, private readonly catalog?: Pick<Catalog, 'provider'>,
-    private readonly account = credentialKey('openvulcan', 'chatgpt')) {
+    private readonly account = credentialKey('openvulcan', 'chatgpt'),
+    private onFirstGrant?: () => Promise<void>) {
     this.ready = this.load()
   }
 
@@ -222,6 +223,15 @@ export class PlanAccount {
         return { kind: 'grant', payload: { grant,
           registrations: [registration, ...registrations.filter(r => r.client !== grant.client)] } }
       })
+      if (this.onFirstGrant) {
+        try {
+          await this.onFirstGrant()
+          this.onFirstGrant = undefined
+        } catch (error) {
+          await this.storage.deleteRecord(this.account)
+          throw error
+        }
+      }
       this.registrations = saved(updated).registrations
       if (this.lifetime.signal.aborted) return
       this.replace(grant)
@@ -288,6 +298,7 @@ export class PlanAccount {
   }
 
   get subject() { return this.grant?.subject }
+  get committing() { return !!this.login?.committing }
   get generation() { return this.version }
   get signal() { return this.lifetime.signal }
 

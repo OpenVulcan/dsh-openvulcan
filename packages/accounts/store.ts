@@ -2,6 +2,7 @@ import type { Credential, CredentialStore } from '@earendil-works/pi-ai'
 import { credentialKey, credentialKeyId, credentialKeyScope, type CredentialProvider, type CredentialRecord } from '@deepseek-ai/dsh-credentials'
 import { randomUUID } from 'node:crypto'
 import { object } from '../provider-chatgpt/protocol.ts'
+import { planId } from '../provider-chatgpt/contracts.ts'
 import { isMiniMax } from './minimax.ts'
 import { isStepPlan, accountPrefix, originalScope, type AccountSource } from './contracts.ts'
 
@@ -67,8 +68,9 @@ export async function accountRecords(store: Store, sources: (AccountSource & { l
     if (!record) continue
     if (owner === scope) {
       const { profile, auth } = saved(id, record)
-      // Old MiniMax device flows wrote a placeholder before authorization.
-      // 旧版 MiniMax 登录会预写空账号，读取时忽略，不改写用户凭据。
+      // Ignore legacy placeholders. A disconnected plan still has a registration record.
+      // 略过旧版未完成登录的空记录，已断开的套餐账号仍保留注册记录。
+      if (profile.provider === planId && !await store.readRecord(planKey(id))) continue
       if ((isMiniMax(profile.provider) || isStepPlan(profile.provider)) && !auth) continue
       const source = sources.find(s => s.id === profile.provider)
       rows.push(source?.legacyBinding && source.legacyBinding === profile.binding ? { ...profile, binding: source.binding } : profile)
@@ -93,6 +95,10 @@ export function add(store: Store, provider: string, binding: string, name: unkno
 }
 
 export async function saveNew(store: Store, row: Profile, auth?: Credential, signal?: AbortSignal) {
+  if (row.provider === planId) {
+    const record = await store.readRecord(planKey(row.id))
+    if (record?.kind !== 'grant' || !object(record.payload) || !object(record.payload.grant)) throw new Error('Missing ChatGPT grant.')
+  }
   if ((isMiniMax(row.provider) || isStepPlan(row.provider)) && !auth) throw new Error('Provider requires credentials.')
   await store.modifyRecord(key(row.id), async prior => {
     signal?.throwIfAborted()

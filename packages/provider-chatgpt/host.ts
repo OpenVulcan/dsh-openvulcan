@@ -25,7 +25,7 @@ export function installPlan(ctx: Context, flags: () => Visibility, windows: () =
   const planLimit = (session: string | undefined, model: string, window: number) =>
     (session && sessionLimit(ctx, session, planId + '/' + model, window)) || threshold()
   const adapter = new PlanAdapter(ctx, account, flags, windows, planLimit)
-  const other = installAccounts(ctx, catalog, row => {
+  const other = installAccounts(ctx, catalog, (row, firstGrant) => {
     let version = 0
     const plan = new PlanAccount(ctx.credentials, supported, () => {
       if (plan.generation !== version) {
@@ -33,11 +33,12 @@ export function installPlan(ctx: Context, flags: () => Visibility, windows: () =
         secondary.turns.clear()
       }
       ctx.emit('llm/models-updated', row.id)
-    }, catalog, planKey(row.id))
+    }, catalog, planKey(row.id), firstGrant)
     const secondary = new PlanAdapter(ctx, plan, flags, windows, planLimit, row.id, 'ChatGPT · ' + row.label)
     secondary.providerInfo = () => ({ id: row.id, name: 'ChatGPT · ' + row.label })
-    const unregister = ctx.llm.registerAdapter([row.id], secondary)
-    return { plan, dispose() { plan.dispose(); unregister() } }
+    let unregister: (() => void) | undefined
+    return { plan, activate() { unregister = ctx.llm.registerAdapter([row.id], secondary) },
+      dispose() { plan.dispose(); unregister?.() } }
   }, flags)
   installPressure(ctx, other.service)
   installInline(ctx, id => (id === planId ? account : other.lookup(id))?.subject)
@@ -52,11 +53,14 @@ export function installPlan(ctx: Context, flags: () => Visibility, windows: () =
           if (request.headers.get('x-openvulcan') !== '1') return new Response(null, { status: 403 })
           const headers = { 'Cache-Control': 'no-store' }
           const id = request.headers.get('x-openvulcan-account')
-          const selected = id === null ? account : other.lookup(id)
+          const owner = request.headers.get('x-openvulcan-login-owner') ?? undefined
+          const selected = id === null ? account : other.lookup(id) ??
+            (action === 'status' || action === 'cancel' ? other.pendingPlan(id, owner) : undefined)
           if (!selected || (id !== null && action !== 'status' && !ctx.settings.writable)) return new Response(null, { status: 409, headers })
           try {
             const status = await selected.command(action, request.headers.get('x-openvulcan-registration') ?? undefined,
-              request.headers.get('x-openvulcan-login-owner') ?? undefined, request.headers.get('x-openvulcan-language') ?? undefined)
+              owner, request.headers.get('x-openvulcan-language') ?? undefined)
+            if (id && !status.pending && !status.signedIn) other.releasePlan(id)
             return Response.json({ ...status, models: status.models.map(planListing) }, { headers })
           }
           catch { return new Response(null, { status: 409, headers }) }

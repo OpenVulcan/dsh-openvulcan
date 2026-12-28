@@ -4,7 +4,8 @@ import { credentialKey, type CredentialKey, type CredentialProvider, type Creden
 import type { Provider } from '@earendil-works/pi-ai'
 import { localAuth, ProviderLogin } from '../packages/accounts/login.ts'
 import { PlatformLogin, platformKey } from '../packages/accounts/deepseek.ts'
-import { accountRecords, add, isolated, label, newProfile, remove, rename, saveNew, setOriginalName } from '../packages/accounts/store.ts'
+import { accountRecords, add, isolated, label, newProfile, planKey, remove, rename, saveNew, setOriginalName } from '../packages/accounts/store.ts'
+import { planId } from '../packages/provider-chatgpt/contracts.ts'
 import { codexId } from '../packages/accounts/contracts.ts'
 import { accountUsage, codexUsage as queryCodex, UsageLoginRequired as CodexLoginRequired, parseUsage } from '../packages/accounts/usage.ts'
 import type { Source } from '../packages/accounts/native.ts'
@@ -27,6 +28,18 @@ function memory() {
   } satisfies Pick<CredentialProvider, 'listRecords' | 'readRecord' | 'describeRecord' | 'deleteRecord' | 'modifyRecord'>
   return { store, data }
 }
+
+test('plan profiles require a grant and legacy placeholders do not reserve a name', async () => {
+  const { store, data } = memory()
+  const row = newProfile(planId, planId, 'Demo')
+  await assert.rejects(saveNew(store, row))
+  assert.equal(data.size, 0)
+  data.set(credentialKey('openvulcan-accounts', row.id), { kind: 'grant',
+    payload: { version: 1, provider: planId, binding: planId, name: row.label } })
+  assert.deepEqual((await accountRecords(store, [])).rows, [])
+  data.set(planKey(row.id), { kind: 'grant', payload: { registrations: [{ id: 'registered' }] } })
+  assert.deepEqual((await accountRecords(store, [])).rows, [row])
+})
 
 test('usage selects explicit references, native records and isolated accounts without borrowing credentials', async t => {
   const { store, data } = memory()
