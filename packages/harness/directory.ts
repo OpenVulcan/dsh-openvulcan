@@ -1,6 +1,7 @@
 import type { Model, Provider } from '../core/catalog.ts'
 import { originalAccountId, type AccountDirectory } from '../accounts/contracts.ts'
-import { accountEnabled, isEnabled, modelKey } from '../core/catalog.ts'
+import { accountEnabled, isEnabled, modelKey, serviceAdmitted } from '../core/catalog.ts'
+import { serviceFor } from '../core/thresholds.ts'
 import type { Remote, Snapshot } from './settings.ts'
 
 export interface NativeModel {
@@ -40,13 +41,24 @@ export interface Group extends Provider {
   models: LibraryRow[]
 }
 
+export interface ModelLibrary {
+  groups: readonly Provider[]
+  inputs: ReadonlyMap<string, readonly string[]>
+}
+
 export function groupsFor(directory: Directory, managed: readonly Provider[], view: Snapshot,
-  inputs: ReadonlyMap<string, readonly string[]> = new Map(), info?: AccountDirectory): Group[] {
-  const own = new Map(managed.map(p => [p.id, p]))
+  library?: ModelLibrary, info?: AccountDirectory): Group[] {
+  const own = new Map<string, Directory['groups'][number]>(managed.map(p => [p.id, p]))
   const live = new Map(directory.groups.map(group => [group.id, group]))
-  const others = directory.groups.filter(group => !own.has(group.id))
-  return [...managed, ...others].map(provider => {
+  // Only the live catalog confers availability. The manager can still restore
+  // the last disabled model of a provider after its public group disappears.
+  // 展示清单不授予可用状态。即使整个分组已从宿主目录消失，用户仍可重新开启模型。
+  for (const provider of [...library?.groups ?? [], ...directory.groups]) {
+    if (!own.has(provider.id)) own.set(provider.id, provider)
+  }
+  return [...own.values()].map(provider => {
     const listed = new Map(live.get(provider.id)?.models.map(model => [model.id, model]))
+    const service = serviceFor(provider.id, info)
     const active = accountEnabled(view.modelAccounts, provider.id, originalAccountId(provider.id, info))
     return {
       id: provider.id,
@@ -56,8 +68,9 @@ export function groupsFor(directory: Directory, managed: readonly Provider[], vi
         const key = modelKey(provider, model)
         return {
           key, id: model.id, name: model.name, description: model.description ?? model.id,
-          inputModalities: inputs.get(key) ?? model.inputModalities,
+          inputModalities: library?.inputs.get(key) ?? model.inputModalities,
           accountEnabled: active,
+          serviceHidden: !serviceAdmitted(view.selectorServices, service, model.id),
           visible: isEnabled(view.models, key),
           available: !!entry, reasoning: entry?.reasoning,
           isDefault: directory.default.provider === provider.id && directory.default.model === model.id,
@@ -68,13 +81,26 @@ export function groupsFor(directory: Directory, managed: readonly Provider[], vi
 }
 
 export const detailsPath = '/api/openvulcan/models/details'
-export async function readInputs(signal: AbortSignal) {
+async function readListing(action: 'inputs' | 'library', signal: AbortSignal) {
   const response = await fetch(detailsPath, {
     method: 'POST', headers: { 'X-OpenVulcan': '1', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action: 'inputs' }), signal, cache: 'no-store', redirect: 'error',
+    body: JSON.stringify({ action }), signal, cache: 'no-store', redirect: 'error',
   })
-  if (!response.ok) throw new Error('Cannot read model inputs.')
-  return new Map<string, readonly string[]>(await response.json())
+  if (!response.ok) throw new Error('Cannot read model ' + action + '.')
+  return response.json()
+}
+
+export async function readInputs(signal: AbortSignal) {
+  return new Map<string, readonly string[]>(await readListing('inputs', signal))
+}
+
+export async function readLibrary(signal: AbortSignal): Promise<ModelLibrary> {
+  const groups: Provider[] = await readListing('library', signal)
+  const inputs = new Map<string, readonly string[]>()
+  for (const provider of groups) for (const model of provider.models) {
+    if (model.inputModalities?.length) inputs.set(modelKey(provider, model), model.inputModalities)
+  }
+  return { groups, inputs }
 }
 
 export interface ModelDetails {

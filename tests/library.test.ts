@@ -213,6 +213,18 @@ test('stale models, unsupported reasoning, inherited effort and read-only profil
   assert.equal(writes.length, 0)
 })
 
+test('the management library retains a whole withdrawn group without advertising it to selectors', () => {
+  const published = { ...directory, groups: [] }
+  const library = { groups: [external], inputs: new Map() }
+  const groups = groupsFor(published, [], snapshot, library)
+  const row = groups.find(group => group.id === external.id)?.models.find(m => m.id === model.id)
+  assert(row && !row.visible && !row.available && row.isDefault)
+  assert.deepEqual(pickerGroups(published.groups, snapshot.models), [])
+  const restored = groupsFor(directory, [], { ...snapshot, models: {} }, library)
+  const active = restored.find(group => group.id === external.id)?.models.filter(m => m.visible && m.available)
+  assert.equal(active?.length, 1)
+})
+
 test('a conflicting default change is never replayed against newer settings', async () => {
   const { remote } = session()
   let attempts = 0
@@ -250,13 +262,21 @@ test('model details require a listed route and expose only declared capabilities
       },
     },
   }
-  installDetails(host as unknown as Context)
+  const withdrawn = { ...model, id: 'withdrawn', provider: external.id, options: { apiKey: 'private' } }
+  installDetails(host as unknown as Context, async provider => {
+    if (provider !== external.id) throw new Error('private library error')
+    return [withdrawn]
+  })
   assert(route)
   const handler = route
   const request = (body: unknown, authorized = true) => handler.fetch(new Request('http://localhost' + handler.path, {
     method: 'POST', body: JSON.stringify(body), headers: authorized ? { 'X-OpenVulcan': '1' } : {},
   }))
   const selected = { provider: external.id, model: model.id }
+  assert.equal((await request({ action: 'library' }, false)).status, 403)
+  const listing = await request({ action: 'library' })
+  assert.equal(listing.headers.get('cache-control'), 'no-store')
+  assert.deepEqual(await listing.json(), [{ ...external, models: [{ ...model, id: withdrawn.id }] }])
   assert.equal((await request(selected, false)).status, 403)
   assert.equal((await request({ provider: external.id })).status, 400)
   assert.equal(lookups, 0)
@@ -264,7 +284,7 @@ test('model details require a listed route and expose only declared capabilities
   assert.deepEqual(await capabilities.json(), [['native/shared/model', ['text']]])
   assert.equal(lookups, 1)
   assert.equal(resolve, 0)
-  assert.equal((await request({ ...selected, model: 'missing' })).status, 404)
+  assert.equal((await request({ ...selected, model: withdrawn.id })).status, 404)
   assert.equal(resolve, 0)
   const result = await request(selected)
   assert.equal(result.headers.get('cache-control'), 'no-store')

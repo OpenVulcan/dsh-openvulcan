@@ -4,13 +4,28 @@ import type {} from '@deepseek-ai/dsh-llm'
 import { modelKey } from '../core/catalog.ts'
 import { detailsPath, type ModelDetails } from './directory.ts'
 
-export function installDetails(ctx: Context) {
+export function installDetails(ctx: Context, library: Context['llm']['listModels'] = id => ctx.llm.listModels(id)) {
   ctx.inject(['connection'], child => {
     child.effect(() => child.connection.fetch.register({
       path: detailsPath, methods: ['POST'], requestBody: 'buffered',
       async fetch(request) {
         if (request.headers.get('x-openvulcan') !== '1') return new Response(null, { status: 403 })
         const selection = await request.json().catch(() => null)
+        if (selection?.action === 'library') {
+          // Only the manager needs withdrawn models. Never resolve or invoke a
+          // disabled model to obtain its details, or serialize an entire adapter.
+          // 仅管理页需要已撤下的模型。只取清单字段，不解析或调用已关闭模型。
+          const groups = await Promise.all(ctx.llm.listProviders().map(async ({ id, name }) => {
+            try {
+              const listed = await library(id)
+              return listed.length ? [{ id, name, models: listed.map(model => ({
+                id: model.id, name: model.name, description: model.description ?? model.id,
+                inputModalities: model.inputModalities,
+              })) }] : []
+            } catch { return [] }
+          }))
+          return Response.json(groups.flat(), { headers: { 'Cache-Control': 'no-store' } })
+        }
         if (selection?.action === 'inputs') {
           // RC.1 strips inputModalities from models.catalog. Read each live list once, without resolving each model.
           // 宿主浏览器目录省略了输入类型。按供应商取一次已公布列表，无需逐行查询模型详情。

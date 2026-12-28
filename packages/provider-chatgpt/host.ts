@@ -68,10 +68,11 @@ export function installPlan(ctx: Context, flags: () => Visibility, windows: () =
       }))
     }
   })
-  return () => {
+  function refresh() {
     other.refresh()
     for (const plan of [account, ...other.plans()]) {
       if (plan.subject) void plan.command('refresh').catch(() => ctx.logger.warn('ChatGPT catalog refresh unavailable.'))
     }
   }
+  return { refresh, service: other.service }
 }

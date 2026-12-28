@@ -17,6 +17,25 @@ export interface Provider {
 
 export type Visibility = Readonly<Record<string, boolean>>
 
+export interface ModelPolicy {
+  models: Visibility
+  modelAccounts?: Visibility
+  selectorServices?: Visibility
+}
+
+export function serviceAdmitted(services: Visibility | undefined, service: string, model: string) {
+  return services?.[service] !== false && services?.[service + '/' + model] !== false
+}
+
+// Service switches cover every account. The account and model switches belong
+// to the actual credential and route, including routes supplementing an account.
+// 入口开关覆盖所有账号，账号和模型开关分别按凭据归属和实际路由生效。
+export function modelAdmitted(policy: ModelPolicy, provider: string, model: string, service: string, owner: string) {
+  const { models, modelAccounts, selectorServices } = policy
+  return serviceAdmitted(selectorServices, service, model)
+    && accountEnabled(modelAccounts, provider, owner) && isEnabled(models, provider + '/' + model)
+}
+
 // Older profiles only stored active media models. Keep them available without
 // enabling newly discovered models or rewriting settings on load.
 // 旧配置只有扩展开关，保留已启用项，新增能力仍需先在服务入口放行。

@@ -3,7 +3,7 @@ import { useCallback, useSyncExternalStore, type ComponentType } from 'react'
 import { accountRouteIds, originalAccountId, unboundAccount, codexId, type AccountDirectory } from '../accounts/contracts.ts'
 import { planId } from '../provider-chatgpt/contracts.ts'
 import type { Directory } from '../harness/directory.ts'
-import { accountEnabled, isEnabled, modelKey, section } from '../core/catalog.ts'
+import { modelAdmitted, section } from '../core/catalog.ts'
 import { bindSelector, type PickerAccounts, type PickerCatalog, type Preferences } from './selector.ts'
 import { ProviderIcon } from './icon.tsx'
 import { accounts } from './accounts.tsx'
@@ -101,12 +101,10 @@ function useChoices({ modelDirectory: { store }, translate: t, directory, prefer
   const original = source?.originalLabel
   const originalId = base && (accountRouteIds(base, info).find(id => state.groups.find(g => g.id === id)
     ?.models.some(m => m.id === state.current?.model)) ?? base)
-  const choices = base && flags?.selectorServices?.[base] !== false
-    && flags?.selectorServices?.[base + '/' + state.current?.model] !== false && (extra.length || original) ? [
+  const choices = base && (extra.length || original) ? [
     ...(source?.managed || source?.hasProfile === false ? [] : [{ id: originalId!, label: original ?? t('originalAccount'), blocked: false, ready: true }]),
     ...extra,
-  ].filter(row => !flags || !state.current || (accountEnabled(flags.modelAccounts, row.id, originalAccountId(row.id, info))
-    && isEnabled(flags.models, modelKey(row, { id: state.current.model })))) : []
+  ].filter(row => !flags || !state.current || modelAdmitted(flags, row.id, state.current.model, base, originalAccountId(row.id, info))) : []
   return { ...state, info, base, choices, caption: selected?.label ?? original ?? t('originalAccount') }
 }
 

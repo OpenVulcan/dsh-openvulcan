@@ -1,8 +1,8 @@
-import { serviceFor, type Thresholds } from '../core/thresholds.ts'
+import type { Thresholds } from '../core/thresholds.ts'
 import { ThresholdSettings, writeThreshold } from './threshold-settings.tsx'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { section } from '../core/catalog.ts'
-import { groupsFor, readInputs, type Directory, type LibraryRow } from '../harness/directory.ts'
+import { groupsFor, readLibrary, type Directory, type LibraryRow, type ModelLibrary } from '../harness/directory.ts'
 import { EntryMedia, MediaManager } from './media.tsx'
 import { readSettings, setContextWindow, setDefault, setModel, setModels, setProviderOrder } from '../harness/settings.ts'
 import type { Translate } from './locales.ts'
@@ -72,7 +72,7 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
   const [view, setView] = useState<Awaited<ReturnType<typeof readSettings>>>()
   const [profiles, setProfiles] = useState(new Map<string, Profile>())
   const [dialog, setDialog] = useState<{ initial?: Profile; account?: AccountSource; family?: string }>()
-  const [inputs, setInputs] = useState<ReadonlyMap<string, readonly string[]>>()
+  const [library, setLibrary] = useState<ModelLibrary>()
   const [directory, setDirectory] = useState<Directory>()
   const [error, setError] = useState('')
   const [writeError, setWriteError] = useState('')
@@ -104,18 +104,13 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
     try {
       // Remote service lookup can throw synchronously when Harness replaces the settings context.
       // 宿主重建设置时，访问失效的服务会同步抛错。两个操作都转成受 Promise.all 监管的任务。
-      const [[next, rows], catalog, available] = await Promise.all([
+      const [[next, rows], catalog, available, listing] = await Promise.all([
         readSettings(remote).then(async state => [state, await readProfiles(remote, state.namespaces)] as const),
         (async () => remote.models.catalog())(), accounts().catch(() => undefined),
+        readLibrary(lifetime),
       ])
       if (lifetime.aborted || request !== generation.current) return
-      // Optional capabilities must not delay opening or saving the library.
-      // 能力标识异步补齐，不阻塞模型库的打开与保存。
-      void readInputs(lifetime).then(value => {
-        if (!lifetime.aborted && request === generation.current) setInputs(value)
-      }).catch(() => {
-        if (!lifetime.aborted && request === generation.current) setInputs(undefined)
-      })
+      setLibrary(listing)
       setInfo(available)
       if (available) workspace.recoverPicker?.(available, accountGeneration)
       setProfiles(rows)
@@ -208,12 +203,7 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
     if (!source.managed || !source.models?.length) return []
     return [{ id: row.id, name: source.name, models: source.models.map(m => ({ ...m, description: m.id })) }]
   }) ?? []
-  const groups = directory && view ? groupsFor(directory, [planProvider(plan.status), ...managed], view, inputs, info) : []
-  for (const group of groups) {
-    const id = serviceFor(group.id, info)
-    const flags = view?.selectorServices
-    for (const row of group.models) row.serviceHidden = flags?.[id] === false || flags?.[id + '/' + row.id] === false
-  }
+  const groups = directory && view ? groupsFor(directory, [planProvider(plan.status), ...managed], view, library, info) : []
   const hasPlan = !!(plan.status?.signedIn || plan.status?.registrations.length || plan.status?.problem === 'storage')
   const configured = configuredGroups(groups, profiles, hasPlan)
   const allBrands = brandsFor(configured, info, '', caption)
@@ -335,7 +325,7 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
         writeThreshold(remote, control, value ? { op: 'set', path: ['thresholdNodes'], value }
           : { op: 'unset', path: ['thresholdNodes'] }))} />}
     {panel === 'auxiliary' && directory && view && auxiliary && <Auxiliary t={t} remote={remote} directory={directory}
-      groups={pickerGroups(directory.groups, view.models, info, view.modelAccounts, view.selectorServices)} inputs={inputs}
+      groups={pickerGroups(directory.groups, view.models, info, view.modelAccounts, view.selectorServices)} inputs={library?.inputs}
       ns={auxiliary} disabled={busy || !view.writable} write={write} />}
     {panel === 'picker' && view && <PickerView t={t} batch={batch} brands={brandsFor(configured, info, '')} caption={caption}
       choose={(id, route, account) => {

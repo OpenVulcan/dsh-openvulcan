@@ -291,6 +291,28 @@ export async function checkLibrary(page, home) {
   await library(page).locator('[data-brand=openai]').click()
 }
 
+// Read the host listings directly so a client-side menu filter cannot pass this test.
+// 直接核对宿主清单，避免只过滤会话菜单也通过回归。
+async function checkPublication(page, enabled) {
+  const state = await page.evaluate(async () => {
+    async function read(action) {
+      const response = await fetch('/api/openvulcan/models/details', {
+        method: 'POST', headers: { 'X-OpenVulcan': '1', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action }),
+      })
+      if (!response.ok) throw new Error('Cannot read ' + action)
+      return response.json()
+    }
+    const [library, inputs] = await Promise.all([read('library'), read('inputs')])
+    const group = library.find(g => g.id === 'ov-fixture')
+    return {
+      managed: group?.models.some(m => m.id === 'fixture/doc'),
+      advertised: inputs.some(([key]) => key === 'ov-fixture/fixture/doc'),
+    }
+  })
+  assert.deepEqual(state, { managed: true, advertised: enabled })
+}
+
 export async function createNativeProvider(page, home) {
   await button(page, 'Add provider').click()
   const dialog = page.locator('dialog.ov-modal')
@@ -331,10 +353,12 @@ export async function createNativeProvider(page, home) {
   await button(page, 'Model library').click()
   const service = page.locator('article[data-service="ov-fixture"]')
   const toggle = service.locator('[data-ov-service-switch]')
+  await checkPublication(page, true)
   await service.locator('.ov-service-edit').click()
   const entryModel = service.locator('.ov-service-models [role=switch]')
   await entryModel.click()
   await service.locator('.ov-service-models [role=switch][aria-checked=false]').waitFor()
+  await checkPublication(page, false)
   await service.locator('.ov-service-edit').click()
   await service.locator('.vk-ms-models').waitFor({ state: 'detached' })
   await button(page, 'Model picker').click()
@@ -353,10 +377,18 @@ export async function createNativeProvider(page, home) {
   await service.locator('.ov-service-edit').click()
   await toggle.click()
   await service.locator('[data-ov-service-switch][aria-checked=false]').waitFor()
+  await checkPublication(page, false)
   await service.locator('.vk-ms-models').waitFor({ state: 'detached' })
   await toggle.click()
   await service.locator('[data-ov-service-switch][aria-checked=true]').waitFor()
   await visibility(true).waitFor()
+  const account = service.locator('.vk-ms-account [role=switch]')
+  await account.click()
+  await service.locator('.vk-ms-account [role=switch][aria-checked=false]').waitFor()
+  await checkPublication(page, false)
+  await account.click()
+  await service.locator('.vk-ms-account [role=switch][aria-checked=true]').waitFor()
+  await checkPublication(page, true)
   await aux.click()
   await trigger.waitFor()
   const cardHeight = await control.evaluate(el => el.offsetHeight)
@@ -376,6 +408,7 @@ export async function createNativeProvider(page, home) {
   await button(page, 'Model library').click()
   await visibility(true).click()
   await visibility(false).waitFor()
+  await checkPublication(page, false)
   await aux.click()
   await trigger.filter({ hasText: 'Unavailable' }).click()
   await search.fill('fixture/doc')
@@ -386,6 +419,7 @@ export async function createNativeProvider(page, home) {
   await button(page, 'Model library').click()
   await visibility(false).click()
   await visibility(true).waitFor()
+  await checkPublication(page, true)
   await aux.click()
   await trigger.filter({ hasText: 'Native Doc' }).click()
   await control.getByRole('menuitemradio', { name: 'Automatic' }).click()

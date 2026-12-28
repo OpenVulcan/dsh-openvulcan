@@ -10,6 +10,7 @@ import { minimaxExtensions } from '../../media/minimax.ts'
 import { imageExtension } from '../../media/index.ts'
 import { installCatalog } from '../../model-catalog/host.ts'
 import { installDetails } from '../../harness/details.ts'
+import { installPublication } from '../../harness/publication.ts'
 import { installPlan } from '../../provider-chatgpt/host.ts'
 
 import { exposeFeature } from './feature.ts'
@@ -20,11 +21,12 @@ export const inject = ['openvulcanControl', 'openvulcanToolbox', 'llm']
 export function apply(ctx: Context) {
   exposeFeature(ctx)
   const config = ctx.openvulcanControl
-  installDetails(ctx)
+  let plans: ReturnType<typeof installPlan> | undefined
+  const library = installPublication(ctx, id => plans?.service(id) ?? id)
+  installDetails(ctx, library)
   let refresh: (() => void) | undefined
   let listMedia: ((support: boolean) => Promise<MediaProvider[]>) | undefined
-  let refreshPlans: (() => void) | undefined
-  const catalog = installCatalog(ctx, () => { refresh?.(); refreshPlans?.() }, async support => listMedia?.(support) ?? [])
+  const catalog = installCatalog(ctx, () => { refresh?.(); plans?.refresh() }, async support => listMedia?.(support) ?? [])
   ctx.inject(['credentials', 'settings', 'fs', 'workingDirectory', 'sandboxPolicy'], child => {
     const media = () => activeMedia(config.mediaEntries.get(), config.mediaModels.get())
     const { register, invalidate } = child.openvulcanToolbox
@@ -44,7 +46,7 @@ export function apply(ctx: Context) {
   const flags = () => config.models.get()
   ctx.inject(['credentials', 'settings'], child => {
     const update = installPlan(child, flags, () => config.contextWindows.get(), catalog, () => config.compactThreshold.get())
-    refreshPlans = update
-    child.effect(() => () => { if (refreshPlans === update) refreshPlans = undefined }, 'OpenVulcan plan refresh')
+    plans = update
+    child.effect(() => () => { if (plans === update) plans = undefined }, 'OpenVulcan plan refresh')
   })
 }

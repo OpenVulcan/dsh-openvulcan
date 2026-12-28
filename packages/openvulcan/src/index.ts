@@ -36,6 +36,8 @@ interface Control {
   thresholdSessions: { get(): Record<string, SessionNode> }
   serviceLimits: { get(): Record<string, ServiceLimit> }
   models: { get(): Visibility }
+  selectorServices: { get(): Visibility }
+  modelAccounts: { get(): Visibility }
   mediaEntries: { get(): Visibility }
   mediaModels: { get(): Visibility }
   contextWindows: { get(): WindowPreferences }
@@ -44,7 +46,10 @@ interface Control {
 
 declare module '@deepseek-ai/cordis' {
   interface Context { openvulcanControl: Control }
-  interface Events { 'openvulcan/media-updated'(): void }
+  interface Events {
+    'openvulcan/media-updated'(): void
+    'openvulcan/models-updated'(): void
+  }
 }
 
 export function apply(ctx: Context, config: Control) {
@@ -54,6 +59,9 @@ export function apply(ctx: Context, config: Control) {
   // Loader notifications only reach the plugin that owns the volatile fields.
   // 加载器只通知配置所属的主控，子插件需要在值已经生效后刷新。
   ctx.on('loader/volatile-update', paths => {
+    if (paths.some(([key]) => key === 'models' || key === 'modelAccounts' || key === 'selectorServices')) {
+      ctx.emit('openvulcan/models-updated')
+    }
     if (paths.some(([key]) => key === 'mediaModels' || key === 'mediaEntries')) ctx.emit('openvulcan/media-updated')
   })
   ctx.provide('openvulcanToolbox', installToolbox(ctx))

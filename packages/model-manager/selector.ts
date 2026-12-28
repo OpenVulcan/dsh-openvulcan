@@ -1,5 +1,5 @@
 import { serviceFor, type Thresholds } from '../core/thresholds.ts'
-import { accountEnabled, isEnabled, modelKey, type Visibility } from '../core/catalog.ts'
+import { modelAdmitted, type Visibility } from '../core/catalog.ts'
 import { originalAccountId, unboundAccount, type AccountDirectory } from '../accounts/contracts.ts'
 import type { Directory } from '../harness/directory.ts'
 
@@ -28,6 +28,7 @@ export function pickerGroups(live: Directory['groups'], flags: Visibility,
   accounts?: AccountDirectory | null, enabledAccounts?: Visibility, services?: Visibility): Directory['groups'] {
   const sources = new Map(accounts?.sources.map(s => [s.id, s]))
   const unavailable = new Set(accounts?.accounts.filter(a => !a.ready || a.blocked).map(a => a.id))
+  const policy = { models: flags, modelAccounts: enabledAccounts, selectorServices: services }
   let changed = false
   const groups = live.flatMap(group => {
     const service = serviceFor(group.id, accounts)
@@ -35,15 +36,13 @@ export function pickerGroups(live: Directory['groups'], flags: Visibility,
     const route = sources.get(accountId)
     const linked = accountId !== group.id
     if (!group.models.length || unboundAccount(group.id, accounts) || unavailable.has(group.id) ||
-      (linked && route?.hasProfile === false) || services?.[service] === false ||
-      !accountEnabled(enabledAccounts, group.id, accountId)) {
+      (linked && route?.hasProfile === false)) {
       changed = true
       return []
     }
     const original = linked ? live.find(g => g.id === accountId) : undefined
     const models = group.models.filter(model => !original?.models.some(m => m.id === model.id)
-      && services?.[service + '/' + model.id] !== false
-      && isEnabled(flags, modelKey(group, model)))
+      && modelAdmitted(policy, group.id, model.id, service, accountId))
     const provider = (group.name === group.id || accountId !== group.id) && route?.name ? route.name : group.name
     const name = route?.originalLabel ? provider + ' · ' + route.originalLabel : provider
     if (name === group.name && models.length === group.models.length) return [group]
@@ -53,9 +52,9 @@ export function pickerGroups(live: Directory['groups'], flags: Visibility,
   return changed ? groups : live
 }
 
-// RC.1 exposes the shared SnapshotStore as an observable. Keep its original value
-// separate so settings, refreshes and disposal never lose a hidden native model.
-// RC.1 的会话菜单和 /model 共用目录。保留当代完整快照，恢复时不触碰宿主配置或会话选择。
+// The host publishes the eligible routes. Apply display names and guard stale
+// snapshots while the host catalog reloads after a settings or account change.
+// 宿主发布可选路由。客户端补上显示名，并在目录刷新期间拦住旧快照。
 export function bindSelector(store: PickerCatalog, preferences: Preferences, accounts?: PickerAccounts) {
   if (!store.set) throw new Error('Harness model selection does not expose a writable snapshot.')
   let source: Catalog | null = null
