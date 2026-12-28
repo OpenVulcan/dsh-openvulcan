@@ -4,6 +4,7 @@ import type { settingsNavigation } from './navigation.ts'
 import styles from './page.css'
 import skillsIcon from '../openvulcan/icons/skills.png'
 import environmentIcon from '../openvulcan/icons/environment.png'
+import projectGroupsIcon from '../openvulcan/icons/project-groups.svg'
 
 interface Props {
   t: Translate
@@ -32,6 +33,7 @@ export function SkillsIcon({ size }: { size: number }) {
 }
 
 function Icon({ name, size = 17 }: { name: string; size?: number }) {
+  if (name === 'openvulcan-project-groups') return <img aria-hidden="true" alt="" width={size} height={size} src={projectGroupsIcon} />
   if (name === 'openvulcan-skills' || name === 'openvulcan-environment') {
     return <img aria-hidden="true" alt="" width={size} height={size} src={name === 'openvulcan-skills' ? skillsIcon : environmentIcon} />
   }

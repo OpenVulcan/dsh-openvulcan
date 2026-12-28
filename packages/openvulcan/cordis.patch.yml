@@ -15,6 +15,8 @@
       name: '@openvulcan/dsh-openvulcan/models'
     - id: openvulcan-environment
       name: '@openvulcan/dsh-openvulcan/environment'
+    - id: openvulcan-project-groups
+      name: '@openvulcan/dsh-openvulcan/project-groups'
     - id: openvulcan-skills
       name: '@openvulcan/dsh-openvulcan/skills'
     - id: openvulcan-theme

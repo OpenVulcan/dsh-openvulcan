@@ -10,14 +10,22 @@ import { envLocales, type EnvText } from '../../environment/locales.ts'
 import { SkillsPage } from '../../skills/page.tsx'
 import { skillLocales, type SkillText } from '../../skills/locales.ts'
 import { EnvironmentIcon, SkillsIcon } from '../../settings/page.tsx'
-import { environmentSlot, installSettings, modelsSlot, skillsSlot, type SettingsContext } from '../../settings/navigation.ts'
+import { environmentSlot, installSettings, modelsSlot, projectGroupsSlot, skillsSlot, type SettingsContext } from '../../settings/navigation.ts'
+import { projectSection } from '../../project-groups/layout.ts'
+import { groupLocales, type GroupText } from '../../project-groups/locales.ts'
+import { GroupStore, type GroupForm, type GroupProps, type Picker, type ProjectServices, type ViewStore } from '../../project-groups/store.ts'
+import { GroupsPage } from '../../project-groups/page.tsx'
+import { SidebarLayer } from '../../project-groups/sidebar.tsx'
+import groupStyles from '../../project-groups/groups.css'
 import { installAppearance, type AppearanceContext } from '../../theme/appearance.tsx'
 
 type Navigation = ConstructorParameters<typeof ModelWorkspace>[0]
 interface Client extends Navigation {
+  inject(names: ['slots', 'locale', 'workspaces', 'contextMenus'], setup: (scope: Client & ProjectServices) => void): Feature
   inject(names: ['slots', 'settingsNavigation'], setup: (scope: Pick<Client, 'slots'> & { settingsNavigation: NonNullable<ReturnType<Navigation['get']>> }) => void): Feature
   inject(names: ['layout', 'slots', 'locale'], setup: (scope: SettingsContext) => void): void
   configForms: {
+    get(id: typeof section): GroupForm
     whileServed(names: string[], mount: () => () => void): () => void
   }
   inject(names: ['theme', 'configForms', 'connection'], setup: (scope: AppearanceContext) => void): Feature
@@ -27,6 +35,9 @@ interface Client extends Navigation {
   settingsSchema: SettingsSchema
   effect(setup: () => () => void, label: string): void
   locale: {
+    register(namespace: typeof projectSection, locales: typeof groupLocales): () => void
+    bind(namespace: typeof projectSection): GroupText
+    bind(namespace: 'conversation'): (key: 'workspace.defaultName') => string
     register(namespace: 'openvulcan-skills', locales: typeof skillLocales): () => void
     bind(namespace: 'openvulcan-skills'): SkillText
     register(namespace: 'openvulcan-environment', locales: typeof envLocales): () => void
@@ -36,6 +47,8 @@ interface Client extends Navigation {
     bind(namespace: string): Translate
   }
   slots: {
+    entriesOfSlot(name: 'sidebar.workspaces'): readonly { store?: { create(): ViewStore } }[]
+    subscribe(name: 'sidebar.workspaces', notify: () => void): () => void
     inject(name: string, setup: () => () => void): void
     register<T, Owner = unknown>(slot: {
       name: string; id: string; order: number; priority?: number; label?: () => string; locale?: string; inject(): T
@@ -95,6 +108,40 @@ export function apply(ctx: Client) {
     scope.slots.inject(skillsSlot, () => scope.slots.register({
       name: skillsSlot, id, order: 12, label: () => text('title'), inject: () => ({ t: text }),
     }, SkillsPage))
+  }))
+  feature(projectSection, () => ctx.inject(['slots', 'locale', 'workspaces', 'contextMenus'], scope => {
+    const { slots } = scope
+    const id = projectSection
+    scope.effect(() => scope.locale.register(id, groupLocales), 'OpenVulcan project group locales')
+    const text = scope.locale.bind(id)
+    const conversation = scope.locale.bind('conversation')
+    const store = new GroupStore(scope.configForms.get(section), scope.workspaces.list, () => conversation('workspace.defaultName'))
+    const props = { store, t: text }
+    const view = () => slots.entriesOfSlot('sidebar.workspaces')[0]?.store?.create()
+    const watchView = (notify: () => void) => {
+      let detach = view()?.subscribe(notify)
+      const off = slots.subscribe('sidebar.workspaces', () => {
+        detach?.()
+        detach = view()?.subscribe(notify)
+        notify()
+      })
+      return () => { detach?.(); off() }
+    }
+    scope.effect(() => {
+      const sheet = document.createElement('style')
+      sheet.textContent = groupStyles
+      document.head.appendChild(sheet)
+      return () => sheet.remove()
+    }, 'OpenVulcan project group styles')
+    slots.inject(projectGroupsSlot, () => slots.register<GroupProps, Picker>({
+      name: projectGroupsSlot, id, order: 13, label: () => text('title'), inject: () => props,
+    }, GroupsPage))
+    slots.inject('shell.overlay', () => slots.register<GroupProps & { view: typeof view; watchView: typeof watchView }, Picker>({
+      name: 'shell.overlay', id, order: 13, inject: () => ({ ...props, view, watchView }),
+    }, SidebarLayer))
+    scope.effect(() => scope.contextMenus.register({
+      id, target: 'workspace', order: 200, resolve: ({ workspaceId }) => store.menu(text, workspaceId),
+    }), 'OpenVulcan workspace group menu')
   }))
   feature('openvulcan-theme', () => ctx.inject(['theme', 'configForms', 'connection'], scope => installAppearance(scope, t)))
   feature('openvulcan-model-manager', () => ctx.inject(

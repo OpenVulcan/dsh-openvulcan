@@ -14,7 +14,7 @@ html[data-ov-skin] [data-ov-settings] {
     background-color: var(--vk-ground);
     border-color: var(--vk-line);
   }
-  .ov-settings-pane:has(.vk-ms-page, [data-ov-environment], [data-ov-skills]) {
+  .ov-settings-pane:has(.vk-ms-page, [data-ov-environment], [data-ov-skills], [data-ov-groups-page]) {
     .ov-settings-body { box-sizing: border-box; display: flex; flex-direction: column;
       height: 100%; max-width: none; padding: 0 24px 24px; }
     .ov-settings-heading {
@@ -203,7 +203,7 @@ html[data-ov-skin] [data-ov-settings] {
     .vk-ms-shell { min-height: 410px; }
   }
   @media (max-width: 760px) {
-    .ov-settings-pane:has(.vk-ms-page, [data-ov-environment], [data-ov-skills]) {
+    .ov-settings-pane:has(.vk-ms-page, [data-ov-environment], [data-ov-skills], [data-ov-groups-page]) {
       .ov-settings-body { padding: 0 10px 10px; }
       .ov-settings-heading { margin: 0 -10px; padding: 0 10px; min-height: 38px; }
     }

@@ -6,7 +6,8 @@ export const settingsPanelId = 'openvulcan-settings'
 const actionSlot = 'openvulcan.settings.actions'
 export const environmentSlot = 'openvulcan.settings.environment'
 export const skillsSlot = 'openvulcan.settings.skills'
-const extras = [environmentSlot, skillsSlot] as const
+export const projectGroupsSlot = 'openvulcan.settings.project-groups'
+const extras = [environmentSlot, skillsSlot, projectGroupsSlot] as const
 export const modelsSlot = 'openvulcan.settings.models'
 type Dispose = () => void
 interface Observable<T> {
@@ -125,7 +126,8 @@ export function installSettings(ctx: SettingsContext, t: Translate) {
     const page = slots.register({
       name: 'main', key: settingsPanelId,
       children: { [actionSlot]: { kind: 'list', scope: 'root' }, [modelsSlot]: { kind: 'list', scope: 'root' },
-        [environmentSlot]: { kind: 'list', scope: 'root' }, [skillsSlot]: { kind: 'list', scope: 'root' } },
+        [environmentSlot]: { kind: 'list', scope: 'root' }, [skillsSlot]: { kind: 'list', scope: 'root' },
+        [projectGroupsSlot]: { kind: 'list', scope: 'root' } },
       inject: () => ({ t, navigation, actionSlot }),
     }, SettingsPage)
     const actions = slots.inject(actionSlot, () => mountActions(ctx))

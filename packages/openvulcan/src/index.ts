@@ -8,6 +8,7 @@ import type { ServiceLimit } from '../../accounts/contracts.ts'
 import type { Visibility } from '../../core/catalog.ts'
 import { automaticWindow, type WindowPreferences } from '../../provider-chatgpt/windows.ts'
 import { appearanceDefaults, readingWidths, skinChoices } from '../../theme/options.ts'
+import { initialLayout } from '../../project-groups/layout.ts'
 
 // This stable namespace owns the existing profile, even when a feature is disabled.
 // 主控保留旧配置的命名空间，停用子插件不会清空模型选择和外观。
@@ -29,6 +30,11 @@ export const Config = z.object({
   skin: z.union(skinChoices).default(appearanceDefaults.skin).volatile(),
   readingWidth: z.union(readingWidths).default(appearanceDefaults.readingWidth).volatile(),
   squareCorners: z.boolean().default(appearanceDefaults.squareCorners).volatile(),
+  projectGrouping: z.boolean().default(false).volatile(),
+  projectGroupLayout: z.object({
+    groups: z.array(z.object({ id: z.string().required(), name: z.string().required(), projects: z.array(z.string()).required() })).required(),
+    pins: z.array(z.string()).required(),
+  }).default(initialLayout).volatile(),
 })
 
 interface Control {

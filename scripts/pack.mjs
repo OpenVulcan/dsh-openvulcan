@@ -8,7 +8,7 @@ const output = process.argv.includes('--local') ? 'dist/local/embedded' : 'dist'
 await mkdir(output, { recursive: true })
 const stage = await mkdtemp(output + '/.package-')
 await mkdir(stage + '/lib', { recursive: true })
-for (const file of ['package.json', 'cordis.patch.yml', 'lib/index.js', 'lib/models.js', 'lib/theme.js', 'lib/environment.js', 'lib/skills.js', 'lib/node-worker.mjs', 'lib/python-worker.py', 'lib/client.js']) {
+for (const file of ['package.json', 'cordis.patch.yml', 'lib/index.js', 'lib/models.js', 'lib/theme.js', 'lib/environment.js', 'lib/project-groups.js', 'lib/skills.js', 'lib/node-worker.mjs', 'lib/python-worker.py', 'lib/client.js']) {
   await copyFile('packages/openvulcan/' + file, stage + '/' + file)
 }
 await cp('packages/openvulcan/icons', stage + '/icons', { recursive: true })
