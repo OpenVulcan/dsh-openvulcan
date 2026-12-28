@@ -146,7 +146,6 @@ export function installNativeExtensions(ctx: Context, catalog: ExtensionCatalog,
       }, 'OpenVulcan native capability')
     })
   }
-  ctx.on('openvulcan/media-updated', () => { void refresh() })
   ctx.on('credentials/record-updated', () => { void refresh() })
   ctx.on('credentials/reference-updated', () => { void refresh() })
   ctx.effect(() => async () => {

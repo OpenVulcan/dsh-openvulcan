@@ -39,7 +39,7 @@ async function harness(t: TestContext, policy: 'ask' | 'never' = 'ask') {
   await ctx.plugin(ApprovalService, { policy })
   ctx.tools.setRoot(new NativeToolRegistry())
   ctx.on('approval/request', async () => { state.asks++; return state.answer() })
-  const extension: Extension = {
+  const extension: Extension & { skill: NonNullable<Extension['skill']> } = {
     name: run.name, skill: { name: 'demo-image', description: 'Synthetic image tool', content: 'Call the demo.' },
     available: async () => state.available, help: async data => ({ help: data }),
     run: async data => { state.runs++; return data },

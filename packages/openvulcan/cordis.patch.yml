@@ -8,8 +8,8 @@
         selectorServices: {}
         modelAccounts: {}
         models: {}
-        mediaEntries: {}
-        mediaModels: {}
+        mediaPreferences: {}
+        mediaExcluded: {}
         contextWindows: {}
     - id: openvulcan-model-manager
       name: '@openvulcan/dsh-openvulcan/models'

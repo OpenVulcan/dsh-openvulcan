@@ -1,8 +1,8 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import type { SettingsNamespaceView, SettingsPathOpView } from '@deepseek-ai/dsh-settings/types'
-import { section, activeMedia, mediaAdmitted } from '../packages/core/catalog.ts'
-import { readSettings, setContextWindow, setModel, setModels, setProviderOrder, type Remote } from '../packages/harness/settings.ts'
+import { section } from '../packages/core/catalog.ts'
+import { readSettings, selectMedia, setContextWindow, setModel, setModels, setProviderOrder, type Remote } from '../packages/harness/settings.ts'
 
 function profile(mutate: Remote['settings']['mutate'], writable = true) {
   const view: SettingsNamespaceView = {
@@ -90,83 +90,51 @@ test('bulk selection deduplicates scoped keys and commits only changes in one re
   assert.equal(writes, 1)
 })
 
-test('media is opt-in, scoped to a single model and separate from chat preferences', async () => {
-  const changes: SettingsPathOpView[] = []
+test('only the new media preference is read, without persisting or reviving legacy model switches', async () => {
+  const { view, remote } = profile(async () => { throw new Error('Unexpected settings write.') })
+  const key = 'example/media/vision/one'
+  view.value = { models: {}, mediaEntries: { [key]: false }, mediaModels: { [key]: false } }
+  assert.deepEqual((await readSettings(remote)).mediaPreferences, {})
+  view.value = { ...view.value, mediaPreferences: { vision: key } }
+  assert.deepEqual((await readSettings(remote)).mediaPreferences, { vision: key })
+  view.value = { models: {}, mediaPreferences: { vision: false } }
+  await assert.rejects(readSettings(remote))
+})
+
+test('one revision changes both the media default and its selection without rewriting siblings', async () => {
+  const batches: SettingsPathOpView[][] = []
   const { remote, view } = profile(async (ns, ops, revision) => {
     assert.equal(ns, section)
     assert.equal(revision, view.revision)
-    changes.push(...ops)
+    batches.push(ops)
     return { ok: true, value: view }
   })
-  const key = 'openai/images/gpt-image-test'
-  view.value = { models: {}, mediaEntries: { [key]: true } }
-  const current = await readSettings(remote)
-  assert.deepEqual(current.media, {})
-  await setModel(remote, current, key, true, 'mediaModels')
-  view.value = { models: {}, mediaEntries: { [key]: true }, mediaModels: { [key]: true } }
-  await setModel(remote, await readSettings(remote), key, false, 'mediaModels')
-  view.base = { models: {}, mediaModels: { [key]: true } }
-  await setModel(remote, await readSettings(remote), key, false, 'mediaModels')
-  assert.deepEqual(changes, [
-    { op: 'set', path: ['mediaModels', key], value: true },
-    { op: 'unset', path: ['mediaModels', key] },
-    { op: 'set', path: ['mediaModels', key], value: false },
+  const key = 'provider/media/audio_read/chat'
+  view.value = { models: {}, mediaExcluded: { [key]: true, other: true } }
+  await selectMedia(remote, await readSettings(remote), 'audio_read', key, 'default')
+  view.value = { models: {}, mediaPreferences: { audio_read: key } }
+  await selectMedia(remote, await readSettings(remote), 'audio_read', key, 'exclude')
+  assert.deepEqual(batches, [
+    [{ op: 'unset', path: ['mediaExcluded', key] }, { op: 'set', path: ['mediaPreferences', 'audio_read'], value: key }],
+    [{ op: 'set', path: ['mediaExcluded', key], value: true }, { op: 'unset', path: ['mediaPreferences', 'audio_read'] }],
   ])
-  view.value = { models: {}, mediaModels: { [key]: 'true' } }
-  await assert.rejects(readSettings(remote))
 })
 
-test('media entry admission precedes activation and suspends existing extensions without losing settings', async () => {
-  const changes: SettingsPathOpView[] = []
-  const { remote, view } = profile(async (_, ops) => {
-    changes.push(...ops)
+test('a cleared inherited media default stays cleared and restoring it removes the override', async () => {
+  const batches: SettingsPathOpView[][] = []
+  const { remote, view } = profile(async (_ns, ops) => {
+    batches.push(ops)
     return { ok: true, value: view }
   })
-  const key = 'openai/media/transcribe/speech'
-  const current = await readSettings(remote)
-  assert.equal(mediaAdmitted(current.mediaEntries, current.media, key), false)
-  await assert.rejects(setModel(remote, current, key, true, 'mediaModels'))
-  await setModel(remote, current, key, true, 'mediaEntries')
-  assert.deepEqual(changes.splice(0), [{ op: 'set', path: ['mediaEntries', key], value: true }])
-  assert.deepEqual(activeMedia({ [key]: true }, {}), {})
-  await setModel(remote, { ...current, mediaEntries: { [key]: true } }, key, false, 'mediaEntries')
-  assert.deepEqual(changes.splice(0), [{ op: 'unset', path: ['mediaEntries', key] }])
-  const mediaModels = { [key]: true }
-  view.value = { models: {}, mediaModels }
-  const legacy = await readSettings(remote)
-  assert.deepEqual(activeMedia(legacy.mediaEntries, legacy.media), mediaModels)
-  await setModel(remote, legacy, key, false, 'mediaEntries')
-  assert.deepEqual(changes.splice(0), [{ op: 'set', path: ['mediaEntries', key], value: false }])
-  assert.deepEqual(activeMedia({ [key]: false }, mediaModels), {})
-  await setModel(remote, legacy, key, false, 'mediaModels')
-  assert.deepEqual(changes.splice(0), [
-    { op: 'set', path: ['mediaEntries', key], value: true },
-    { op: 'unset', path: ['mediaModels', key] },
+  const key = 'plan/media/video_gen/video'
+  view.base = view.value = { models: {}, mediaPreferences: { video_gen: key } }
+  await selectMedia(remote, await readSettings(remote), 'video_gen', '', 'default')
+  view.value = { models: {}, mediaPreferences: { video_gen: '' } }
+  await selectMedia(remote, await readSettings(remote), 'video_gen', key, 'default')
+  assert.deepEqual(batches, [
+    [{ op: 'set', path: ['mediaPreferences', 'video_gen'], value: '' }],
+    [{ op: 'unset', path: ['mediaPreferences', 'video_gen'] }],
   ])
-  view.value = { models: {}, mediaEntries: { [key]: 'true' } }
-  await assert.rejects(readSettings(remote))
-})
-
-test('bulk media edits keep default-off semantics and commit distinct changes in one revision', async () => {
-  let writes = 0
-  const { remote, view } = profile(async (ns, changes, revision) => {
-    assert.equal(ns, section)
-    assert.equal(revision, view.revision)
-    writes++
-    assert.deepEqual(changes, [
-      { op: 'set', path: ['mediaModels', 'a/image'], value: true },
-      { op: 'unset', path: ['mediaModels', 'b/image'] },
-    ])
-    return { ok: true, value: view }
-  })
-  view.value = { models: {}, mediaEntries: { 'a/image': true, 'b/image': true }, mediaModels: { 'b/image': false, 'c/image': true } }
-  view.base = { models: {}, mediaModels: { 'b/image': true } }
-  const current = await readSettings(remote)
-  await setModels(remote, current, ['a/image', 'b/image', 'a/image', 'c/image'], true, 'mediaModels')
-  await setModels(remote, current, ['a/image', 'b/image'], false, 'mediaModels')
-  await setModels(remote, current, [], true, 'mediaModels')
-  await assert.rejects(setModels(remote, { ...current, writable: false }, ['a/image'], true, 'mediaModels'))
-  assert.equal(writes, 1)
 })
 
 test('revision conflicts never retry an old write', async () => {

@@ -15,7 +15,7 @@ import type { CredentialRecord } from '@deepseek-ai/dsh-credentials'
 import { add, remove } from '../packages/accounts/store.ts'
 import { sources } from '../packages/accounts/native.ts'
 import { section } from '../packages/core/catalog.ts'
-import { mediaProviders } from '../packages/media/catalog.ts'
+import { catalogMedia, mediaProviders } from '../packages/media/catalog.ts'
 import { apiKey, applyManifest, localInfo, localRoutes } from '../packages/media/local.ts'
 import { example, operations, parseManifest, type Delta, type Rule } from '../packages/media/manifest.ts'
 import { seedCatalog } from './seed-catalog.ts'
@@ -98,7 +98,7 @@ test('local rule parser rejects credentials, unbounded requests, unknown substit
   assert.throws(() => parseManifest({ version: 2, routes: [] }))
 })
 
-test('skill previews are read-only, revision and binding checked, edits require a fresh opt-in', async t => {
+test('skill previews are read-only, revision and binding checked, approved changes are immediately available', async t => {
   const { ctx, config, run, flags, exec, profile, store, save, env } = await fixture(t)
   assert(await config.available())
   assert(!await run.available())
@@ -115,8 +115,7 @@ test('skill previews are read-only, revision and binding checked, edits require 
   assert(!store.value.mediaManifest.includes(secret))
   const saved = (await localRoutes(ctx, catalog)).find(v => v.rule.id === search.id)!
   assert.equal(await apiKey(ctx, saved.account!), secret)
-  assert(!await run.available())
-  flags[saved.key] = true
+  flags[saved.key] = false
   assert(await run.available())
   const summary = await run.help({}, 'full-access')
   assert.deepEqual(JSON.parse(JSON.stringify(summary)), summary)
@@ -130,12 +129,12 @@ test('skill previews are read-only, revision and binding checked, edits require 
   assert(!await run.available())
   const support = await mediaProviders(ctx, catalog, true, await localRoutes(ctx, catalog))
   assert(support.some(p => p.models.some(m => m.unavailable)))
-  assert.equal(mediaTree(support, flags).get('search')!.active, 0)
+  assert.equal(mediaTree(support, true).get('search')!.available, 0)
   assert.deepEqual(await mediaProviders(ctx, catalog, false, await localRoutes(ctx, catalog)), [])
   profile.baseURL = address
   const changes = await save({ ...search, path: 'search' })
   assert(!changes.some(c => c.key === saved.key))
-  assert(!await run.available())
+  assert(await run.available())
   assert.deepEqual(flags, {})
   env.clear()
   await assert.rejects(save(rule))
@@ -144,15 +143,33 @@ test('skill previews are read-only, revision and binding checked, edits require 
   assert.deepEqual((await localInfo(ctx, catalog)).manifest.routes, [])
 })
 
+test('a local media route follows live multiselect and default changes without reloading its skill', async t => {
+  const { ctx, save, run, exec } = await fixture(t)
+  const route = (await save(search)).find(r => r.rule.id === search.id)!
+  const excluded: Record<string, boolean> = {}
+  const control = {
+    mediaPreferences: { get: () => ({ search: route.key }) }, mediaExcluded: { get: () => excluded },
+    modelAccounts: { get: () => ({}) }, additionalModels: { get: () => ({}) },
+  }
+  Object.assign(ctx, { get: (id: string) => id === 'openvulcanControl' ? control : undefined })
+  const list = async () => (await run.help({}, 'full-access') as {
+    routes: { id: string; preferred?: boolean }[] }).routes
+  assert((await list()).some(r => r.id === search.id && r.preferred))
+  excluded[route.key] = true
+  assert.deepEqual(await list(), [])
+  await assert.rejects(run.run({ id: search.id, prompt: 'Query' }, exec, noop), /unavailable or disabled/)
+  delete excluded[route.key]
+  assert(await run.available())
+})
+
 test('a removed media account cannot fall back to the default account or reuse an earlier preview', async t => {
-  const { ctx, save, flags, run, exec, store, profile } = await fixture(t)
+  const { ctx, save, run, exec, store, profile } = await fixture(t)
   const source = sources(ctx, catalog).find(s => s.id === id)!
   const extra = await add(ctx.credentials, id, source.binding, 'Second', { type: 'api_key', key: 'secondary-key' })
   const second = { ...search, account: extra.id }
   const routes = await save(second)
   const row = routes.find(r => r.rule.id === search.id)!
   assert.equal(await apiKey(ctx, row.account!), 'secondary-key')
-  flags[row.key] = true
   assert(await run.available())
   await remove(ctx.credentials, extra.id)
   assert(!await run.available())
@@ -176,17 +193,16 @@ test('configuration accepts templates for a built-in API entry and keeps local c
   assert.equal(row.account?.origin, 'https://api.openai.com')
   assert.equal(row.account?.basePath, '/v1/')
   assert.deepEqual(catalog.info().providers, [])
-  assert(!await run.available())
-  flags[row.key] = true
+  flags[row.key] = false
   assert(await run.available())
   env.delete('OPENAI_API_KEY')
   assert(!await run.available())
 })
 
 test('custom image and search routes issue only the selected request and decode into the workspace', async t => {
-  const { save, run, home, exec, flags } = await fixture(t)
+  const { save, run, home, exec } = await fixture(t)
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64')
-  for (const row of await save(rule, search)) flags[row.key] = true
+  await save(rule, search)
   const calls: string[] = []
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
     calls.push(url)
@@ -215,12 +231,12 @@ test('custom image and search routes issue only the selected request and decode 
 })
 
 test('multipart transcription and asynchronous job polling preserve credential and submit only once', async t => {
-  const { save, run, flags, home, exec } = await fixture(t)
+  const { save, run, home, exec } = await fixture(t)
   const speech: Rule = { ...search, action: 'transcribe', auth: 'x-api-key', protocol: 'multipart', path: 'submit',
     file: { format: 'wav', encoding: 'binary' }, body: { file: '$file', model: '$model' },
     poll: { job: 'job', path: 'jobs/{id}', state: 'status', done: 'ok', failed: ['error'] },
     result: { type: 'text', field: 'transcript' }, usdPerCall: 0.01 }
-  for (const row of await save(speech)) flags[row.key] = true
+  await save(speech)
   const calls: string[] = []
   await writeFile(join(home, 'in.wav'), 'RIFF0000WAVE')
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
@@ -237,29 +253,7 @@ test('multipart transcription and asynchronous job polling preserve credential a
   assert.deepEqual(calls, ['POST https://example.invalid/v1/submit', 'GET https://example.invalid/v1/jobs/123'])
 })
 
-test('Token Plan scopes media to the matching native key, polls only the regional API and never signs downloads', async t => {
-  const { ctx, exec, flags, home } = await fixture(t)
-  const seed = seedCatalog()
-  const provider = 'qwen-token-plan-cn'
-  const profile: Record<string, unknown> = { apiKeyEnv: 'TEST_LOCAL_MEDIA', models: [{ id: 'old' }] }
-  const route = { provider, settingsNs: 'pi', settingsPath: ['providers', provider], declared: false,
-    displayName: 'Team', defaultBaseURL: 'https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1' }
-  Object.assign(ctx.llm, { listConfigurableProviders: () => [route] })
-  const stored = ctx.settings.describe()
-  Object.assign(ctx.settings, { describe: () => [stored[0], { ns: 'pi', value: { providers: { [provider]: profile } } }] })
-  const run = mediaSkills(ctx, seed, () => flags).find(s => s.name === 'media_run')!
-  const list = await mediaProviders(ctx, seed)
-  const group = list.find(p => p.id === provider)!
-  assert(group.models.length)
-  assert(!list.some(p => p.id.startsWith('qwen-token-plan') && p.id !== provider))
-  assert(!await run.available!())
-  const wav = Buffer.from('RIFF0000WAVEdata')
-  const files: Record<string, Buffer> = {
-    png: Buffer.from('89504e470d0a1a0a', 'hex'), mp3: Buffer.from('ID3voice'),
-    mp4: Buffer.from('000000186674797069736f6d0000020069736f6d69736f32', 'hex'),
-  }
-  await writeFile(join(home, 'input.wav'), wav)
-  await writeFile(join(home, 'input.png'), files.png!)
+function publicDownloads(t: TestContext, files: Record<string, Buffer>) {
   const resolver = t.mock.method(dns, 'lookup', async () => [{ address: '93.184.216.34', family: 4 }])
   const download = t.mock.method(https, 'get', (url: URL, options: https.RequestOptions, cb: (body: Readable) => void) => {
     assert.equal(options.headers, undefined)
@@ -273,6 +267,105 @@ test('Token Plan scopes media to the matching native key, polls only the regiona
     download.mock.restore()
     syncBuiltinESMExports()
   })
+}
+
+test('Token Rhythm keeps chat, sync images and asynchronous video separate for one managed credential', async t => {
+  const { ctx, exec, home } = await fixture(t)
+  const seed = seedCatalog()
+  const source = sources(ctx, seed).find(s => s.id === 'tokenrhythm')!
+  const run = mediaSkills(ctx, seed, () => catalogMedia(seed)).find(s => s.name === 'media_run')!
+  assert(source.managed && source.maintained && source.key && !source.oauth)
+  assert(!await run.available!())
+  const account = await add(ctx.credentials, source.id, source.binding, 'Rhythm', { type: 'api_key', key: secret })
+  const group = (await mediaProviders(ctx, seed)).find(p => p.id === source.id)!
+  const chat = source.gateway!.models
+  assert(chat.length && chat.every(m => m.api === 'openai-completions'))
+  assert(group.models.every(m => m.billing === 'api' && !chat.some(c => c.id === m.id)))
+  const files = { png: Buffer.from('89504e470d0a1a0a', 'hex'), mp4: Buffer.from('000000186674797069736f6d', 'hex') }
+  publicDownloads(t, files)
+  const base = 'https://tokenrhythm.studio/v1/'
+  const calls = new Set<string>()
+  const jobs = new Set<string>()
+  const keys = new Set<string>()
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    const req = new Request(url, init)
+    assert.equal(req.headers.get('authorization'), 'Bearer ' + secret)
+    assert.equal(req.redirect, 'error')
+    assert(!req.headers.has('X-DashScope-Async'))
+    if (req.method === 'GET') {
+      assert(jobs.delete(url))
+      assert(!req.headers.has('Idempotency-Key'))
+      return Response.json({ status: 'succeeded', result: { url: 'https://cdn.example.com/mp4' } })
+    }
+    const body = await req.json()
+    assert(!calls.has(body.model))
+    calls.add(body.model)
+    if (url === base + 'images/generations') {
+      assert.deepEqual(body, { model: body.model, prompt: 'Create', size: '1024x1024', n: 1 })
+      return Response.json({ data: [{ url: 'https://cdn.example.com/png' }] })
+    }
+    assert.equal(url, base + 'videos/generations')
+    if (body.model === 'wan3.0-video') {
+      assert.deepEqual(body.content, [{ type: 'text', text: 'Create' }])
+      assert.equal(body.resolution, '720P')
+      assert(!req.headers.has('Idempotency-Key'))
+    } else {
+      assert.equal(body.input.prompt, 'Create')
+      assert.equal(body.parameters.output_format, 'mp4')
+      const key = req.headers.get('Idempotency-Key')
+      assert(key && !keys.has(key))
+      keys.add(key)
+    }
+    const id = 'job-' + calls.size
+    jobs.add(base + 'videos/' + id)
+    return Response.json({ id, status: 'queued' }, { status: 202 })
+  })
+  for (const action of ['video_gen', 'image_gen']) {
+    const list = await run.help({ action }, 'unavailable') as { routes: { id: string; model: string }[] }
+    assert(list.routes.length)
+    assert.deepEqual(new Set(list.routes.map(r => r.model)), new Set(group.models.filter(m => m.operation === action).map(m => m.id)))
+    await Promise.all(list.routes.map(async route => {
+      const ext = action === 'image_gen' ? 'png' : 'mp4'
+      const output = route.model + '.' + ext
+      await run.run({ id: route.id, prompt: 'Create', output }, exec, noop)
+      assert.deepEqual(await readFile(join(home, output)), files[ext])
+    }))
+  }
+  assert.equal(jobs.size, 0)
+  assert.equal(calls.size, group.models.length)
+  await remove(ctx.credentials, account.id)
+  assert(!await run.available!())
+})
+
+test('Token Plan scopes media to the matching native key, polls only the regional API and never signs downloads', async t => {
+  const { ctx, exec, home } = await fixture(t)
+  const seed = seedCatalog()
+  const provider = 'qwen-token-plan-cn'
+  const profile: Record<string, unknown> = { apiKeyEnv: 'TEST_LOCAL_MEDIA', models: [{ id: 'old' }] }
+  const route = { provider, settingsNs: 'pi', settingsPath: ['providers', provider], declared: false,
+    displayName: 'Team', defaultBaseURL: 'https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1' }
+  Object.assign(ctx.llm, { listConfigurableProviders: () => [route] })
+  const stored = ctx.settings.describe()
+  Object.assign(ctx.settings, { describe: () => [stored[0], { ns: 'pi', value: { providers: { [provider]: profile } } }] })
+  const run = mediaSkills(ctx, seed, () => catalogMedia(seed)).find(s => s.name === 'media_run')!
+  const list = await mediaProviders(ctx, seed)
+  const group = list.find(p => p.id === provider)!
+  assert(group.models.length)
+  assert(!list.some(p => p.id.startsWith('qwen-token-plan') && p.id !== provider))
+  assert(await run.available!())
+  const videos = await run.help({ action: 'video_gen' }, 'unavailable') as { routes: { model: string; action: string }[] }
+  assert(videos.routes.length && videos.routes.every(r => r.action === 'video_gen'))
+  assert.deepEqual(new Set(videos.routes.map(r => r.model)),
+    new Set(group.models.filter(m => m.operation === 'video_gen').map(m => m.id)))
+  await assert.rejects(run.help({ action: 'unknown' }, 'unavailable'))
+  const wav = Buffer.from('RIFF0000WAVEdata')
+  const files: Record<string, Buffer> = {
+    png: Buffer.from('89504e470d0a1a0a', 'hex'), mp3: Buffer.from('ID3voice'),
+    mp4: Buffer.from('000000186674797069736f6d0000020069736f6d69736f32', 'hex'),
+  }
+  await writeFile(join(home, 'input.wav'), wav)
+  await writeFile(join(home, 'input.png'), files.png!)
+  publicDownloads(t, files)
   const cdn = 'https://cdn.example.com/'
   const base = 'https://token-plan.cn-beijing.maas.aliyuncs.com/api/v1/'
   const jobs = new Set<string>()
@@ -319,8 +412,6 @@ test('Token Plan scopes media to the matching native key, polls only the regiona
     assert.equal(input.text, 'Create')
     return Response.json({ output: { choices: [{ message: { content: [{ image: cdn + 'png' }] } }] } })
   })
-  for (const m of group.models) flags[m.key] = true
-  assert(await run.available!())
   await Promise.all(group.models.map(async m => {
     const id = m.key + '/' + provider
     if (m.operation === 'transcribe') {
@@ -352,14 +443,14 @@ for (const [provider, base] of Object.entries({
   'stepfun-plan-cn': 'https://api.stepfun.com/step_plan/v1/',
   'stepfun-plan-global': 'https://api.stepfun.ai/step_plan/v1/',
 })) {
-  test(provider + ' media requires a live managed account and explicit activation for each operation', async t => {
-    const { ctx, flags, exec, home } = await fixture(t)
+  test(provider + ' media follows live account availability and per-model exclusions', async t => {
+    const { ctx, exec, home } = await fixture(t)
     const seed = seedCatalog()
     const source = sources(ctx, seed).find(s => s.id === provider)!
-    const run = mediaSkills(ctx, seed, () => flags).find(s => s.name === 'media_run')!
+    const excluded: Record<string, boolean> = {}
+    const run = mediaSkills(ctx, seed, () => catalogMedia(seed, excluded)).find(s => s.name === 'media_run')!
     const models = seed.provider('stepfun')!.media!.find(e => e.providerId === provider)!.models
     const key = (m: typeof models[number]) => provider + '/media/' + m.action + '/' + m.id
-    for (const m of models) flags[key(m)] = true
     assert(!await run.available!())
     assert.equal(source.maintained, true)
     const row = await add(ctx.credentials, source.id, source.binding, 'Step', { type: 'api_key', key: secret })
@@ -413,7 +504,7 @@ for (const [provider, base] of Object.entries({
         { id, file: 'sample.wav', ...(model.action === 'audio_read' ? { prompt: 'Summarize' } : {}) }
       const result = await run.run(params, exec, noop) as { result?: string }
       if (model.action !== 'speech') assert.equal(result.result, 'complete')
-      flags[key(model)] = false
+      excluded[key(model)] = true
       await assert.rejects(run.run(params, exec, noop))
     }
     assert.deepEqual(sent, models.map(model => model.id))

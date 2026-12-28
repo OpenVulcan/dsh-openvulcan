@@ -13,7 +13,7 @@ import type { Visibility } from '../core/catalog.ts'
 import type { Catalog, MediaEntry, Provider } from '../model-catalog/runtime.ts'
 import type { Extension } from '../toolbox/index.ts'
 import { object } from '../provider-chatgpt/protocol.ts'
-import { imageFiles } from './access.ts'
+import { imageFiles, mediaAccountEnabled, preferredMedia } from './access.ts'
 
 export type MiniMaxProvider = keyof typeof origins
 export type MiniMaxAction = 'image_gen' | 'video_gen' | 'speech' | 'vision' | 'search' | 'transcribe'
@@ -68,8 +68,19 @@ function planTool(action?: MiniMaxAction) {
   return action === 'search' || action === 'vision'
 }
 
-function eligibleKey(key: unknown, action?: MiniMaxAction) {
-  return !planTool(action) || (typeof key === 'string' && key.startsWith('sk-cp-'))
+function isPlanKey(key: unknown) {
+  return typeof key === 'string' && key.startsWith('sk-cp-')
+}
+
+// Legacy Token Plan includes the standard 2.3 model only, subject to the account's quota.
+// 老 Token Plan 仅开放标准版海螺 2.3，实际权限、额度由账号决定。
+function planVideo(action?: MiniMaxAction, model?: string) {
+  return action === 'video_gen' && model === 'MiniMax-Hailuo-2.3'
+}
+
+function eligibleKey(key: unknown, action?: MiniMaxAction, model?: string) {
+  if (planTool(action)) return isPlanKey(key)
+  return action !== 'video_gen' || !isPlanKey(key) || planVideo(action, model)
 }
 
 async function originalKey(ctx: Context, source: ReturnType<typeof route>) {
@@ -84,9 +95,25 @@ async function originalKey(ctx: Context, source: ReturnType<typeof route>) {
       : undefined
 }
 
-export async function miniMaxAvailableAccounts(ctx: Context, providerId: string, action?: MiniMaxAction) {
+export async function miniMaxSubscription(ctx: Context, providerId: string, account: string) {
+  const source = sources(ctx).find(s => s.id === providerId && s.deviceLogin)
+  if (!source) return false
+  if (account === providerId) return isPlanKey(await originalKey(ctx, source))
+  const { rows } = await accountRecords(ctx.credentials, [source])
+  const row = rows.find(r => r.id === account && r.provider === providerId && r.binding === source.binding)
+  if (!row) return false
+  const auth = await isolated(ctx.credentials, row).read(row.id)
+  return miniMaxGrant(auth, providerId) || (auth?.type === 'api_key' && isPlanKey(auth.key))
+}
+
+type MediaAccount = { account: string; label: string; billing?: 'plan' | 'api' }
+
+export async function miniMaxAvailableAccounts(ctx: Context, providerId: string, action?: MiniMaxAction, model?: string) {
   const source = route(ctx, providerId)
-  const result: { account: string; label: string }[] = []
+  const result: MediaAccount[] = []
+  const add = (account: string, label: string, plan: boolean) => {
+    result.push({ account, label, ...(action === 'video_gen' && { billing: plan ? 'plan' : 'api' }) })
+  }
   const record = source.reference
     ? undefined
     : await ctx.credentials.describeRecord(credentialKey('llm-pi-ai', providerId))
@@ -96,26 +123,45 @@ export async function miniMaxAvailableAccounts(ctx: Context, providerId: string,
       ? record.kind === 'api-key'
       : reference && (await ctx.credentials.describe(credentialRef(reference)).then((r) => r.configured))
   ) {
-    if (eligibleKey(planTool(action) ? await originalKey(ctx, source) : undefined, action)) {
-      result.push({ account: providerId, label: source.name })
+    if (mediaAccountEnabled(ctx, providerId)) {
+      const key = planTool(action) || action === 'video_gen' ? await originalKey(ctx, source) : undefined
+      if (eligibleKey(key, action, model)) add(providerId, source.name, isPlanKey(key))
     }
   }
   const { rows, names } = await accountRecords(ctx.credentials, [source])
   const label = names.get(providerId)
   if (label && result[0]) result[0].label = label
   for (const row of rows.filter((row) => row.provider === providerId && row.binding === source.binding)) {
+    if (!mediaAccountEnabled(ctx, row.id)) continue
     const auth = await isolated(ctx.credentials, row).read(row.id)
-    if (source.deviceLogin && planTool(action) && miniMaxGrant(auth, providerId)) {
-      result.push({ account: row.id, label: row.label })
+    if (source.deviceLogin && (planTool(action) || planVideo(action, model)) && miniMaxGrant(auth, providerId)) {
+      add(row.id, row.label, true)
     } else if (
       auth?.type === 'api_key' &&
       typeof auth.key === 'string' &&
       normalizeApiKey(auth.key).ok &&
-      eligibleKey(auth.key, action)
+      eligibleKey(auth.key, action, model)
     )
-      result.push({ account: row.id, label: row.label })
+      add(row.id, row.label, isPlanKey(auth.key))
   }
   return result
+}
+
+// Share per-model eligibility across settings, discovery and the execution tool.
+// 设置、技能查询和执行工具共用同一套模型与账号匹配规则。
+export async function miniMaxOffers<T extends MediaSpec>(ctx: Context, provider: string, specs: T[]) {
+  const groups = new Map<string, Promise<MediaAccount[]>>()
+  return Promise.all(specs.map(async model => {
+    const { action, id } = model
+    if (action === 'audio_read' || action === 'fetch') return { model, accounts: [], billing: model.billing }
+    const shared = planVideo(action, id)
+    const group = shared ? id : action
+    if (!groups.has(group)) groups.set(group, miniMaxAvailableAccounts(ctx, provider, action, id).catch(() => []))
+    const accounts = await groups.get(group)!
+    const kinds = new Set(accounts.map(a => a.billing))
+    const billing = !shared ? model.billing : kinds.size === 1 ? accounts[0]!.billing! : 'both' as const
+    return { model, accounts, billing }
+  }))
 }
 
 // Resolve only the selected region and account. A removed alias cannot borrow the original key.
@@ -124,13 +170,15 @@ export async function miniMaxCredential(
   ctx: Context,
   providerId: string,
   account?: string,
-  action?: MiniMaxAction
+  action?: MiniMaxAction,
+  model?: string
 ): Promise<MiniMaxAuth> {
   try {
     const source = route(ctx, providerId)
-    const choices = await miniMaxAvailableAccounts(ctx, providerId, action)
+    const choices = await miniMaxAvailableAccounts(ctx, providerId, action, model)
     const selected = account ?? (choices.length === 1 ? choices[0]!.account : undefined)
-    if (!selected || !choices.some((choice) => choice.account === selected)) throw new Error()
+    const choice = choices.find(choice => choice.account === selected)
+    if (!selected || !choice) throw new Error()
     let value: string | undefined
     if (selected === providerId) {
       value = await originalKey(ctx, source)
@@ -142,7 +190,8 @@ export async function miniMaxCredential(
       if (!row) throw new Error()
       const store = isolated(ctx.credentials, row)
       const auth = await store.read(row.id)
-      if (source.deviceLogin && planTool(action) && isMiniMax(providerId) && miniMaxGrant(auth, providerId)) {
+      if (source.deviceLogin && (planTool(action) || planVideo(action, model)) && isMiniMax(providerId) && miniMaxGrant(auth, providerId)) {
+        if (choice.billing === 'api') throw new Error()
         return { providerId, account: selected, origin: origins[providerId],
           key: await miniMaxToken(store, row.id, providerId, AbortSignal.timeout(15000)) }
       }
@@ -150,7 +199,8 @@ export async function miniMaxCredential(
     }
     if (typeof value !== 'string') throw new Error()
     const key = normalizeApiKey(value)
-    if (!key.ok || !eligibleKey(key.value, action)) throw new Error()
+    if (!key.ok || !eligibleKey(key.value, action, model)) throw new Error()
+    if (choice.billing && (choice.billing === 'plan') !== isPlanKey(key.value)) throw new Error()
     return {
       providerId: providerId as MiniMaxProvider,
       account: selected,
@@ -420,49 +470,38 @@ function select(catalog: MediaCatalog, flags: Visibility, params: Params, action
   return { provider, model, selected }
 }
 
+export const miniMaxTools = { image_gen: 'image_gen', video_gen: 'video_gen', speech: 'speech_gen', vision: 'media_read' } as const
+
 export function miniMaxExtension(
   ctx: Context,
   catalog: MediaCatalog,
   flags: () => Visibility,
-  action: 'image_gen' | 'video_gen' | 'speech' | 'vision'
+  action: keyof typeof miniMaxTools
 ): Extension {
-  const name = { image_gen: 'image_gen', video_gen: 'video_gen', speech: 'speech_gen', vision: 'media_read' }[action]
-  const models = () =>
-    (['minimax', 'minimax-cn'] as const).flatMap((provider) =>
-      mediaSpecs(catalog.provider('minimax'), provider, flags(), action).map((m) => ({ ...m, provider }))
-    )
+  const name = miniMaxTools[action]
+  const offers = async () => {
+    const enabled = flags()
+    const entries = await Promise.all((['minimax', 'minimax-cn'] as const).map(provider => {
+      const models = mediaSpecs(catalog.provider('minimax'), provider, enabled, action)
+      return miniMaxOffers(ctx, provider, models.map(m => ({ ...m, provider })))
+    }))
+    return entries.flat().filter(offer => offer.accounts.length)
+  }
   return {
     name,
-    skill: {
-      name: 'openvulcan-minimax-' + action.replaceAll('_', '-'),
-      description: 'Use configured MiniMax ' + action + ' models.',
-      content:
-        'Use vulcan_tools_call with name ' +
-        name +
-        '. Read type help with params {}. Use only enabled model/provider/account choices. Video run with operation submit returns a durable upstream task ID. Use operation status with that ID to resume after restart. Never resubmit an uncertain paid operation. Outputs and inputs use workspace-relative local paths. Costs are unknown unless returned explicitly.',
-    },
     async available() {
-      for (const provider of new Set(models().map((m) => m.provider))) {
-        if ((await miniMaxAvailableAccounts(ctx, provider, action).catch(() => [])).length) return true
-      }
-      return false
+      return (await offers()).length > 0
     },
     async help(params, policy) {
-      const enabled = models()
-      const accounts = new Map(
-        await Promise.all(
-          [...new Set(enabled.map((m) => m.provider))].map(
-            async (provider) =>
-              [provider, await miniMaxAvailableAccounts(ctx, provider, action).catch(() => [])] as const
-          )
-        )
-      )
-      const available = enabled.map((model) => ({ ...model, accounts: accounts.get(model.provider)! }))
+      const preference = preferredMedia(ctx, action)
+      const available = (await offers()).map(({ model, accounts, billing }) => ({
+        ...model, accounts, billing,
+        ...(preference === mediaKey(model.provider, model) && { preferred: true }),
+      }))
       return {
         policy,
         models: available.filter(
           (m) =>
-            m.accounts.length &&
             (params.model === undefined || m.id === params.model) &&
             (params.provider === undefined || m.provider === params.provider)
         ),
@@ -534,7 +573,7 @@ export function miniMaxExtension(
       const output = params.output === undefined ? undefined : string(params.output, 'output filename', 4096)
       const files = await imageFiles(ctx, exec, output)
       async function auth() {
-        const result = await miniMaxCredential(ctx, provider, params.account as string | undefined, action)
+        const result = await miniMaxCredential(ctx, provider, params.account as string | undefined, action, model)
         select(catalog, flags(), params, action)
         approved()
         exec.signal.throwIfAborted()

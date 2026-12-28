@@ -1,7 +1,8 @@
 import { ProviderIcon } from './icon.tsx'
 import { useEffect, useRef, useState } from 'react'
-import type { CatalogInfo } from '../model-catalog/runtime.ts'
+import type { CatalogInfo, Provider } from '../model-catalog/runtime.ts'
 import { catalogPath, maxImportBytes } from '../model-catalog/routes.ts'
+import { mediaLabels } from './media-tree.ts'
 import type { Translate } from './locales.ts'
 
 async function requestCatalog(body: object): Promise<CatalogInfo> {
@@ -12,6 +13,27 @@ async function requestCatalog(body: object): Promise<CatalogInfo> {
   })
   if (!result.ok) throw new Error('Model catalog unavailable.')
   return result.json()
+}
+
+function MediaDirectory({ provider, t }: { provider: Provider; t: Translate }) {
+  const rows = (provider.media ?? []).flatMap(entry => entry.models.map(model => ({
+    key: entry.providerId + '/' + model.action + '/' + model.id,
+    providerId: entry.providerId, id: model.id, name: model.name, purpose: t(mediaLabels[model.action]),
+  })))
+  const images = provider.images
+  if (images) for (const model of images.models) {
+    rows.push({ key: 'images/' + model.id, providerId: images.binding.providerId, id: model.id, name: model.name,
+      purpose: model.actions.map(action => t(action === 'edit' ? 'editImage' : 'generateImage')).join(' · ') })
+  }
+  if (!rows.length) return null
+  return <details className="ov-directory-media">
+    <summary>{t('mediaModels')} · {rows.length}</summary>
+    {rows.map(row => <div className="ov-row" key={row.key}
+      data-catalog-media={row.id} data-media-service={row.providerId}>
+      <span><strong>{row.name}</strong><small>{row.providerId} · {row.id}</small></span>
+      <span>{row.purpose}</span>
+    </div>)}
+  </details>
 }
 
 export function ModelCatalog({ t }: { t: Translate }) {
@@ -92,6 +114,7 @@ export function ModelCatalog({ t }: { t: Translate }) {
           {!compatible && <p>{t('incompatible')}</p>}
           {changes && <p>{t('changes')} +{changes.added.length} / −{changes.removed.length} / Δ{changes.changed.length}</p>}
           {!!installed?.usage?.length && <p>{t('usage')} · {installed.usage.map(u => u.providerId).join(' · ')}</p>}
+          {installed && <MediaDirectory provider={installed} t={t} />}
           {installed?.entries.map(entry => <div key={entry.id} data-catalog-entry={entry.id}>
             <p>{entry.binding.providerId} · {t(entry.binding.kind === 'native' ? 'native' : 'independent')} · {entry.models.length}</p>
             {entry.models.map(model => <div key={model.id} className="ov-row" data-catalog-model={model.id}>

@@ -1,5 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { setTimeout as wait } from 'node:timers/promises'
+import { randomUUID } from 'node:crypto'
+import { rhythmVideoReady } from './tokenrhythm.ts'
 import { extname } from 'node:path'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { object } from '../provider-chatgpt/protocol.ts'
@@ -107,6 +109,7 @@ export async function dispatch(ctx: Context, resolved: Resolved, params: Params,
     const sse = resolved.stepAudio && path === asrPath
     if (sse) headers.Accept = 'text/event-stream'
     if (resolved.tokenPlan && payload && rule.poll) headers['X-DashScope-Async'] = 'enable'
+    if (resolved.rhythmVideo && payload && rule.model !== 'wan3.0-video') headers['Idempotency-Key'] = randomUUID()
     if (typeof payload === 'string') headers['Content-Type'] = 'application/json'
     check()
     const response = await fetch(base + path, {
@@ -121,15 +124,19 @@ export async function dispatch(ctx: Context, resolved: Resolved, params: Params,
   }
   let response = await request(rule.path, body)
   const poll = rule.poll
-  if (poll) {
-    const id = read(response, poll.job)
+  if (poll || resolved.rhythmVideo) {
+    const id = read(response, poll ? poll.job : 'id')
     if (!(typeof id === 'string' || Number.isSafeInteger(id)) || !/^[a-z0-9_-]{1,180}$/i.test(String(id))) {
       throw new Error('Invalid media job identifier.')
     }
-    const path = poll.path.replace('{id}', String(id))
+    const path = (poll ? poll.path : 'videos/{id}').replace('{id}', String(id))
     for (;;) {
       await wait(2000, undefined, { signal })
       response = await request(path)
+      if (!poll) {
+        if (rhythmVideoReady(response)) break
+        continue
+      }
       const state = read(response, poll.state)
       if (state === poll.done) break
       if (typeof state !== 'string' || poll.failed.includes(state)) throw new Error('Media job failed.')

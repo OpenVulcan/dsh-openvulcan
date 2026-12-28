@@ -1,3 +1,6 @@
+import { accountEnabled } from '../core/catalog.ts'
+import { nativeMediaDefaults } from './selection.ts'
+import type { Operation } from './manifest.ts'
 import { join, relative, win32 } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { credentialKey, credentialRef, isCredentialRefName, normalizeApiKey } from '@deepseek-ai/dsh-credentials'
@@ -8,6 +11,20 @@ import type {} from '@deepseek-ai/dsh-sandbox-policy'
 import type {} from '@deepseek-ai/dsh-settings'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-working-directory'
+
+export function mediaAccountEnabled(ctx: Context, id: string) {
+  return accountEnabled(ctx.get?.('openvulcanControl')?.modelAccounts.get(), id)
+}
+
+export function mediaDefaults(ctx: Context) {
+  const preferences = ctx.get?.('openvulcanControl')?.mediaPreferences.get() ?? {}
+  return { ...nativeMediaDefaults(ctx.settings.describe({ redactSecrets: true }), ctx.get?.('textToSpeech')?.snapshot().selected),
+    ...Object.fromEntries(Object.entries(preferences).filter(([, key]) => !!key)) }
+}
+
+export function preferredMedia(ctx: Context, action: Operation) {
+  return mediaDefaults(ctx)[action]
+}
 
 export const openAIBaseURL = 'https://api.openai.com/v1'
 const recordKey = credentialKey('llm-pi-ai', 'openai')
@@ -20,6 +37,7 @@ function object(value: unknown): value is Record<string, unknown> {
 // Read the same effective profile as the native provider. Never infer a route from a model name.
 // 只读取原生供应商的生效配置，不从模型名推断线路。
 function profileReference(ctx: Context) {
+  if (!mediaAccountEnabled(ctx, 'openai')) return
   const routes = ctx.llm.listConfigurableProviders().filter(item => item.provider === 'openai')
   const [route] = routes
   if (routes.length !== 1 || !route || route.error !== undefined || route.declared !== false

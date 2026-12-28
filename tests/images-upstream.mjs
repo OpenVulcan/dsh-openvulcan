@@ -65,11 +65,16 @@ export function imageTurn(body, tools, response, log) {
   log({ endpoint: 'image-step', full, step, skill, visible, answer: answer.slice(0, 240) })
   assert(!history.includes(fixtureKey) && !history.includes(png))
   assert(visible && skill)
-  if (step === 1) assert(answer.includes('image_gen'))
+  // The active fixture model accepts images even though an external reader is selected.
+  // 视觉模型直接看图，已勾选的外部看图服务不应出现在该会话的技能目录。
+  assert(!history.includes('openvulcan-image-read'))
+  if (step === 1) assert(answer.includes('image_gen') && answer.includes(model))
   if (step === 2) {
     const result = JSON.parse(outputs.at(-1).output)
-    assert.deepEqual(result.models.map(m => m.model), [model])
-    assert.deepEqual(result.models[0].pricing, images.prices[selected.price])
+    const chosen = result.models.find(m => m.model === model)
+    assert.equal(chosen?.preferred, true)
+    assert.equal(result.models.length, images.models.length - 1)
+    assert.deepEqual(chosen.pricing, images.prices[selected.price])
     assert(answer.includes(full ? 'full-access' : 'approval-required'))
   }
   if (step === 3 || step === 4) {
@@ -90,7 +95,7 @@ export function imageTurn(body, tools, response, log) {
 }
 
 // Real bundled skills and settings, simulated model decisions and provider endpoint.
-// 实际加载两个内置技能，配置和执行共用隔离宿主，仅模拟模型决策和供应商接口。
+// 实际加载内置技能，配置和执行共用隔离宿主，仅模拟模型决策和供应商接口。
 function localTurn(body, response, log) {
   const prefix = 'call_local_'
   const outputs = body.input.filter(e => e.type === 'function_call_output' && e.call_id.startsWith(prefix))
@@ -98,10 +103,10 @@ function localTurn(body, response, log) {
   const call = (name, type, params = {}) => next('vulcan_tools_call', { name, type, params })
   assert(!JSON.stringify(body.input).includes('local-test-only'))
   const last = outputs.at(-1)?.output
-  if (!outputs.length) return next('skill', { name: 'openvulcan-media-run' })
+  if (!outputs.length) return next('skill', { name: 'openvulcan-web-search' })
   if (outputs.length === 1) {
-    assert(last.includes('media_run'))
-    return call('media_run', 'help')
+    assert(last.includes('media_run') && last.includes('demo-lookup') && !last.includes(model))
+    return call('media_run', 'help', { action: 'search' })
   }
   if (outputs.length === 2) {
     const row = JSON.parse(last).routes.find(r => r.model === 'demo-lookup')
@@ -119,6 +124,7 @@ function localTurn(body, response, log) {
   const info = JSON.parse(outputs.find(e => e.call_id === prefix + '4').output)
   const rule = info.manifest.routes.find(r => r.model === 'demo-lookup')
   assert(info.targets.some(t => t.account === rule.account))
+  assert(info.manifest.routes.some(r => r.action === 'vision' && r.model === 'external-reader'))
   const patch = { revision: info.revision, upsert: [{ ...rule, id: 'lookup-two', model: 'other-lookup' }] }
   if (outputs.length === 5) return call('media_config', 'help', patch)
   const preview = JSON.parse(outputs.find(e => e.call_id === prefix + '5').output)
@@ -126,9 +132,27 @@ function localTurn(body, response, log) {
   if (outputs.length === 6) return call('media_config', 'run', { ...patch, digest: preview.digest })
   if (outputs.length === 7) {
     assert.equal(JSON.parse(last).saved, true)
-    return call('media_run', 'help')
+    return call('media_run', 'help', { action: 'search' })
   }
-  assert.deepEqual(JSON.parse(last).routes.map(r => r.model), ['demo-lookup'])
+  if (outputs.length === 8) {
+    assert.deepEqual(JSON.parse(last).routes.map(r => r.model), ['demo-lookup', 'other-lookup'])
+    return next('skill', { name: 'openvulcan-media-list' })
+  }
+  if (outputs.length === 9) {
+    assert(last.includes('media_list'))
+    return call('media_list', 'help', { action: 'image_gen' })
+  }
+  if (outputs.length === 10) {
+    const { models: choices, skills } = JSON.parse(last)
+    assert.deepEqual(skills, { image_gen: 'openvulcan-image-gen' })
+    assert(choices.every(m => m.action === 'image_gen'))
+    assert.equal(choices.filter(m => m.provider === 'openai').length, images.models.length - 1)
+    assert.deepEqual(choices.filter(m => m.default).map(m => m.model), [model])
+    return next('skill', { name: 'openvulcan-video-gen' })
+  }
+  const mini = JSON.parse(seed.documents.minimax).media.find(entry => entry.providerId === 'minimax-cn')
+  assert(last.includes('video_gen') && mini.models.some(m => m.action === 'video_gen' && last.includes(m.id)))
+  assert(!last.includes('demo-lookup') && !last.includes(model))
   log({ endpoint: 'local-skill-complete' })
 }
 

@@ -1,0 +1,80 @@
+import type { Context } from '@deepseek-ai/cordis'
+import type { Extension } from '../toolbox/index.ts'
+import { mediaDefaults } from './access.ts'
+import { capabilities } from './capabilities.ts'
+import type { MediaModel, MediaProvider } from './catalog.ts'
+import { operations, type Operation } from './manifest.ts'
+import { miniMaxTools } from './minimax.ts'
+
+type Target = { service: 'web' | 'speechToText' }
+  | { tool: 'image_gen' | 'video_gen' | 'speech_gen' | 'media_read' | 'media_run'; route?: string }
+export type MediaChoice = Target & {
+  action: Operation; provider: string; model: string; name: string; default: boolean; billing?: MediaModel['billing']
+}
+
+function target(id: string, model: MediaModel): Target {
+  if (model.local) return { tool: 'media_run', route: model.local.id }
+  const action = model.operation ?? 'image_gen'
+  if (action === 'search' || action === 'fetch') return { service: 'web' }
+  if (id === 'openai') return action === 'transcribe' ? { service: 'speechToText' } : { tool: 'image_gen' }
+  if (id === 'minimax' || id === 'minimax-cn') {
+    if (action === 'image_gen' || action === 'video_gen' || action === 'speech' || action === 'vision') {
+      return { tool: miniMaxTools[action] }
+    }
+  }
+  return { tool: 'media_run' }
+}
+
+export function actionFilter(params: Record<string, unknown>) {
+  const action = operations.find(id => id === params.action)
+  if (Object.keys(params).some(key => key !== 'action') || (params.action !== undefined && !action)) {
+    throw new Error('Expected optional action from ' + operations.join(', ') + '.')
+  }
+  return action
+}
+
+// Keep skill loading and explicit discovery on the same live selection, without account credentials.
+// 技能加载和显式查询读取同一份实时选择，不向模型提供账号凭据。
+export function selectedMedia(ctx: Context, providers: MediaProvider[], action?: Operation): MediaChoice[] {
+  const excluded = ctx.openvulcanControl.mediaExcluded.get()
+  const defaults = mediaDefaults(ctx)
+  const result: MediaChoice[] = []
+  for (const { id, models } of providers) {
+    for (const model of models) {
+      const kind = model.operation ?? 'image_gen'
+      if (model.unavailable || excluded[model.key] || (action && kind !== action)) continue
+      result.push({ action: kind, provider: id, model: model.id, name: model.name,
+        default: defaults[kind] === model.key, ...(kind === 'video_gen' && model.billing && { billing: model.billing }),
+        ...target(id, model) })
+    }
+  }
+  return result
+}
+
+// Discovery has no provider traffic. Execution still resolves its own live account and approval.
+// 查询不请求供应商，实际调用仍由各工具重新校验账号和授权。
+export function mediaList(ctx: Context, list: () => Promise<MediaProvider[]>, hideExternalVision: (scope?: object) => boolean): Extension {
+  function readOnly(): never { throw new Error('Use media_list with type help only.') }
+  return {
+    name: 'media_list',
+    skill: {
+      name: 'openvulcan-media-list',
+      description: 'List selected external models and services when asked about available capabilities or defaults across tasks.',
+      content: [
+        'Call vulcan_tools_call with name media_list, type help and params {} or {action} for one capability.',
+        'Use the requested model or the matching default. Do not substitute another model or account without permission.',
+        'For execution load the matching capability skill. It lists current defaults, tools and native Harness services.',
+      ].join('\n'),
+    },
+    async available() { return true },
+    async help(params, _policy, exec) {
+      const action = actionFilter(params)
+      const actions = operations.filter(id => id !== 'vision' || !hideExternalVision(exec?.agent))
+      const models = selectedMedia(ctx, await list(), action).filter(row => actions.includes(row.action))
+      const skills = Object.fromEntries(models.map(row => [row.action, capabilities[row.action].name]))
+      return { actions, skills, models }
+    },
+    preview: readOnly,
+    async run() { return readOnly() },
+  }
+}

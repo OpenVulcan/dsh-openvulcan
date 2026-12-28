@@ -6,8 +6,9 @@ import type { Operation } from './manifest.ts'
 import { gateways } from '../accounts/services.ts'
 import { mediaAccounts, type Resolved } from './local.ts'
 import { tavilyAccounts } from '../extensions/tavily.ts'
-import { mediaKey, mediaSpecs, miniMaxAvailableAccounts } from './minimax.ts'
+import { mediaKey, mediaSpecs, miniMaxOffers } from './minimax.ts'
 import { tokenPlanBase } from './qwen.ts'
+import { rhythmAccount } from './tokenrhythm.ts'
 import { builtinProviders } from '@earendil-works/pi-ai/providers/all'
 
 export interface MediaModel extends ImageModel {
@@ -16,7 +17,7 @@ export interface MediaModel extends ImageModel {
   operation?: Operation
   unavailable?: boolean
   local?: { id: string; label: string; usdPerCall?: number; edit: boolean }
-  billing?: 'plan' | 'api'
+  billing?: 'plan' | 'api' | 'both'
 }
 export interface MediaProvider {
   id: string
@@ -36,8 +37,20 @@ export function imageModels(provider: Provider | undefined, enabled: Visibility 
   })
 }
 
-// Discovery is independent of credentials. The existing eligibility checks still gate switches and tools.
-// 浏览清单不要求凭据，只有通过账号检查的条目才能开启和调用。
+// Derive the allowlist from the current signed generation. Account checks still run at call time.
+// 当前签名清单决定支持范围，实际调用仍需校验账号。
+export function catalogMedia(catalog: Pick<Catalog, 'info'>, excluded: Visibility = {}): Visibility {
+  const allowed: Record<string, boolean> = {}
+  for (const { installed } of catalog.info().providers) {
+    for (const model of imageModels(installed, 'manage')) allowed[model.key] = true
+    for (const route of installed?.media ?? []) {
+      for (const model of route.models) allowed[mediaKey(route.providerId, model)] = true
+    }
+  }
+  for (const key of Object.keys(allowed)) if (excluded[key]) delete allowed[key]
+  return allowed
+}
+
 export async function mediaProviders(ctx: Context, catalog: Pick<Catalog, 'provider' | 'info'>, support = false,
   local: Resolved[] = []): Promise<MediaProvider[]> {
   const result: MediaProvider[] = []
@@ -59,11 +72,10 @@ export async function mediaProviders(ctx: Context, catalog: Pick<Catalog, 'provi
   const mini = catalog.provider('minimax')
   for (const { providerId: id } of mini?.media ?? []) {
     const specs = mediaSpecs(mini, id, 'manage')
-    const actions = new Set(specs.map(model => model.action))
-    const eligible = new Set<Operation | undefined>(await Promise.all([...actions].map(async action =>
-      action !== 'fetch' && action !== 'audio_read' && (await miniMaxAvailableAccounts(ctx, id, action).catch(() => [])).length ? action : undefined)))
-    for (const model of specs) add(id, id === 'minimax' ? 'MiniMax International' : 'MiniMax China',
-      { ...empty, ...model, key: mediaKey(id, model), operation: model.action }, eligible.has(model.action))
+    for (const { model, accounts, billing } of await miniMaxOffers(ctx, id, specs)) {
+      add(id, id === 'minimax' ? 'MiniMax International' : 'MiniMax China',
+        { ...empty, ...model, billing, key: mediaKey(id, model), operation: model.action }, accounts.length > 0)
+    }
   }
   const qwen = catalog.provider('qwen')
   if (qwen?.provider === 'qwen' && qwen.media?.length) {
@@ -76,13 +88,15 @@ export async function mediaProviders(ctx: Context, catalog: Pick<Catalog, 'provi
         { ...empty, ...model, key: mediaKey(entry.providerId, model), operation: model.action }, ready)
     }
   }
-  const step = catalog.provider('stepfun')
-  if (step?.provider === 'stepfun' && step.media?.length) {
-    const services = gateways(catalog).filter(s => s.owner === 'stepfun')
-    for (const entry of step.media) {
-      const service = services.find(s => s.id === entry.providerId)
+  const services = gateways(catalog)
+  for (const owner of ['stepfun', 'tokenrhythm']) {
+    const doc = catalog.provider(owner)
+    if (doc?.provider !== owner) continue
+    for (const entry of doc.media ?? []) {
+      const service = services.find(s => s.owner === owner && s.id === entry.providerId)
       if (!service) continue
-      const ready = (await mediaAccounts(ctx, catalog, service.id)).some(a => a.source.gateway?.owner === 'stepfun')
+      const ready = (await mediaAccounts(ctx, catalog, service.id)).some(a =>
+        owner === 'tokenrhythm' ? rhythmAccount(a) : a.source.gateway?.owner === owner)
       for (const model of entry.models) add(service.id, service.name,
         { ...empty, ...model, key: mediaKey(service.id, model), operation: model.action }, ready)
     }

@@ -14,7 +14,9 @@ type Params = Record<string, unknown>
 export interface Extension {
   name: string
   configuration?: boolean
-  skill: { name: string; description: string; content: string }
+  // A capability skill can dispatch to several executors. Only standalone tools own a static skill.
+  // 一项能力可分发到多个执行器。仅独立工具在此声明静态技能。
+  skill?: { name: string; description: string; content: string }
   available(): Promise<boolean>
   help(params: Params, policy: 'full-access' | 'approval-required' | 'unavailable', exec?: ToolRunContext): Promise<unknown>
   preview?(params: Params): string
@@ -112,6 +114,7 @@ export function installToolbox(ctx: Context) {
           const candidates: SkillCandidate[] = []
           let complete = true
           for (const tool of extensions.values()) {
+            if (!tool.skill) continue
             signal?.throwIfAborted()
             control.signal.throwIfAborted()
             try {
@@ -126,7 +129,7 @@ export function installToolbox(ctx: Context) {
         },
         async get(candidate, { signal }) {
           const tool = typeof candidate.locator === 'string' ? extensions.get(candidate.locator) : undefined
-          if (!tool || tool.skill.name !== candidate.name || !await tool.available()) return undefined
+          if (!tool?.skill || tool.skill.name !== candidate.name || !await tool.available()) return undefined
           signal?.throwIfAborted()
           control.signal.throwIfAborted()
           return { ...tool.skill, invocation: candidate.invocation, source: candidate.source, provider }
@@ -197,8 +200,9 @@ export function installToolbox(ctx: Context) {
   function register(owner: Context, tools: Extension[]) {
     owner.effect(() => {
       const all = [...extensions.values(), ...tools]
-      if (!tools.length || all.some(t => !t.name.trim() || !isSkillName(t.skill.name))
-        || new Set(all.map(t => t.name)).size !== all.length || new Set(all.map(t => t.skill.name)).size !== all.length) {
+      const skills = all.flatMap(t => t.skill ? [t.skill.name] : [])
+      if (!tools.length || all.some(t => !t.name.trim()) || skills.some(id => !isSkillName(id))
+        || new Set(all.map(t => t.name)).size !== all.length || new Set(skills).size !== skills.length) {
         throw new Error('Invalid or duplicate OpenVulcan extension or skill name.')
       }
       for (const tool of tools) extensions.set(tool.name, tool)

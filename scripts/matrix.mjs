@@ -165,6 +165,18 @@ async function checkDeviceAccount(page, home, label, state, provider = 'minimax'
   if (state === 'saved') assert.equal(rows[0].ready, true)
   if (state === 'pending') assert.deepEqual(directory.challenge?.addition, { provider, label })
   else assert.equal(directory.challenge, undefined)
+  if (state === 'saved' && provider === 'minimax') {
+    const ids = await page.evaluate(async id => {
+      const response = await fetch('/api/openvulcan/models/details', {
+        method: 'POST', headers: { 'X-OpenVulcan': '1', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'library' }),
+      })
+      return (await response.json()).find(group => group.id === id)?.models.map(model => model.id)
+    }, rows[0].id)
+    assert(ids?.length, 'Missing device account in the manager')
+    assert(!ids.includes('MiniMax-M3'), 'The native catalog still exposes M3 for a subscription')
+    console.log('MiniMax subscription retirement verified through the manager')
+  }
 }
 
 async function checkDesignLogin(page, home) {
@@ -204,6 +216,37 @@ async function checkDesignLogin(page, home) {
   console.log('OpenDesign sign-in, cancellation, denial and retry passed')
 }
 
+async function checkTokenRhythm(page, home) {
+  const library = page.locator('.ov-models')
+  const modal = page.locator('dialog.ov-modal')
+  await button(library, 'Add provider').click()
+  const family = modal.locator('[data-family=tokenrhythm]')
+  await family.locator('img').waitFor()
+  await family.click()
+  await modal.locator('[data-add=tokenrhythm]').click()
+  await modal.locator('form input:not([type=password])').fill('Rhythm test')
+  await modal.locator('form input[type=password]').fill('fixture-rhythm-key')
+  await modal.locator('button[type=submit]').click()
+  await modal.waitFor({ state: 'detached' })
+  const service = library.locator('[data-service=tokenrhythm]')
+  await service.locator('a[href="https://tokenrhythm.studio/account/recharge"]').waitFor()
+  await service.locator('.ov-catalog-rows').getByRole('switch', { checked: true }).first().waitFor()
+  assert.equal(await service.locator('[data-media-entry]').count(), 0)
+  await page.screenshot({ path: path.join(home, 'tokenrhythm.png') })
+  await button(library, 'Multimodal models').click()
+  const media = library.locator('.ov-media')
+  for (const action of ['image_gen', 'video_gen']) {
+    await media.locator('[data-media-node="' + action + '"]').click()
+    const active = media.locator('[data-media-view="' + action + '"] [data-provider=tokenrhythm]')
+    await active.getByRole('checkbox', { checked: true }).first().waitFor()
+    assert.equal(await active.locator('[data-connect]').count(), 0)
+  }
+  await page.screenshot({ path: path.join(home, 'rhythm-video.png') })
+  await button(library, 'Model library').click()
+  await library.locator('[data-brand=tokenrhythm]').waitFor()
+  console.log('Token Rhythm gateway and signed image/video routes passed')
+}
+
 async function checkWebProviders(page, home) {
   await settings(page)
   const media = page.locator('.ov-media')
@@ -238,7 +281,14 @@ async function checkWebProviders(page, home) {
   await page.screenshot({ path: path.join(home, 'media-device-login.png') })
   await dialog.waitFor({ state: 'hidden' })
   await checkDeviceAccount(page, home, 'Device fixture', 'saved')
-  await media.locator('[data-provider=minimax] [data-admit]').first().waitFor()
+  await add.waitFor({ state: 'detached' })
+
+  await open('video_gen')
+  await media.locator('[data-media-list=available]').click()
+  const hailuo = media.locator('[data-provider=minimax][data-model="MiniMax-Hailuo-2.3"]')
+  await hailuo.getByText('Plan', { exact: true }).waitFor()
+  await hailuo.getByRole('checkbox', { checked: true }).waitFor()
+  await page.screenshot({ path: path.join(home, 'minimax-plan-video.png') })
 
   await open('transcribe')
   await media.locator('[data-media-list=support]').click()
@@ -251,12 +301,55 @@ async function checkWebProviders(page, home) {
   await checkDeviceAccount(page, home, 'Plan fixture', 'pending', 'stepfun-plan-cn')
   await dialog.waitFor({ state: 'hidden' })
   await checkDeviceAccount(page, home, 'Plan fixture', 'saved', 'stepfun-plan-cn')
-  await step.locator('[data-admit]').click()
-  await step.getByRole('switch', { checked: false }).click()
-  await step.getByRole('switch', { checked: true }).waitFor()
+  await step.locator('[data-connect]').waitFor({ state: 'detached' })
+  await media.locator('[data-media-list=available]').click()
+  for (const action of ['transcribe', 'speech']) {
+    await open(action)
+    await step.getByRole('checkbox', { checked: true }).waitFor()
+    const choice = media.locator('#ov-voice-provider')
+    if (await choice.count()) {
+      const before = await choice.inputValue()
+      const option = choice.locator('option[value^="openvulcan/stepfun-plan-cn/"]').first()
+      await option.waitFor({ state: 'attached' })
+      const id = await option.getAttribute('value')
+      await choice.selectOption(id)
+      await step.getByText('Default model', { exact: true }).waitFor()
+      await step.locator('input:disabled').waitFor()
+      await choice.and(page.locator(':enabled')).waitFor()
+      await choice.selectOption(before)
+      await step.locator('input:enabled').waitFor()
+      console.log('Step native choice restored', action)
+    }
+  }
+  await open('audio_read')
+  const planAudio = media.locator('[data-provider=stepfun-plan-cn][data-model="stepaudio-2.5-chat"]')
+  await planAudio.getByRole('checkbox', { checked: true }).waitFor()
+  assert.equal(await media.getByRole('switch').count(), 0)
+  const preferred = 'stepfun-plan-cn/media/audio_read/stepaudio-2.5-chat'
+  await media.locator('#ov-preferred-model').selectOption(preferred)
+  await planAudio.getByText('Default model', { exact: true }).waitFor()
+  assert.equal(await media.locator('[data-connect]').count(), 0)
+  await media.locator('[data-media-list=support]').click()
+  await media.locator('[data-connect=stepfun-cn]').first().waitFor()
+  await button(page, 'Model library').click()
+  await page.locator('[data-brand=stepfun]').click()
+  const entry = page.locator('article[data-service=stepfun-plan-cn] .ov-entry-media')
+  const credit = page.locator('[data-usage=stepfun-plan-cn] .vk-usage-row')
+  await credit.locator('.vk-usage-value').waitFor()
+  assert.equal(await credit.locator('.vk-usage-value').textContent(), '7513.09M/8000M')
+  assert((await credit.getAttribute('title')).includes('7513088983 / 8000000000'))
+  const heading = entry.locator('.ov-entry-media-heading[aria-expanded=false]')
+  await heading.waitFor()
+  assert.equal(await entry.locator('[data-media-entry]').count(), 0)
+  await entry.screenshot({ path: path.join(home, 'step-media-collapsed.png') })
+  await heading.click()
+  const audio = entry.locator('[data-media-entry*="/audio_read/"]')
+  await audio.click()
+  await planAudio.waitFor()
+  assert.equal(await media.locator('#ov-preferred-model').inputValue(), preferred)
   await page.screenshot({ path: path.join(home, 'step-audio.png') })
-  await step.getByRole('switch', { checked: true }).click()
-  await step.getByRole('switch', { checked: false }).waitFor()
+  await media.locator('#ov-preferred-model').selectOption('')
+  await planAudio.getByText('Default model', { exact: true }).waitFor({ state: 'detached' })
   await open('search')
   await media.locator('[data-media-list=support]').click()
   await media.locator('[data-connect=tavily]').click()
@@ -267,11 +360,11 @@ async function checkWebProviders(page, home) {
   const web = id => media.locator('#ov-' + id + 'Provider')
   const native = id => page.locator('#plugin-config-web-' + id + '-provider')
   const names = { search: 'Tavily Search · Web fixture', fetch: 'Tavily Extract · Web fixture' }
+  await media.locator('[data-media-list=available]').click()
   const row = media.locator('[data-provider=tavily]')
   for (const id of ['search', 'fetch']) {
     await open(id)
-    await row.locator('[data-admit]').click()
-    await row.getByRole('switch', { checked: false }).click()
+    await row.getByRole('checkbox', { checked: true }).waitFor()
     await web(id).selectOption({ label: names[id] })
     await media.locator('.ov-web-provider img').waitFor()
     await web(id).and(page.locator(':enabled')).waitFor()
@@ -296,35 +389,22 @@ async function checkWebProviders(page, home) {
     assert.equal(await web(id).inputValue(), 'deepseek-' + id + '-api')
     await web(id).selectOption(id === 'search' ? '' : 'http')
     await media.locator('.ov-web-provider img').waitFor({ state: 'detached' })
-    await row.getByRole('switch', { checked: true }).click()
-    await row.getByRole('switch', { checked: false }).waitFor()
+    await row.getByRole('checkbox', { checked: true }).click()
+    await row.getByRole('checkbox', { checked: false }).waitFor()
     await web(id).locator('option').filter({ hasText: names[id] }).waitFor({ state: 'detached' })
+    await row.getByRole('checkbox').click()
+    await web(id).locator('option').filter({ hasText: names[id] }).waitFor({ state: 'attached' })
   }
-  // Restoring the entry permissions independently from model activation
-  // leaves an unmodified plugin configuration for the uninstall check.
-  // 分别验证扩展开关和入口权限的恢复，再验证无自定义配置的卸载。
-  await button(page, 'Model library').click()
-  for (const [brand, id] of [['stepfun', 'stepfun-plan-cn'], ['tavily', 'tavily'], ['minimax', 'minimax'], ['openai', 'openai']]) {
-    await page.locator('[data-brand="' + brand + '"]').click()
-    const entry = page.locator('[data-entry="' + id + '"]')
-    if (id === 'openai' && !await entry.count()) {
-      await button(page, 'Add entry').click()
-      await dialog.locator('[data-add=openai]').click()
-      await button(dialog, 'Add provider').click()
-    }
-    await entry.click()
-    const control = page.locator('article[data-service="' + id + '"] .ov-entry-media')
-    const heading = control.locator('.ov-entry-media-heading')
-    if (await heading.getAttribute('aria-expanded') === 'false') await heading.click()
-    await control.getByRole('switch', { checked: true }).first().waitFor()
-    await control.locator('.ov-entry-media-actions input').check()
-    const toolbar = control.getByRole('toolbar')
-    await button(toolbar, 'Disable').click()
-    await toolbar.waitFor({ state: 'hidden' })
-    await control.getByRole('switch', { checked: true }).first().waitFor({ state: 'detached' })
+  // Reset the earlier image exclusions through the UI before checking an uncustomized uninstall.
+  // 通过界面还原之前取消的生图选项，再检查无自定义配置时的卸载。
+  await open('image_gen')
+  const excluded = media.locator('[data-provider=openai]').getByRole('checkbox', { checked: false })
+  for (let count = await excluded.count(); count > 0; count--) {
+    await excluded.first().click()
+    await excluded.nth(count - 1).waitFor({ state: 'detached' })
   }
   await closeSettings(page)
-  console.log('MiniMax and Step Plan login, speech activation and bidirectional native web provider selection passed')
+  console.log('MiniMax and Step Plan login, automatic audio listing and default selection and bidirectional native web provider selection passed')
 }
 
 async function checkComponents(page) {
@@ -1129,6 +1209,7 @@ async function check(version, browser) {
     await gateway.locator('[role=switch][aria-checked=false]').click()
     await gateway.locator('[role=switch][aria-checked=false]').waitFor({ state: 'detached' })
     await checkDesignLogin(page, home)
+    await checkTokenRhythm(page, home)
     await closeSettings(page)
     await checkWebProviders(page, home)
   })

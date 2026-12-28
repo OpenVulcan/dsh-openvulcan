@@ -1,4 +1,3 @@
-import type { Visibility } from '../core/catalog.ts'
 import type { MediaModel, MediaProvider } from '../media/catalog.ts'
 import type { Translate } from './locales.ts'
 
@@ -16,17 +15,15 @@ export const mediaLabels = {
   image_gen: 'mediaImage', video_gen: 'mediaVideo', speech: 'mediaSpeech', transcribe: 'mediaTranscribe',
 } as const satisfies Record<MediaNode, Parameters<Translate>[0]>
 
-// The caller selects configured or discoverable entries. OpenAI Images places actions on the
-// model itself and shares one switch between generation and editing.
-// 按当前视图对已配置或可发现的条目分类。OpenAI 图片模型由动作列表声明生图和编辑，共用原来的开关。
-export function mediaTree(providers: MediaProvider[], enabled: Visibility) {
-  const result = new Map<MediaNode, { providers: MediaProvider[]; active: number; total: number }>()
+export function mediaTree(providers: MediaProvider[], support = false) {
+  const result = new Map<MediaNode, { providers: MediaProvider[]; available: number; total: number }>()
   for (const group of mediaGroups) {
-    for (const id of group.items) result.set(id, { providers: [], active: 0, total: 0 })
+    for (const id of group.items) result.set(id, { providers: [], available: 0, total: 0 })
   }
   for (const provider of providers) {
     const sections = new Map<MediaNode, MediaModel[]>()
     for (const model of provider.models) {
+      if (model.unavailable && !support) continue
       const action = model.operation ?? (model.actions.length ? 'image_gen' : undefined)
       if (!action) continue
       const node = result.get(action)
@@ -39,7 +36,7 @@ export function mediaTree(providers: MediaProvider[], enabled: Visibility) {
       }
       models.push(model)
       node.total++
-      if (!model.unavailable && enabled[model.key] === true) node.active++
+      if (!model.unavailable) node.available++
     }
   }
   return result

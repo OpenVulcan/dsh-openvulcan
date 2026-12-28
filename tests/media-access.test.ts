@@ -7,7 +7,10 @@ import { Context } from '@deepseek-ai/cordis'
 import { LocalFileSystem } from '@deepseek-ai/dsh-fs-local'
 import type { LlmConfigurableProvider } from '@deepseek-ai/dsh-llm/types'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
-import { mediaProviders } from '../packages/media/catalog.ts'
+import { catalogMedia, mediaProviders } from '../packages/media/catalog.ts'
+import { mediaList } from '../packages/media/list.ts'
+import { nativeMediaDefaults } from '../packages/media/selection.ts'
+import { seedCatalog } from './seed-catalog.ts'
 import { imageExtension } from '../packages/media/index.ts'
 import type { ImageModel, Provider } from '../packages/model-catalog/runtime.ts'
 import { hasOpenAIKey, imageFiles, openAIKey } from '../packages/media/access.ts'
@@ -26,6 +29,7 @@ function native(profile: object, row = false) {
     llm: { listConfigurableProviders: () => routes },
     settings: { describe: () => [{ ns: route.settingsNs, value: row ? profile : { providers: { openai: profile } } }] },
     credentials: {
+      listRecords: async () => [...records.keys()].map(key => ({ key })),
       describeRecord: (id: string) => ({ configured: records.has(id), kind: records.get(id)?.kind }),
       describe: (name: string) => ({ configured: refs.has(name) }),
       readRecord(id: string) { reads.push(id); return records.get(id) },
@@ -34,6 +38,57 @@ function native(profile: object, row = false) {
   } as unknown as Context
   return { ctx, route, routes, records, refs, reads }
 }
+
+test('signed media starts selected, explicit exclusions affect just that model, and native choices identify the provider', () => {
+  const catalog = seedCatalog()
+  const all = catalogMedia(catalog)
+  const audio = 'stepfun-plan-cn/media/audio_read/stepaudio-2.5-chat'
+  const search = Object.keys(all).find(key => key.startsWith('tavily/media/search/'))
+  assert(search && all[audio])
+  const filtered = catalogMedia(catalog, { [audio]: true, 'retired/images/test': false })
+  assert.deepEqual(filtered, Object.fromEntries(Object.entries(all).filter(([key]) => key !== audio)))
+  assert.equal(filtered[search], true)
+  const defaults = nativeMediaDefaults([
+    { ns: 'web', value: { searchProvider: 'openvulcan/tavily/search/find/a', fetchProvider: 'http' } },
+    { ns: 'speech-to-text', value: { defaultProvider: 'openvulcan/openai/transcribe/asr' } },
+  ], 'openvulcan/stepfun-plan-cn/speech/tts/account')
+  assert.equal(defaults.search, 'tavily/media/search/find')
+  assert.equal(defaults.fetch, undefined)
+  assert.equal(defaults.transcribe, 'openai/media/transcribe/asr')
+  assert.equal(defaults.speech, 'stepfun-plan-cn/media/speech/tts')
+})
+
+test('media_list reads current selected models and the default without reading keys or running an operation', async () => {
+  const { ctx, reads } = native({})
+  const catalog = seedCatalog()
+  const control = {
+    modelAccounts: { get: () => accounts }, additionalModels: { get: () => ({}) },
+    mediaPreferences: { get: () => defaults }, mediaExcluded: { get: () => excluded },
+  }
+  const accounts: Record<string, boolean> = {}
+  const defaults: Record<string, string> = {}
+  const excluded: Record<string, boolean> = {}
+  Object.assign(ctx, { openvulcanControl: control, get: (id: string) => id === 'openvulcanControl' ? control : undefined })
+  const available = () => mediaProviders(ctx, catalog)
+  const images = (await available()).flatMap(p => p.models).filter(m => m.actions.includes('generate'))
+  assert(images.length > 1)
+  const chosen = images.find(m => m.actions.includes('edit'))!
+  defaults.image_gen = chosen.key
+  const tool = mediaList(ctx, available, () => false)
+  const list = async () => (await tool.help({ action: 'image_gen' }, 'unavailable') as {
+    models: { model: string; default: boolean; tool: string }[] }).models
+  const rows = await list()
+  assert.equal(rows.length, images.length)
+  assert.deepEqual(rows.filter(m => m.default).map(m => m.model), [chosen.id])
+  assert(rows.every(m => m.tool === 'image_gen'))
+  excluded[chosen.key] = true
+  assert((await list()).every(m => m.model !== chosen.id && !m.default))
+  accounts.openai = false
+  assert.deepEqual(await list(), [])
+  await assert.rejects(openAIKey(ctx))
+  await assert.rejects(tool.help({ action: 'unknown' }, 'unavailable'))
+  assert.deepEqual(reads, [])
+})
 
 test('management, skill, help and paid execution honor credentials, allowlists and catalog changes', async () => {
   const { ctx, refs, reads } = native({})

@@ -1,10 +1,11 @@
 import type {} from '@deepseek-ai/dsh-settings'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 import type { Context } from '@deepseek-ai/cordis'
-import { activeMedia } from '../../core/catalog.ts'
 import { localRoutes } from '../../media/local.ts'
 import { mediaSkills } from '../../media/skills.ts'
-import { mediaProviders, type MediaProvider } from '../../media/catalog.ts'
+import { mediaList, selectedMedia } from '../../media/list.ts'
+import { installCapabilitySkills } from '../../media/capabilities.ts'
+import { catalogMedia, mediaProviders, type MediaProvider } from '../../media/catalog.ts'
 import { installNativeExtensions } from '../../extensions/index.ts'
 import { minimaxExtensions } from '../../media/minimax.ts'
 import { imageExtension } from '../../media/index.ts'
@@ -28,14 +29,23 @@ export function apply(ctx: Context) {
   let listMedia: ((support: boolean) => Promise<MediaProvider[]>) | undefined
   const catalog = installCatalog(ctx, () => { refresh?.(); plans?.refresh() }, async support => listMedia?.(support) ?? [])
   ctx.inject(['credentials', 'settings', 'fs', 'workingDirectory', 'sandboxPolicy'], child => {
-    const media = () => activeMedia(config.mediaEntries.get(), config.mediaModels.get())
+    let admitted = catalogMedia(catalog, config.mediaExcluded.get())
+    const media = () => admitted
     const { register, invalidate } = child.openvulcanToolbox
-    register(child, [imageExtension(child, catalog, media), ...minimaxExtensions(child, catalog, media),
+    const providers = async (support: boolean) => mediaProviders(child, catalog, support, await localRoutes(child, catalog))
+    const available = () => providers(false)
+    const hideExternalVision = installCapabilitySkills(child, async action => selectedMedia(child, await available(), action))
+    register(child, [mediaList(child, available, hideExternalVision), imageExtension(child, catalog, media), ...minimaxExtensions(child, catalog, media),
       ...mediaSkills(child, catalog, media)])
     const extensions = installNativeExtensions(child, catalog, media)
-    const refreshMedia = () => { invalidate(); void extensions() }
+    const refreshMedia = () => {
+      admitted = catalogMedia(catalog, config.mediaExcluded.get())
+      invalidate()
+      void extensions()
+    }
+    child.on('openvulcan/media-updated', refreshMedia)
     refresh = refreshMedia
-    listMedia = async support => mediaProviders(child, catalog, support, await localRoutes(child, catalog))
+    listMedia = providers
     child.effect(() => () => {
       if (refresh === refreshMedia) {
         refresh = undefined

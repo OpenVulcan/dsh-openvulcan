@@ -4,6 +4,7 @@ import { credentialKey, credentialRef, isCredentialRefName, normalizeApiKey } fr
 import { sources, type Source } from '../accounts/native.ts'
 import { officialId } from '../accounts/deepseek.ts'
 import { accountRecords, isolated, type Profile } from '../accounts/store.ts'
+import { mediaAccountEnabled } from './access.ts'
 import { section } from '../core/catalog.ts'
 import type { Catalog } from '../model-catalog/runtime.ts'
 import { object } from '../provider-chatgpt/protocol.ts'
@@ -13,7 +14,7 @@ type CatalogSource = Pick<Catalog, 'info'>
 interface Binding { key: string; binding: string }
 interface Stored { manifest: LocalInfo['manifest']; bindings: Record<string, Binding> }
 export interface Account extends Target { source: Source; profile?: Profile; binding: string }
-export interface Resolved { stepAudio?: true; tokenPlan?: true; rule: Rule; key: string; account?: Account }
+export interface Resolved { stepAudio?: true; tokenPlan?: true; rhythmVideo?: true; rule: Rule; key: string; account?: Account }
 
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 function snapshot(ctx: Context) {
@@ -34,7 +35,9 @@ function snapshot(ctx: Context) {
   }
   const preferences = object(settings.value.mediaModels) ? settings.value.mediaModels : {}
   const entries = object(settings.value.mediaEntries) ? settings.value.mediaEntries : {}
-  return { ...state, revision: settings.revision, ns: settings.ns, preferences, entries }
+  const excluded = object(settings.value.mediaExcluded) ? settings.value.mediaExcluded : {}
+  const defaults = object(settings.value.mediaPreferences) ? settings.value.mediaPreferences : {}
+  return { ...state, revision: settings.revision, ns: settings.ns, preferences, entries, excluded, defaults }
 }
 
 // The base path and credentials come only from the selected, live DSH service.
@@ -58,7 +61,7 @@ export async function mediaAccounts(ctx: Context, catalog: CatalogSource, provid
     const binding = hash([source.binding, source.reference, source.environment, address])
     const common = { ...address, provider: source.id, name: source.name, source, binding }
     const ref = source.reference ?? source.environment
-    if (!source.managed) {
+    if (!source.managed && mediaAccountEnabled(ctx, source.id)) {
       const record = source.reference || source.id === officialId ? undefined :
         await ctx.credentials.describeRecord(credentialKey('llm-pi-ai', source.id))
       if (record?.configured ? record.kind === 'api-key' :
@@ -67,6 +70,7 @@ export async function mediaAccounts(ctx: Context, catalog: CatalogSource, provid
       }
     }
     for (const profile of rows.filter(r => r.provider === source.id && r.binding === source.binding)) {
+      if (!mediaAccountEnabled(ctx, profile.id)) continue
       const auth = await isolated(ctx.credentials, profile).read(profile.id)
       if (auth?.type === 'api_key' && typeof auth.key === 'string' && normalizeApiKey(auth.key).ok) {
         result.push({ ...common, profile, account: profile.id, label: profile.label })
@@ -140,6 +144,10 @@ export async function applyManifest(ctx: Context, catalog: CatalogSource, value:
           .map(key => ({ op: 'unset' as const, path: ['mediaEntries', key] })),
         ...disable.filter(key => Object.hasOwn(current.preferences, key))
           .map(key => ({ op: 'unset' as const, path: ['mediaModels', key] })),
+        ...disable.filter(key => Object.hasOwn(current.excluded, key))
+          .map(key => ({ op: 'unset' as const, path: ['mediaExcluded', key] })),
+        ...Object.entries(current.defaults).filter(([, key]) => typeof key === 'string' && disable.includes(key))
+          .map(([action]) => ({ op: 'unset' as const, path: ['mediaPreferences', action] })),
       ], current.revision)
     }
   }
@@ -147,6 +155,7 @@ export async function applyManifest(ctx: Context, catalog: CatalogSource, value:
 }
 
 export async function apiKey(ctx: Context, account: Account) {
+  if (!mediaAccountEnabled(ctx, account.account)) throw new Error('The selected media account is unavailable.')
   const { source, profile } = account
   try {
     let value: string | undefined

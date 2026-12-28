@@ -2,7 +2,7 @@ import { extname } from 'node:path'
 import type { ImageModel, ImagePrice } from '../model-catalog/runtime.ts'
 
 type Params = Record<string, unknown>
-type Model = ImageModel & { pricing?: ImagePrice }
+type Model = ImageModel & { key?: string; pricing?: ImagePrice }
 export type Format = ImageModel['formats'][number]
 const sizeRules = { multiple: 16, maxEdge: 3840, maxRatio: 3, minPixels: 655360, maxPixels: 8294400 }
 const backgrounds = ['auto', 'opaque', 'transparent']
@@ -39,7 +39,7 @@ function allowedKeys(p: Params, keys: string[]) {
   }
 }
 
-export function imageHelp(p: Params, models: Model[]) {
+export function imageHelp(p: Params, models: Model[], preferred?: string) {
   allowedKeys(p, ['model', 'action'])
   const selected = models.filter(m => (p.model === undefined || m.id === p.model)
     && (p.action === undefined || m.actions.some(a => a === p.action)))
@@ -54,6 +54,7 @@ export function imageHelp(p: Params, models: Model[]) {
       edit: 'images is an ordered array of workspace-relative PNG, JPEG or WebP files. The first is the target. Optional mask or markup must be a matching transparent PNG. Never send URLs or base64 as paths.',
     },
     models: selected.map(m => ({
+      ...(preferred && m.key === preferred && { preferred: true }),
       model: m.id, pricing: m.pricing ?? null, actions: m.actions, quality: m.quality, output_format: m.formats,
       ...(m.complexity && { complexity: m.complexity }),
       ...(m.actions.includes('edit') && { edit: { images: [1, m.maxImages], mask: m.mask, markup: m.markup } }),

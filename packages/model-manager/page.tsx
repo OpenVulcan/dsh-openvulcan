@@ -3,14 +3,16 @@ import { ThresholdSettings, writeThreshold } from './threshold-settings.tsx'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { section } from '../core/catalog.ts'
 import { groupsFor, readLibrary, type Directory, type LibraryRow, type ModelLibrary } from '../harness/directory.ts'
+import type { MediaNode } from './media-tree.ts'
 import { EntryMedia, MediaManager } from './media.tsx'
-import { readSettings, setContextWindow, setDefault, setModel, setModels, setProviderOrder } from '../harness/settings.ts'
+import { readSettings, selectMedia, setContextWindow, setDefault, setModel, setModels, setProviderOrder } from '../harness/settings.ts'
 import type { Translate } from './locales.ts'
 import { planProvider, usePlan } from './plan.tsx'
 import { planId } from '../provider-chatgpt/contracts.ts'
 import { commitModel, nativeTarget, serviceTarget } from '../harness/model-options.ts'
 import { piNamespace, profileOptions, readProfiles, type Profile, type ModelRemote, type SettingsSchema } from '../harness/providers.ts'
 import { ModelCatalog } from './catalog.tsx'
+import { catalogPath } from '../model-catalog/routes.ts'
 import { AdditionalModels } from './additions.tsx'
 import { addedModels, saveAdditions } from '../harness/additions.ts'
 import { Details } from './details.tsx'
@@ -26,7 +28,6 @@ import { Modalities } from './modality.tsx'
 import { enabled, ModelTable, ProviderRail, PickerView, type Batch } from './library.tsx'
 import { SettingsTabs } from '../settings/tabs.tsx'
 import styles from './styles.css'
-import cards from './vulcan-cards.css'
 
 type Panel = 'thresholds' | 'library' | 'catalog' | 'media' | 'picker' | 'auxiliary'
 interface Props {
@@ -62,7 +63,9 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
   // A host provider refresh can remount this slot during browser authorization.
   // 宿主刷新供应商时可能重挂设置页。只保留页签导航，不在组件外保存密钥或表单。
   const [panel, show] = useState<Panel>(() => target ? 'library' : initialPanel())
-  function setPanel(next: Panel) {
+  const [mediaTarget, setMediaTarget] = useState<MediaNode>()
+  function setPanel(next: Panel, media?: MediaNode) {
+    setMediaTarget(media)
     toolbar.current?.closest('.ov-settings-pane')?.scrollTo({ top: 0 })
     try {
       sessionStorage.setItem(panelKey, next)
@@ -296,7 +299,7 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
     void reload()
   }
   const web = view?.namespaces.find(n => n.ns === 'web')
-  const batchFor = (field: 'models' | 'mediaModels' | 'mediaEntries' | 'selectorServices'): Batch => ({
+  const batchFor = (field: 'models' | 'selectorServices'): Batch => ({
     locked: busy || !view?.writable,
     apply(keys, value, done) {
       if (!view) return
@@ -315,7 +318,6 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
   }
   return <section className="ov-models vk-ms-page" data-panel={panel} aria-busy={busy} data-openvulcan={section}>
     <style>{styles}</style>
-    <style>{cards}</style>
     <SettingsTabs label={t('nav')} toolbar={toolbar}>
       {([['library', 'title'], ['picker', 'picker'], ['media', 'mediaManager'],
         ['auxiliary', 'auxiliary'], ['thresholds', 'thresholds'], ['catalog', 'directory']] as const).map(([id, label]) =>
@@ -350,12 +352,26 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
           ? { op: 'unset', path: [field] } : { op: 'set', path: [field], value }], web.revision)
         if (!result.ok) throw new Error(result.error.message)
       }) }}
+      initial={mediaTarget}
       speech={view.namespaces.find(n => n.ns === 'text-to-speech')}
-      selectSpeaker={(ns, value) => write(async () => {
-        const result = await remote.settings.mutate(ns.ns, [{ op: 'set', path: ['defaultProvider'], value }], ns.revision)
+      transcription={view.namespaces.find(n => n.ns === 'speech-to-text')}
+      selectSpeaker={(ns, value, previous) => write(async () => {
+        if (ns.ns === 'text-to-speech') {
+          const result = await fetch(catalogPath, {
+            method: 'POST', cache: 'no-store', redirect: 'error', signal: lifetime,
+            headers: { 'X-OpenVulcan': '1', 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'select-reader', previous, id: value }),
+          })
+          if (!result.ok) throw new Error(t('requestFailed'))
+          return
+        }
+        const base = ns.base as { defaultProvider?: string } | undefined
+        const result = await remote.settings.mutate(ns.ns, [base?.defaultProvider === value
+          ? { op: 'unset', path: ['defaultProvider'] }
+          : { op: 'set', path: ['defaultProvider'], value }], ns.revision)
         if (!result.ok) throw new Error(result.error.message)
       })}
-      batch={batchFor('mediaModels')} admission={batchFor('mediaEntries')} />}
+      select={(action, key, change) => write(() => selectMedia(remote, view, action, key, change))} />}
     {panel === 'catalog' && <ModelCatalog t={t} />}
     {(error || writeError || (view && !info)) && <p role="alert">{error || writeError || t('requestFailed')} <button type="button"
       onClick={() => { setWriteError(''); void reload() }}>{t('retry')}</button></p>}
@@ -437,8 +453,7 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
               setService(entry.id)
               selectAccount(entry.id, id)
             }} />
-          <EntryMedia id={entry.id} t={t} view={view} admission={batchFor('mediaEntries')}
-            expand={!accountModels.length} />
+          <EntryMedia key={'media:' + entry.id} id={entry.id} t={t} view={view} open={action => setPanel('media', action)} />
           {!isPlan && base?.id !== 'tavily' && !group.models.length && <p className="ov-missing">{t('notConfigured')}</p>}
           {entry.routes.some(r => r.group.models.some(m => !m.serviceHidden)) && <ModelTable key={entry.id} t={t} models={accountModels}
             batch={batch} scopeKey={JSON.stringify([group.id, query])}

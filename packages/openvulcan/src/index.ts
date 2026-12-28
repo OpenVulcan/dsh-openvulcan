@@ -28,6 +28,10 @@ export const Config = z.object({
   modelAccounts: z.dict(z.boolean()).default({}).volatile(),
   models: z.dict(z.boolean()).default({}).volatile(),
   mediaManifest: z.string().default('').volatile(),
+  mediaPreferences: z.dict(z.string()).default({}).volatile(),
+  mediaExcluded: z.dict(z.boolean()).default({}).volatile(),
+  // Accept old profiles, but never use the old entry/model switches for discovery or execution.
+  // 兼容旧配置。可用性和调用均不再读取两层媒体开关。
   mediaEntries: z.dict(z.boolean()).default({}).volatile(),
   mediaModels: z.dict(z.boolean()).default({}).volatile(),
   contextWindows: z.dict(z.number().step(1).min(automaticWindow)).default({}).volatile(),
@@ -50,8 +54,8 @@ interface Control {
   models: { get(): Visibility }
   selectorServices: { get(): Visibility }
   modelAccounts: { get(): Visibility }
-  mediaEntries: { get(): Visibility }
-  mediaModels: { get(): Visibility }
+  mediaPreferences: { get(): Readonly<Record<string, string>> }
+  mediaExcluded: { get(): Visibility }
   contextWindows: { get(): WindowPreferences }
   compactThreshold: { get(): number }
 }
@@ -74,7 +78,9 @@ export function apply(ctx: Context, config: Control) {
     if (paths.some(([key]) => key === 'models' || key === 'modelAccounts' || key === 'selectorServices' || key === 'additionalModels')) {
       ctx.emit('openvulcan/models-updated')
     }
-    if (paths.some(([key]) => key === 'mediaModels' || key === 'mediaEntries')) ctx.emit('openvulcan/media-updated')
+    if (paths.some(([key]) => key === 'modelAccounts' || key === 'mediaManifest' || key === 'mediaPreferences' || key === 'mediaExcluded')) {
+      ctx.emit('openvulcan/media-updated')
+    }
   })
   ctx.provide('openvulcanToolbox', installToolbox(ctx))
   ctx.provide('openvulcanControl', config)

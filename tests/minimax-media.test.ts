@@ -13,6 +13,8 @@ import { WebRuntime } from '@deepseek-ai/dsh-web'
 import TextToSpeech from '@deepseek-ai/dsh-text-to-speech'
 import { installNativeExtensions, nativeExtensionId } from '../packages/extensions/index.ts'
 import { Context } from '@deepseek-ai/cordis'
+import { LlmAdapter, LlmRuntime } from '@deepseek-ai/dsh-llm'
+import { publishModels } from '../packages/harness/publication.ts'
 import { credentialKey, type CredentialRecord } from '@deepseek-ai/dsh-credentials'
 import { LocalFileSystem } from '@deepseek-ai/dsh-fs-local'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
@@ -21,9 +23,9 @@ import { sources } from '../packages/accounts/native.ts'
 import { add, remove } from '../packages/accounts/store.ts'
 import {
   miniMaxAvailableAccounts, miniMaxCredential, miniMaxExtension, miniMaxSpeech,
-  mediaKey, boundedBody, downloadMedia
+  mediaKey, boundedBody, downloadMedia, miniMaxSubscription
 } from '../packages/media/minimax.ts'
-import { mediaProviders } from '../packages/media/catalog.ts'
+import { catalogMedia, mediaProviders } from '../packages/media/catalog.ts'
 import { imageExtension } from '../packages/media/index.ts'
 
 function configured() {
@@ -141,7 +143,7 @@ test('pay-as-you-go credentials expose creation tools while coding-plan-only too
 async function workspace(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), 'dsh-minimax-'))
   t.after(() => rm(home, { recursive: true, force: true }))
-  const { ctx, records } = configured()
+  const { ctx, records, env } = configured()
   const fs = new LocalFileSystem(new Context(), { cwd: tmpdir(), diffBasisMaxBytes: 1024 })
   const state = { active: false }
   Object.assign(ctx, {
@@ -152,7 +154,7 @@ async function workspace(t: TestContext) {
   const exec = { signal: new AbortController().signal, agent: { session: {} } } as ToolRunContext
   const flags = Object.fromEntries(source.media![0]!.models.map(model => [mediaKey('minimax-cn', model), true]))
   const catalog = { info: () => ({ version: '', toolVersion: 1, providers: [] }), provider: (id: string) => id === 'minimax' ? source : undefined }
-  return { home, ctx, exec, flags, catalog, state, records }
+  return { home, ctx, exec, flags, catalog, state, records, env }
 }
 
 test('video submit returns its upstream task and repeated status never repeats the paid POST', async t => {
@@ -324,6 +326,98 @@ test('MiniMax search and speakers register with the native host and withdraw on 
   env.clear()
   await refresh()
   assert(!host.textToSpeech.snapshot().providers.length)
+})
+
+test('M3 retires for both MiniMax plan regions in the manager and DSH, leaving paid accounts and other models intact', async t => {
+  const { ctx, env } = configured()
+  const runtime = new LlmRuntime(new Context())
+  const aliases = new Map<string, string>()
+  const plans: string[] = []
+  const paid: string[] = []
+  const catalog = seedCatalog()
+  for (const service of ['minimax', 'minimax-cn']) {
+    const entry = catalog.provider('minimax')!.entries.find(e => e.binding.providerId === service)!
+    assert(!entry.models.some(m => m.id === 'MiniMax-M3'))
+    const source = sources(ctx).find(s => s.id === service)!
+    const oauth = await add(ctx.credentials, service, source.binding, 'Plan', {
+      type: 'oauth', region: service, access: 'plan-access', refresh: 'rotation', expires: Date.now() + 3600000,
+    })
+    const api = await add(ctx.credentials, service, source.binding, 'API', { type: 'api_key', key: 'api-fixture' })
+    aliases.set(oauth.id, service)
+    aliases.set(api.id, service)
+    aliases.set('openvulcan-' + service, service)
+    plans.push(oauth.id)
+    paid.push(api.id)
+  }
+  class Adapter extends LlmAdapter {
+    override async listModels(provider: string) {
+      return ['MiniMax-M3', 'MiniMax-M3.1-Flash'].map(id => ({ provider, id, name: id }))
+    }
+    override stream(): never { throw new Error('Unexpected inference.') }
+  }
+  t.after(runtime.registerAdapter(['minimax', 'minimax-cn', 'other', ...aliases.keys()], new Adapter()))
+  const publication = publishModels(runtime, () => ({ models: {} }), id => aliases.get(id) ?? id,
+    (service, owner) => miniMaxSubscription(ctx, service, owner))
+  t.after(() => publication.dispose())
+  const check = async (id: string, m3: boolean) => {
+    assert.equal((await publication.library(id)).some(m => m.id === 'MiniMax-M3'), m3, id)
+    assert.equal(await runtime.isModelInCatalog(id, 'MiniMax-M3'), m3, id)
+    assert.equal(await runtime.isModelInCatalog(id, 'MiniMax-M3.1-Flash'), true, id)
+  }
+  for (const id of ['minimax-cn', 'openvulcan-minimax-cn', ...plans]) await check(id, false)
+  for (const id of ['minimax', 'openvulcan-minimax', 'other', ...paid]) await check(id, true)
+  env.set('MINIMAX_API_KEY', 'sk-cp-new')
+  await check('minimax', false)
+  env.set('MINIMAX_CN_API_KEY', 'api-key')
+  await check('minimax-cn', true)
+})
+
+test('MiniMax plan video is model-scoped and never retries a failed subscription job on a paid account', async t => {
+  const { ctx, env, exec } = await workspace(t)
+  env.clear()
+  const catalog = seedCatalog()
+  const source = sources(ctx).find(s => s.id === 'minimax-cn')!
+  const account = await add(ctx.credentials, source.id, source.binding, 'OAuth', {
+    type: 'oauth', region: source.id, access: 'plan-access', refresh: 'rotation', expires: Date.now() + 3600000,
+  })
+  const model = 'MiniMax-Hailuo-2.3'
+  const tool = miniMaxExtension(ctx, catalog, () => catalogMedia(catalog), 'video_gen')
+  const cards = async () => (await mediaProviders(ctx, catalog)).find(p => p.id === source.id)!.models
+    .filter(m => m.operation === 'video_gen')
+  assert.deepEqual((await cards()).map(m => [m.id, m.billing]), [[model, 'plan']])
+  assert.equal(await tool.available(), true)
+  const help = async () => (await tool.help({ provider: source.id }, 'full-access') as {
+    models: { id: string; billing: string; accounts: { account: string; billing: string }[] }[]
+  }).models
+  assert.deepEqual((await help()).map(m => m.id), [model])
+  for (const denied of ['MiniMax-Hailuo-2.3-Fast', 'MiniMax-Hailuo-02', 'S2V-01', 'MiniMax-H3']) {
+    await assert.rejects(miniMaxCredential(ctx, source.id, account.id, 'video_gen', denied))
+  }
+  await assert.rejects(miniMaxCredential(ctx, 'minimax', account.id, 'video_gen', model))
+  const methods: string[] = []
+  let deny = false
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    assert.equal(new Headers(init.headers).get('authorization'), 'Bearer plan-access')
+    assert.equal(new URL(url).origin, 'https://api.minimaxi.com')
+    methods.push(init.method!)
+    return Response.json({ base_resp: { status_code: deny ? 1008 : 0 }, task_id: 'plan-task', status: 'Processing' })
+  })
+  const args = { provider: source.id, model, operation: 'submit', prompt: 'A slow pan' }
+  const job = await tool.run(args, exec, () => {}) as { account: string; task_id: string }
+  assert.equal(job.account, account.id)
+  env.set('MINIMAX_CN_API_KEY', 'metered-key')
+  const offer = (await help()).find(m => m.id === model)!
+  assert.equal(offer.billing, 'both')
+  assert.equal(offer.accounts.find(a => a.account === account.id)?.billing, 'plan')
+  assert.equal(offer.accounts.find(a => a.account === source.id)?.billing, 'api')
+  assert((await cards()).some(m => m.id === 'MiniMax-Hailuo-02' && m.billing === 'api'))
+  await assert.rejects(tool.run(args, exec, () => {}))
+  await tool.run({ provider: source.id, model, operation: 'status', account: job.account, task_id: job.task_id }, exec, () => {})
+  deny = true
+  await assert.rejects(tool.run({ ...args, account: account.id }, exec, () => {}))
+  assert.deepEqual(methods, ['POST', 'GET', 'POST'])
+  env.set('MINIMAX_CN_API_KEY', 'sk-cp-plan')
+  assert.deepEqual((await cards()).map(m => [m.id, m.billing]), [[model, 'plan']])
 })
 
 test('device grants allow MiniMax plan tools only, never metered API media or the other region', async () => {
