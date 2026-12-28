@@ -1,4 +1,4 @@
-import { registries, sourceOf, setPackageMode } from '@openvulcan/vulcan-skills/core'
+import { registries, sourceOf, setPackageMode } from '@openvulcan/vulcanskills/core'
 import { endpoint } from './contracts.ts'
 
 // Only the host can supply a registry. Requests select a known name, never a URL.
@@ -16,7 +16,8 @@ export async function resolveSource(host, choice) {
   return selected
 }
 
-export function manage(ctx, store, refresh, legacy) {
+export function manage(ctx, store, refresh, standalone) {
+  const legacy = Boolean(standalone)
   const lifetime = new AbortController()
   const stores = new Map()
   ctx.effect(() => () => lifetime.abort(), 'VulcanSkills installs')
@@ -73,7 +74,7 @@ export function manage(ctx, store, refresh, legacy) {
               break
             default: throw new Error('Unknown skill operation.')
           }
-          return Response.json({ legacy, writable, skills: await refresh(), official: legacy ? [] : await selected.official() }, { headers })
+          return Response.json({ legacy, standalone, writable, skills: await refresh(), official: legacy ? [] : await selected.official() }, { headers })
         } catch (error) {
           const missingMirror = usingMirror && error.code === 'download_failed' && error.status === 404
           return Response.json({ error: String(error.message).slice(0, 500), missingMirror }, { status: 409, headers })

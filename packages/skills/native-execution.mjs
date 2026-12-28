@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 
-import { invokeNative } from '@openvulcan/vulcan-skills/core'
+import { invokeNative } from '@openvulcan/vulcanskills/core'
 
 export function executeNative(ctx, exec, pkg, action, args) {
   if (!exec.agent) throw new Error('Native skill requires a session.')

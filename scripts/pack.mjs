@@ -1,4 +1,4 @@
-import { checkCompatibility, official, target, packageName } from '@openvulcan/vulcan-skills/core'
+import { checkCompatibility, official, target, packageName } from '@openvulcan/vulcanskills/core'
 import { cp, copyFile, mkdir, mkdtemp, rm, readdir, readFile, writeFile } from 'node:fs/promises'
 import { execSync } from 'node:child_process'
 import { createHash } from 'node:crypto'

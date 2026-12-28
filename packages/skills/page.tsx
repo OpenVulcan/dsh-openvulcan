@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { SettingsTabs } from '../settings/tabs.tsx'
 import { endpoint, type Catalog, type GuideMode, type Mode } from './contracts.ts'
 import type { SkillText } from './locales.ts'
-import genericIcon from '@openvulcan/vulcan-skills/assets/default.png'
-import codekitIcon from '@openvulcan/vulcan-skills/assets/codekit.png'
+import genericIcon from '@openvulcan/vulcanskills/assets/default.png'
+import codekitIcon from '@openvulcan/vulcanskills/assets/codekit.png'
 import { hasStatus, library, states, type Origin, type Row, type Status } from './library.ts'
 import styles from './page.css'
 
@@ -214,7 +214,7 @@ export function SkillsPage({ t }: { t: SkillText }) {
         onClick={() => { setTab(key); resetFilters(); setError('') }}>{t(key)}</button>)}
     </SettingsTabs>
     {error && <p role="alert">{t('failed')} {error}</p>}
-    {data?.legacy ? <p role="alert">{t('legacy')}</p> : tab === 'add' ? <form onSubmit={e => {
+    {data?.legacy ? <p role="alert">{t('legacy')} <code>{data.standalone}</code></p> : tab === 'add' ? <form onSubmit={e => {
       e.preventDefault()
       if (!disabled && source.trim()) void submit({ action: 'install', source: source.trim() })
     }}>

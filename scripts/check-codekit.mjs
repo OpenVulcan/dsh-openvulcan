@@ -1,4 +1,4 @@
-import { ManagedSkills } from '@openvulcan/vulcan-skills/core'
+import { ManagedSkills } from '@openvulcan/vulcanskills/core'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'

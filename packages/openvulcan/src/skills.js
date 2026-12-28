@@ -4,7 +4,7 @@ import { mkdir } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import { catalogSnapshot, dispatcherName, providerName, ManagedSkills, SkillRuntime,
-  createSystemSkillStartup, SkillError } from '@openvulcan/vulcan-skills/core'
+  createSystemSkillStartup, SkillError } from '@openvulcan/vulcanskills/core'
 import { executeNative } from '../../skills/native-execution.mjs'
 
 import { exposeFeature } from './feature.ts'
@@ -81,10 +81,12 @@ function definition(ctx, runtime, record, binding, mode, results) {
 export function apply(ctx, config = {}) {
   exposeFeature(ctx)
   const store = new ManagedSkills(ctx.profileContext.startedBundles)
-  // Composition is known before either plugin starts, regardless of load order.
-  // 启动清单早于两个插件的加载，避免旧独立包和内置运行器抢占同名工具。
-  if (ctx.profileContext.startedBundles.includes('@openvulcan/vulcan-skills')) {
-    manage(ctx, store, async () => [], true)
+  // Only a separately mounted DSH bundle can compete with the embedded runtime.
+  // 仅独立挂载的 DSH 插件会与内置运行时冲突，构建依赖不在启动清单内。
+  const standalone = ctx.profileContext.startedBundles.find(name =>
+    name === '@openvulcan/vulcanskills' || name === '@openvulcan/vulcan-skills')
+  if (standalone) {
+    manage(ctx, store, async () => [], standalone)
     return
   }
   const results = skillResults(ctx)
@@ -231,7 +233,7 @@ export function apply(ctx, config = {}) {
     refresh = task.catch(error => ctx.logger.warn('VulcanSkills catalog: ' + error.message))
     return task
   }
-  manage(ctx, store, schedule, false)
+  manage(ctx, store, schedule)
 
   ctx.effect(() => {
     refresh = mkdir(store.home, { recursive: true }).then(() => {

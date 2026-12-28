@@ -51,7 +51,7 @@ const en = {
   explicit: 'Explicit',
   implicit: 'Implicit',
   modes: "Explicit tools appear directly. Implicit actions use vulcan_skills_call. Automatic guides appear to AI for documentation-only skills and skills with implicit actions.",
-  legacy: 'An older standalone VulcanSkills runner is installed. Remove @openvulcan/vulcan-skills from Plugins and restart DSH. Installed skills are preserved.',
+  legacy: 'Remove the standalone plugin shown here and restart DSH to manage skills in OpenVulcan. Installed skills will be kept.',
 }
 
 const zh: typeof en = {
@@ -107,7 +107,7 @@ const zh: typeof en = {
   explicit: '显式',
   implicit: '隐式',
   modes: "显式工具直接列出，隐式工具通过 vulcan_skills_call 查询和调用。自动模式下，纯文档技能和含隐式工具的技能会向 AI 提供指引。",
-  legacy: '检测到旧版独立运行器。请在「插件」中移除 @openvulcan/vulcan-skills 后重启 DSH。已安装的技能会保留。',
+  legacy: '请在「插件」中移除以下独立运行器，重启 DSH 后即可在 OpenVulcan 中管理技能。已安装的技能会保留。',
 }
 
 const ja: typeof en = {
@@ -163,7 +163,7 @@ const ja: typeof en = {
   explicit: '明示',
   implicit: '暗黙',
   modes: "明示ツールは一覧に表示され、暗黙ツールは vulcan_skills_call で検索・実行します。自動では文書のみのスキルと暗黙ツールを含むスキルのガイドを AI に表示します。",
-  legacy: 'プラグインで旧版の @openvulcan/vulcan-skills を削除して DSH を再起動してください。スキルは保持されます。',
+  legacy: '次の単独版プラグインを削除し、DSH を再起動すると OpenVulcan でスキルを管理できます。インストール済みのスキルは保持されます。',
 }
 
 const de: typeof en = {
@@ -219,7 +219,7 @@ const de: typeof en = {
   explicit: 'Explizit',
   implicit: 'Implizit',
   modes: "Explizite Werkzeuge sind direkt sichtbar. Implizite Aktionen lassen sich über vulcan_skills_call abfragen und ausführen. Automatisch erhält die KI Anleitungen für reine Dokumentation und implizite Aktionen.",
-  legacy: 'Entferne das alte Plugin @openvulcan/vulcan-skills und starte DSH neu. Installierte Skills bleiben erhalten.',
+  legacy: 'Entferne das folgende eigenständige Plugin und starte DSH neu, um Skills in OpenVulcan zu verwalten. Installierte Skills bleiben erhalten.',
 }
 
 const es: typeof en = {
@@ -275,7 +275,7 @@ const es: typeof en = {
   explicit: 'Explícita',
   implicit: 'Implícita',
   modes: "Las herramientas explícitas aparecen directamente. Usa vulcan_skills_call para consultar y ejecutar acciones implícitas. El modo automático muestra a la IA las guías sin herramientas o con acciones implícitas.",
-  legacy: 'Elimina el complemento anterior @openvulcan/vulcan-skills y reinicia DSH. Se conservarán las habilidades instaladas.',
+  legacy: 'Elimina el siguiente complemento independiente y reinicia DSH para gestionar las habilidades en OpenVulcan. Las habilidades instaladas se conservarán.',
 }
 
 const fr: typeof en = {
@@ -331,7 +331,7 @@ const fr: typeof en = {
   explicit: 'Explicite',
   implicit: 'Implicite',
   modes: "Les outils explicites sont listés. Utilisez vulcan_skills_call pour consulter et lancer les actions implicites. En mode automatique, l’IA voit les guides sans outils ou avec des actions implicites.",
-  legacy: 'Supprimez l’ancien module @openvulcan/vulcan-skills et relancez DSH. Vos compétences seront conservées.',
+  legacy: 'Supprimez le module autonome ci-dessous et relancez DSH pour gérer vos compétences dans OpenVulcan. Les compétences installées seront conservées.',
 }
 
 const pt: typeof en = {
@@ -387,7 +387,7 @@ const pt: typeof en = {
   explicit: 'Explícita',
   implicit: 'Implícita',
   modes: "Ferramentas explícitas aparecem na lista. Use vulcan_skills_call para consultar e executar ações implícitas. No modo automático a IA vê guias sem ferramentas ou com ações implícitas.",
-  legacy: 'Remova o plugin antigo @openvulcan/vulcan-skills e reinicie o DSH. As habilidades instaladas serão mantidas.',
+  legacy: 'Remova o plugin independente abaixo e reinicie o DSH para gerenciar as habilidades no OpenVulcan. As habilidades instaladas serão mantidas.',
 }
 
 const ru: typeof en = {
@@ -443,7 +443,7 @@ const ru: typeof en = {
   explicit: 'Явный',
   implicit: 'Неявный',
   modes: "Явные инструменты видны в списке. Для поиска и вызова неявных действий служит vulcan_skills_call. В автоматическом режиме ИИ видит инструкции навыков без инструментов и с неявными действиями.",
-  legacy: 'Удалите старый плагин @openvulcan/vulcan-skills и перезапустите DSH. Установленные навыки сохранятся.',
+  legacy: 'Удалите указанный автономный плагин и перезапустите DSH, чтобы управлять навыками в OpenVulcan. Установленные навыки сохранятся.',
 }
 
 export type SkillText = (key: keyof typeof en) => string

@@ -1,10 +1,11 @@
-import { ManagedSkills } from '@openvulcan/vulcan-skills/core'
+import { ManagedSkills } from '@openvulcan/vulcanskills/core'
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readFile, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { createRequire } from 'node:module'
+import { apply } from '../packages/openvulcan/src/skills.js'
 import { inlineBytes, skillResults } from '../packages/skills/results.mjs'
 import { manage, resolveSource } from '../packages/skills/management.mjs'
 import { executeNative } from '../packages/skills/native-execution.mjs'
@@ -56,21 +57,40 @@ test('paged skill reads preserve UTF-8 and reject other sessions, changed files 
   await assert.rejects(read('a', 0))
 })
 
-test('skill manager validates trusted sources and guide requirements for individual and package modes', async t => {
-  const home = await temporary(t)
-  const store = new ManagedSkills([], path.join(home, 'skills'))
-  await mkdir(store.home)
+function managementHost(t) {
   let fetch
   const ctx = {
     effect(setup) { t.after(setup()) },
     inject(_deps, setup) { setup(this) },
     connection: { fetch: { register(route) { fetch = route.fetch; return () => {} } } },
-    settings: { writable: true },
+    settings: { writable: true, configure: () => () => {} },
   }
-  manage(ctx, store, async () => Object.values((await store.state()).skills), false)
   const submit = (body, tag = '1') => fetch(new Request('http://localhost', {
     method: 'POST', headers: { 'x-openvulcan': tag }, body: JSON.stringify(body),
   }))
+  return { ctx, submit }
+}
+
+test('OpenVulcan avoids duplicate tools and identifies the mounted standalone runner', async t => {
+  for (const standalone of ['@openvulcan/vulcanskills', '@openvulcan/vulcan-skills']) {
+    const { ctx, submit } = managementHost(t)
+    ctx.profileContext = { startedBundles: ['@openvulcan/dsh-openvulcan', standalone] }
+    ctx.tools = { register: () => assert.fail('Only the standalone runner should register tools.') }
+    apply(ctx)
+    const status = await (await submit({ action: 'list' })).json()
+    assert.equal(status.standalone, standalone)
+    assert.equal(status.writable, false)
+    assert.equal(status.legacy, true)
+    assert.equal((await submit({ action: 'installOfficial', id: 'openvulcan.codekit' })).status, 403)
+  }
+})
+
+test('skill manager validates trusted sources and guide requirements for individual and package modes', async t => {
+  const home = await temporary(t)
+  const store = new ManagedSkills([], path.join(home, 'skills'))
+  await mkdir(store.home)
+  const { ctx, submit } = managementHost(t)
+  manage(ctx, store, async () => Object.values((await store.state()).skills))
   const source = path.join(home, 'package')
   await mkdir(source)
   const echo = path.join(import.meta.dirname, 'fixtures/echo')

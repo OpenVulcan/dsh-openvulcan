@@ -38,6 +38,7 @@ export interface OfficialSkill {
 export interface Catalog {
   official: OfficialSkill[]
   legacy: boolean
+  standalone?: string
   writable: boolean
   skills: Skill[]
 }

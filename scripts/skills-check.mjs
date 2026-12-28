@@ -167,7 +167,7 @@ export async function checkSkills({ browser, home, web, button, modelButton, clo
     await web(browser, async page => {
       await modelButton(page).waitFor({ timeout: 35000 })
       await shortcut(page).click()
-      await page.locator('[data-ov-skills] [role=alert]').filter({ hasText: '@openvulcan/vulcan-skills' }).waitFor()
+      await page.locator('[data-ov-skills] [role=alert] code').filter({ hasText: /^@openvulcan\/vulcan-?skills$/ }).waitFor()
     })
   }
 }
