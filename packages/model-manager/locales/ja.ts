@@ -150,6 +150,7 @@ export const ja: typeof en = {
   usageAuth: '認証情報と使用量の照会権限を確認してください。',
   settingsTitle: '設定',
   searchSettings: '設定を検索',
+  searchProjects: 'プロジェクトと会話を検索',
   noSettings: '該当する項目なし',
   accountGroup: 'アカウント',
   appGroup: 'アプリ',

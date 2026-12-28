@@ -150,6 +150,7 @@ export const de: typeof en = {
   usageAuth: 'Zugangsdaten und Leserechte prüfen.',
   settingsTitle: 'Einstellungen',
   searchSettings: 'Einstellungen suchen',
+  searchProjects: 'Projekte und Unterhaltungen suchen',
   noSettings: 'Keine Treffer',
   accountGroup: 'Konto',
   appGroup: 'Anwendung',

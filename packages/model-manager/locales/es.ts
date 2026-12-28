@@ -150,6 +150,7 @@ export const es: typeof en = {
   usageAuth: 'Comprueba las credenciales y los permisos de consulta.',
   settingsTitle: 'Ajustes',
   searchSettings: 'Buscar ajustes',
+  searchProjects: 'Buscar proyectos y conversaciones',
   noSettings: 'Sin resultados',
   accountGroup: 'Cuenta',
   appGroup: 'Aplicación',

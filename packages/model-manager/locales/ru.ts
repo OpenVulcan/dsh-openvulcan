@@ -150,6 +150,7 @@ export const ru: typeof en = {
   usageAuth: 'Проверьте данные входа и права доступа к статистике.',
   settingsTitle: 'Настройки',
   searchSettings: 'Поиск настроек',
+  searchProjects: 'Поиск проектов и разговоров',
   noSettings: 'Разделы не найдены',
   accountGroup: 'Аккаунт',
   appGroup: 'Приложение',

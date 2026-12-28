@@ -18,6 +18,47 @@ function hostTokens(host) {
   return [...names].sort()
 }
 
+async function checkSidebarTools(page) {
+  const sidebar = page.locator('[data-slot="sidebar"]')
+  const logo = sidebar.locator('[data-window-drag] > button:has([data-slot="sidebar.brand.name"])')
+  assert(await logo.evaluate(el => el.disabled && el.inert))
+  const header = sidebar.locator('[data-sidebar-workspace-header]')
+  const search = header.locator('input')
+  const options = button(header, 'View options')
+  const add = button(header, 'Add workspace')
+  const session = sidebar.locator('[data-slot="sidebar.session.action"] button')
+  const positions = () => Promise.all([session, options, add, header].map(el => el.boundingBox()))
+  const initial = await positions()
+  const [start, view, project, field] = initial
+  const gap = view.x - start.x - start.width
+  assert(gap > 0 && gap === project.x - view.x - view.width, 'Sidebar buttons must have equal, separate hit areas')
+  assert(start.y === view.y && view.y === project.y && start.height === view.height && view.height === project.height)
+  assert(field.x === start.x && field.x + field.width === project.x + project.width && field.y > start.y + start.height)
+  assert.equal(await header.locator(':scope > span:first-child').isVisible(), false)
+  assert(await search.evaluate(el => el.tabIndex === 0 && getComputedStyle(el).opacity === '1'))
+  const selected = page.locator('[data-ov-rail] button[aria-current=page]')
+  assert(await selected.evaluate(el => {
+    const marker = getComputedStyle(el, '::after')
+    const { x, height } = el.getBoundingClientRect()
+    return x > 0 && x + parseFloat(marker.left) === 0 && parseFloat(marker.width) < x &&
+      parseFloat(marker.height) > 0 && parseFloat(marker.height) < height
+  }))
+  await search.focus()
+  await page.keyboard.type('abc')
+  assert.equal(await search.inputValue(), 'abc')
+  assert.deepEqual(await positions(), initial)
+  await search.press('Escape')
+  assert.equal(await search.inputValue(), '')
+  await page.keyboard.type('xyz')
+  assert.equal(await search.inputValue(), 'xyz')
+  await header.locator('input + button').click()
+  assert.equal(await search.inputValue(), '')
+  await options.click()
+  await page.getByRole('menu').waitFor()
+  await page.keyboard.press('Escape')
+  await add.click({ trial: true })
+}
+
 async function checkSettingsInset(page) {
   const settings = page.locator('[data-ov-settings]')
   const tabs = await settings.locator('.vk-page-tabs').boundingBox()
@@ -198,6 +239,7 @@ export async function checkTheme(page, home, host) {
   await button(page, 'Back to chat').click()
   const toggle = page.locator('[data-sidebar-toggle]')
   await toggle.waitFor()
+  await checkSidebarTools(page)
   const rect = await toggle.boundingBox()
   const sidebar = await page.locator('[data-slot="sidebar"] > div').boundingBox()
   const rail = bar.locator('[data-ov-rail]')
@@ -252,7 +294,11 @@ export async function checkTheme(page, home, host) {
   await button(rail, 'Back to chat').click()
   await page.locator('[data-global-panel]:visible').waitFor({ state: 'hidden' })
   await page.locator('[data-sidebar-collapsed] [data-sidebar-toggle]').click()
-  await page.waitForFunction(width => document.querySelector('[data-slot="sidebar"] > div')?.getBoundingClientRect().width === width, sidebar.width)
+  // The content can reach its final width while the frame is still sliding.
+  // 内容宽度先于侧栏动画稳定，等宿主收尾后再比较搜索前后的坐标。
+  await page.waitForFunction(width =>
+    document.querySelector('[data-slot="sidebar"] > div:not([data-sidebar-animating])')?.getBoundingClientRect().width === width, sidebar.width)
+  await checkSidebarTools(page)
   const viewport = page.viewportSize()
   await page.setViewportSize({ width: 425, height: 780 })
   const opener = page.locator('[data-sidebar-opener]')

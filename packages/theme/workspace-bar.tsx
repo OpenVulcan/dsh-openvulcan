@@ -4,6 +4,7 @@ import { settingsPanelId } from '../settings/navigation.ts'
 import manifest from '../openvulcan/package.json' with { type: 'json' }
 import { isVulcanTheme } from './themes.ts'
 import { QuickSettings, type QuickProps } from './quick-settings.tsx'
+import { connectSidebarTools } from './sidebar-tools.ts'
 import type { Translate } from '../model-manager/locales.ts'
 import type { AppearanceContext } from './appearance.tsx'
 
@@ -135,12 +136,13 @@ export function WorkspaceBar(props: Props) {
     const frame = bar.current?.closest('[data-shell-overlay]')?.parentElement
     const sidebar = frame?.querySelector(':scope > div > [data-slot="sidebar"]')?.parentElement
     if (!frame || !sidebar) return
+    const disconnect = connectSidebarTools(sidebar, t('searchProjects'))
     const measure = () => frame.style.setProperty('--ov-sidebar-width', sidebar.getBoundingClientRect().width + 'px')
     const observer = new ResizeObserver(measure)
     observer.observe(sidebar)
     measure()
-    return () => { observer.disconnect(); frame.style.removeProperty('--ov-sidebar-width') }
-  }, [enabled])
+    return () => { disconnect(); observer.disconnect(); frame.style.removeProperty('--ov-sidebar-width') }
+  }, [enabled, revision, t])
   useLayoutEffect(() => {
     if (panel !== 'plugins' || collapsed) return
     const frame = bar.current?.closest('[data-shell-overlay]')?.parentElement

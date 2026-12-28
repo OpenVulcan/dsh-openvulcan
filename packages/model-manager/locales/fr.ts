@@ -150,6 +150,7 @@ export const fr: typeof en = {
   usageAuth: 'Vérifiez les identifiants et les droits de consultation.',
   settingsTitle: 'Paramètres',
   searchSettings: 'Rechercher un réglage',
+  searchProjects: 'Rechercher des projets et des conversations',
   noSettings: 'Aucune rubrique',
   accountGroup: 'Compte',
   appGroup: 'Application',

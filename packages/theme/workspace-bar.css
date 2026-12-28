@@ -6,6 +6,11 @@ html[data-ov-skin] {
   --ov-bar-height: var(--dsh-windows-titlebar-height, 40px);
   --ov-bar-controls: 0px;
   --ov-bar-gap: 6px;
+  [data-slot="sidebar"] [data-window-drag] > button:has([data-slot="sidebar.brand.name"]) {
+    pointer-events: none;
+    cursor: default;
+    opacity: 1;
+  }
 
   &[data-windows-titlebar] {
     --ov-bar-controls: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 138px)));
@@ -187,7 +192,7 @@ html[data-ov-skin] {
       inset: 0 auto 0 0;
       width: var(--ov-rail-size);
       box-sizing: border-box;
-      border-right: 1px solid var(--vk-line);
+      box-shadow: inset -1px 0 var(--vk-line);
       display: flex;
       align-items: center;
       flex-direction: column;
@@ -263,6 +268,7 @@ html[data-ov-skin] {
           flex: none;
           width: var(--ov-item-size);
           height: var(--ov-item-size);
+          border: 0;
           > button:first-child {
             margin: 0;
             display: flex;
@@ -326,6 +332,108 @@ html[data-ov-skin] {
         }
       }
     }
+    /* Keep the host's search, picker and view menu mounted. Only the list scrolls.
+       搜索、目录选择和视图菜单都由宿主处理。工具区固定，只有列表滚动。 */
+    &:not([data-sidebar-collapsed]) [data-slot="sidebar"] > div:has([data-sidebar-workspace-header] input) {
+      --ov-tool-size: 24px;
+      --ov-tool-gap: 6px;
+      --ov-row-gap: 8px;
+      --ov-tool-inset: calc(var(--dsh-sidebar-paint-inset) + 1px);
+      --ov-tool-count: 1;
+      &:has([data-sidebar-workspace-header] > div > :first-child + button) { --ov-tool-count: 2; }
+      > div:has(> [data-slot="sidebar.session.action"]) {
+        margin: 2px var(--ov-tool-inset) var(--ov-row-gap);
+        padding-right: calc((var(--ov-tool-size) + var(--ov-tool-gap)) * var(--ov-tool-count));
+        [data-slot="sidebar.session.action"] > button {
+          height: var(--ov-tool-size);
+          padding: 0 4px;
+          border: 0;
+          font-size: 12px;
+          line-height: 16px;
+          svg { width: 13px; height: 13px; }
+        }
+      }
+      > div:has(> [data-sidebar-scrollport]) { margin-top: 0; }
+      [data-sidebar-scrollport] {
+        grid-template-rows: 0 0 0 minmax(0, 1fr);
+        overflow: visible;
+      }
+      [data-slot="sidebar.workspaces"] > div:has(> [data-sidebar-workspace-header]) {
+        max-height: none;
+        height: auto;
+        flex: 1;
+      }
+      [data-sidebar-workspace-header] {
+        position: relative;
+        overflow: visible;
+        margin: 0 var(--ov-tool-inset) var(--ov-row-gap);
+        height: var(--ov-tool-size);
+        padding: 0;
+        gap: 0;
+        transition: none;
+        > span:first-child { display: none; }
+        > div:has(> div > input) {
+          flex: 1;
+          max-width: none;
+          transition: none;
+          > div {
+            height: var(--ov-tool-size);
+            padding: 0 2px 0 0;
+            background: var(--vk-sunken);
+            border: 1px solid var(--vk-line-strong);
+            color: var(--vk-ink-2);
+            transition: none;
+            &:focus-within { border-color: var(--vk-signal); background: var(--vk-panel); }
+            button { width: 22px; height: 22px; }
+            button:has(+ input) {
+              width: 28px;
+              cursor: text;
+              background: transparent;
+              svg { width: 12px; height: 12px; }
+            }
+            input {
+              margin: 0;
+              padding: 0;
+              opacity: 1;
+              pointer-events: auto;
+              color: var(--vk-ink);
+              font-size: 12px;
+              transition: none;
+              &::placeholder { color: var(--vk-ink-2); }
+              &:placeholder-shown + button { display: none; }
+            }
+          }
+        }
+        > div:has(> div > input) + div,
+        > div:has(> [data-slot="sidebar.workspaces.header.action"]) {
+          gap: var(--ov-tool-gap);
+          margin-left: var(--ov-tool-gap);
+          max-width: none;
+          opacity: 1;
+          visibility: visible;
+          pointer-events: auto;
+          transform: none;
+          transition: none;
+          button {
+            box-sizing: border-box;
+            width: var(--ov-tool-size);
+            height: var(--ov-tool-size);
+            border: 1px solid var(--vk-line-strong);
+            color: var(--vk-ink);
+            background: var(--vk-panel);
+            svg { width: 14px; height: 14px; }
+            &:hover, &[aria-expanded="true"] { background: var(--vk-hover); }
+          }
+        }
+      }
+      /* Read-only peers have no New session row. Leave their actions next to search.
+         只读端没有新会话按钮，操作仍放在搜索框旁。 */
+      &:has([data-slot="sidebar.session.action"]) [data-sidebar-workspace-header] > div:has(> div > input) + div {
+        position: absolute;
+        right: 0;
+        bottom: calc(100% + var(--ov-row-gap));
+      }
+    }
     :is([data-ov-rail] button, nav:has([data-slot-factory="sidebar.panel.icon"]) > :is(div,span) > button:first-child, [data-slot="settings.launcher"] button[data-signed-out]) {
       box-sizing: border-box;
       flex: none;
@@ -338,9 +446,21 @@ html[data-ov-skin] {
       svg { width: 18px; height: 18px; }
       &:hover { background: var(--vk-hover); color: var(--vk-ink); }
       &[aria-current="page"] {
+        position: relative;
+        overflow: visible;
         color: var(--vk-ink);
         background: var(--vk-panel);
-        box-shadow: inset 2px 0 var(--ov-flame), inset 0 0 0 1px var(--vk-line);
+        box-shadow: 0 0 0 1px var(--vk-line);
+        &::after {
+          content: "";
+          position: absolute;
+          left: calc((var(--ov-item-size) - var(--ov-rail-size)) / 2);
+          inset-block: 20%;
+          width: 2px;
+          background: var(--vk-ember);
+          box-shadow: 0 0 10px var(--vk-ember);
+          pointer-events: none;
+        }
       }
     }
     &[data-sidebar-collapsed] {
