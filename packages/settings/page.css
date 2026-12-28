@@ -65,6 +65,20 @@ div:has(> [data-shell-overlay]):has(> div > [data-global-panel] [data-ov-setting
   outline-offset: -2px;
 }
 [data-ov-settings] > nav svg { flex-shrink: 0; }
+.ov-settings-mark {
+  flex: none;
+  width: 12px;
+  height: 14px;
+  margin-inline-start: auto;
+  background: var(--ov-sidebar-mark, var(--ov-native-mark)) center / contain no-repeat;
+}
+.vk-nav-item:not([aria-current="page"]) > .ov-settings-mark {
+  filter: grayscale(1);
+  opacity: .55;
+}
+@media (max-width: 1260px) {
+  [data-ov-settings] > nav .vk-nav-item { gap: 6px; padding-inline: 8px; }
+}
 .ov-settings-search {
   display: flex;
   align-items: center;
@@ -127,8 +141,8 @@ html[data-platform="darwin"] [data-ov-settings] > nav {
 [data-ov-settings-section="agent-presets"] [data-slot="settings.section"] > [data-slot-item] > section > div:first-child > h2:first-child,
 [data-ov-settings-section="remote-connection"] [data-slot="settings.remoteConnection.content"] > section > h2:first-child { display: none; }
 .ov-settings-heading h1 { margin: 0; font-size: 22px; font-weight: 600; line-height: 1.4; }
-:is([data-ov-settings-section="models"], [data-ov-settings-section="openvulcan-environment"], [data-ov-settings-section="openvulcan-skills"], [data-ov-settings-section="openvulcan-project-groups"]) .ov-settings-body { max-width: 1320px; padding-inline: 24px; }
-:is([data-ov-settings-section="models"], [data-ov-settings-section="openvulcan-environment"], [data-ov-settings-section="openvulcan-skills"], [data-ov-settings-section="openvulcan-project-groups"]) .ov-settings-heading { margin-bottom: 12px; }
+:is([data-ov-settings-section="models"], [data-ov-settings-section="openvulcan-environment"], [data-ov-settings-section="openvulcan-skills"], [data-ov-settings-section="openvulcan-project-groups"], [data-ov-settings-section="openvulcan-usage"]) .ov-settings-body { max-width: 1320px; padding-inline: 24px; }
+:is([data-ov-settings-section="models"], [data-ov-settings-section="openvulcan-environment"], [data-ov-settings-section="openvulcan-skills"], [data-ov-settings-section="openvulcan-project-groups"], [data-ov-settings-section="openvulcan-usage"]) .ov-settings-heading { margin-bottom: 12px; }
 [data-ov-settings] .ov-toolbar { background: var(--dsw-alias-bg-base); }
 
 @media (max-width: 760px) {

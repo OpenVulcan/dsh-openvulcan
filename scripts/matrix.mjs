@@ -17,15 +17,17 @@ import { versions } from './versions.mjs'
 import { dynamic } from './dynamic-check.mjs'
 import { checkLocaleUpgrade } from './locale-upgrade-check.mjs'
 import { checkMacWorkspace, checkTheme, restoreTheme } from './theme-check.mjs'
+import { checkUsage as checkUsagePage } from './usage-check.mjs'
 import { checkQwen } from './qwen-check.mjs'
 import { checkPackages } from './packages-check.mjs'
 
 const environmentOnly = process.argv.includes('--environment')
 const skillsOnly = process.argv.includes('--skills')
 const iconsOnly = process.argv.includes('--icons')
+const usageOnly = process.argv.includes('--usage')
 const qwenOnly = process.argv.includes('--qwen')
 const packagesOnly = process.argv.includes('--packages')
-const selected = process.argv.slice(2).filter(arg => !['--environment', '--skills', '--icons', '--qwen', '--packages'].includes(arg))
+const selected = process.argv.slice(2).filter(arg => !['--environment', '--skills', '--icons', '--qwen', '--packages', '--usage'].includes(arg))
 const targets = selected.length ? selected : versions
 assert(targets.every(v => versions.includes(v)), 'Unsupported matrix version')
 const manifest = JSON.parse(readFileSync('packages/openvulcan/package.json'))
@@ -483,6 +485,7 @@ async function checkComponents(page) {
   await button(page.locator('[data-slot=sidebar]'), 'Environment variables').waitFor()
   await toggle('model-manager', false)
   await nativeModels()
+  assert.equal(await button(page.locator('[data-ov-settings] > nav'), 'Models').locator('.ov-settings-mark').count(), 0)
   await button(page.locator('[data-ov-settings]'), 'Environment variables').click()
   await page.locator('[data-ov-environment]').waitFor()
   await button(page, 'General').click()
@@ -984,17 +987,18 @@ async function check(version, browser) {
   assert.equal(createHash('sha256').update(readFileSync(archive)).digest('hex'), sha256)
   const { cli, web, home } = harness(version)
   if (packagesOnly) return checkPackages({ cli, web, home, browser, button, modelButton, settings, manifest })
-  if (!environmentOnly && !skillsOnly && !iconsOnly && !qwenOnly) await dynamic(path.join(base, version), path.join(home, 'test-catalog'), node)
+  if (!environmentOnly && !skillsOnly && !iconsOnly && !qwenOnly && !usageOnly) await dynamic(path.join(base, version), path.join(home, 'test-catalog'), node)
   const config = () => cli('web', '--dump-config')
   assert(!config().includes(runtimeName))
   cli('plugin', '--profile', 'web', 'add', 'file:' + archive.replaceAll('\\', '/'))
   const installed = config()
   assert(installed.includes(runtimeName))
   assert(installed.includes('documentsDirectory:') && installed.includes(path.basename(run)))
-  for (const file of ['lib/client.js', 'lib/index.js', 'lib/theme.js', 'lib/models.js', 'lib/environment.js', 'lib/project-groups.js', 'lib/skills.js', 'lib/node-worker.mjs', 'lib/python-worker.py']) {
+  for (const file of ['lib/client.js', 'lib/index.js', 'lib/theme.js', 'lib/models.js', 'lib/environment.js', 'lib/project-groups.js', 'lib/usage.js', 'lib/skills.js', 'lib/node-worker.mjs', 'lib/python-worker.py']) {
     assert.deepEqual(readFileSync(path.join(home, 'profiles/web/node_modules', manifest.name, 'node_modules', runtimeName, file)),
       readFileSync(path.join('packages/openvulcan', file)))
   }
+  if (usageOnly) return web(browser, page => checkUsagePage({page, home, button, modelButton, settings}))
   if (qwenOnly) return checkQwen({ browser, home, web, button, modelButton, settings })
   if (iconsOnly) return web(browser, page => checkComponentIcons({ page, home, button, modelButton, closeSettings }))
   if (skillsOnly) return checkSkills({ browser, home, web, button, modelButton, closeSettings, cli })

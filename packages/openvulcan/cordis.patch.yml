@@ -19,5 +19,7 @@
       name: '@openvulcan/dsh-openvulcan/project-groups'
     - id: openvulcan-skills
       name: '@openvulcan/dsh-openvulcan/skills'
+    - id: openvulcan-usage
+      name: '@openvulcan/dsh-openvulcan/usage'
     - id: openvulcan-theme
       name: '@openvulcan/dsh-openvulcan/theme'

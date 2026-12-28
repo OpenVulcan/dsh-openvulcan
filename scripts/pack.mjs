@@ -11,7 +11,7 @@ const output = process.argv.includes('--local') ? 'dist/local/embedded' : 'dist'
 await mkdir(output, { recursive: true })
 const stage = await mkdtemp(output + '/.package-')
 await mkdir(stage + '/lib', { recursive: true })
-for (const file of ['package.json', 'cordis.patch.yml', 'lib/index.js', 'lib/models.js', 'lib/theme.js', 'lib/environment.js', 'lib/project-groups.js', 'lib/skills.js', 'lib/node-worker.mjs', 'lib/python-worker.py', 'lib/client.js']) {
+for (const file of ['package.json', 'cordis.patch.yml', 'lib/index.js', 'lib/models.js', 'lib/theme.js', 'lib/environment.js', 'lib/project-groups.js', 'lib/usage.js', 'lib/skills.js', 'lib/node-worker.mjs', 'lib/python-worker.py', 'lib/client.js']) {
   await copyFile('packages/openvulcan/' + file, stage + '/' + file)
 }
 await cp('packages/openvulcan/icons', stage + '/icons', { recursive: true })
@@ -85,7 +85,7 @@ async function pack(cwd, metadata) {
   return pkg
 }
 
-// Both bundles select the same six loader entries. Ship the implementation
+// Both bundles select the same loader entries. Ship the implementation
 // inside the short package so installation never needs a second registry copy.
 // 两个安装名都指向同一组加载条目。短包内置实现，安装时无需另行下载兼容包。
 const bundle = await mkdtemp(output + '/.bundle-')

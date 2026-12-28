@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
 export async function checkComponentIcons({ page, home, button, modelButton, closeSettings }) {
-  const names = { environment: 'Environment variables', skills: 'VulcanSkills', 'project-groups': 'Project groups' }
+  const names = { usage: 'Usage statistics', environment: 'Environment variables', skills: 'VulcanSkills', 'project-groups': 'Project groups' }
   const sidebar = page.locator('[data-slot=sidebar]')
   const nav = page.locator('[data-ov-settings] > nav')
   const row = id => page.locator('[data-plugin-row$=":openvulcan-' + id + '"]')
@@ -25,12 +25,26 @@ export async function checkComponentIcons({ page, home, button, modelButton, clo
       await closeSettings(page)
     }
     const shortcuts = new Map()
-    for (const id of ['environment', 'skills']) shortcuts.set(id, await outline(button(sidebar, names[id])))
+    for (const id of ['environment', 'skills', 'usage']) shortcuts.set(id, await outline(button(sidebar, names[id])))
     assert.equal(await button(sidebar, names['project-groups']).count(), 0)
     await screenshot(sidebar.locator('nav:has([data-slot-factory="sidebar.panel.icon"])'), 'sidebar-' + skin)
     await button(sidebar, names.skills).click()
     await page.mouse.move(page.viewportSize().width - 1, 0)
     const icons = new Set()
+    for (const label of ['General','Agent presets']) {
+      assert.equal(await button(nav, label).locator('.ov-settings-mark').count(), 0)
+    }
+    for (const label of ['Models', ...Object.values(names)]) {
+      const mark = button(nav,label).locator('.ov-settings-mark')
+      await mark.waitFor()
+      assert(await mark.evaluate(el=>getComputedStyle(el).backgroundImage.includes('image/svg+xml')))
+      assert.equal(await mark.evaluate(el=>getComputedStyle(el).filter.includes('grayscale')), label!==names.skills)
+    }
+    await button(nav,names.usage).click()
+    await page.locator('[data-ov-usage-page]').waitFor()
+    assert(await button(nav,names.skills).locator('.ov-settings-mark').evaluate(el=>getComputedStyle(el).filter.includes('grayscale')))
+    assert.equal(await button(nav,names.usage).locator('.ov-settings-mark').evaluate(el=>getComputedStyle(el).filter),'none')
+    await button(nav,names.skills).click()
     for (const [id, label] of Object.entries(names)) {
       const d = await outline(button(nav, label))
       if (shortcuts.has(id)) assert.equal(shortcuts.get(id), d)

@@ -9,12 +9,15 @@ import { EnvironmentPage, RequestPanel, type Owner } from '../../environment/pag
 import { envLocales, type EnvText } from '../../environment/locales.ts'
 import { SkillsPage } from '../../skills/page.tsx'
 import { skillLocales, type SkillText } from '../../skills/locales.ts'
-import { EnvironmentIcon, SkillsIcon } from '../../settings/page.tsx'
+import { UsagePage } from '../../usage/page.tsx'
+import { usageLocales, type UsageText } from '../../usage/locales.ts'
+import usageLogo from '../icons/usage.png'
+import { EnvironmentIcon, SkillsIcon, UsageIcon } from '../../settings/page.tsx'
 import { installFeedback } from '../../settings/feedback.ts'
 import environmentLogo from '../icons/environment.png'
 import skillsLogo from '../icons/skills.png'
 import groupsLogo from '../icons/project-groups.png'
-import { environmentSlot, installSettings, modelsSlot, projectGroupsSlot, skillsSlot, type SettingsContext } from '../../settings/navigation.ts'
+import { environmentSlot, installSettings, modelsSlot, projectGroupsSlot, skillsSlot, usageSlot, type SettingsContext } from '../../settings/navigation.ts'
 import { projectSection } from '../../project-groups/layout.ts'
 import { groupLocales, type GroupText } from '../../project-groups/locales.ts'
 import { GroupStore, type GroupForm, type GroupProps, type Picker, type ProjectServices, type ViewStore } from '../../project-groups/store.ts'
@@ -38,6 +41,8 @@ interface Client extends Navigation {
   settingsSchema: SettingsSchema
   effect(setup: () => () => void, label: string): void
   locale: {
+    register(namespace: 'openvulcan-usage', locales: typeof usageLocales): () => void
+    bind(namespace: 'openvulcan-usage'): UsageText
     register(namespace: typeof projectSection, locales: typeof groupLocales): () => void
     bind(namespace: typeof projectSection): GroupText
     bind(namespace: 'conversation'): (key: 'workspace.defaultName') => string
@@ -91,6 +96,7 @@ export function apply(ctx: Client & SettingsContext) {
       ['openvulcan-environment', environmentLogo],
       ['openvulcan-skills', skillsLogo],
       [projectSection, groupsLogo],
+      ['openvulcan-usage', usageLogo],
     ].map(([id, logo]) => `[data-plugin-row$=":${id}"] span[aria-hidden="true"] > img[alt=""] { content: url("${logo}"); }`).join('\n')
     document.head.appendChild(sheet)
     return () => sheet.remove()
@@ -126,6 +132,15 @@ export function apply(ctx: Client & SettingsContext) {
     scope.slots.inject(skillsSlot, () => scope.slots.register({
       name: skillsSlot, id, order: 12, label: () => text('title'), inject: () => ({ t: text }),
     }, SkillsPage))
+  }))
+  feature('openvulcan-usage', () => ctx.inject(['slots', 'locale'], scope => {
+    const id = 'openvulcan-usage'
+    scope.effect(() => scope.locale.register(id, usageLocales), 'OpenVulcan usage locales')
+    const text = scope.locale.bind(id)
+    shortcut(scope, id, 32, () => text('title'), UsageIcon)
+    scope.slots.inject(usageSlot, () => scope.slots.register({
+      name: usageSlot, id, order: 14, label: () => text('title'), inject: () => ({ t: text }),
+    }, UsagePage))
   }))
   feature(projectSection, () => ctx.inject(['slots', 'locale', 'workspaces', 'contextMenus'], scope => {
     const { slots } = scope

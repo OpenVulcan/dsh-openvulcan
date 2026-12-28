@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { Translate } from '../model-manager/locales.ts'
 import type { settingsNavigation } from './navigation.ts'
+import { vulcanSymbol } from '../core/brand.ts'
+import { DARK, LIGHT } from '../theme/palette.ts'
 import styles from './page.css'
+
+const badge = (ink: string) => 'url("data:image/svg+xml,' + encodeURIComponent(vulcanSymbol(ink, 12, 14)) + '")'
+const marks = `[data-ov-settings] { --ov-native-mark: ${badge(LIGHT.ink)}; }
+  body[data-ds-dark-theme] [data-ov-settings] { --ov-native-mark: ${badge(DARK.ink)}; }`
 
 interface Props {
   t: Translate
@@ -12,6 +18,7 @@ interface Props {
 }
 
 const paths: Record<string, string> = {
+  'openvulcan-usage': 'M3 3v18h18M8 16v-5m5 5V5m5 11V8',
   back: 'M20 12H4m7-7-7 7 7 7',
   search: 'M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0Zm-2 5.5 5 5',
   account: 'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1',
@@ -22,6 +29,10 @@ const paths: Record<string, string> = {
   'agent-presets': 'm5 16 6-11a1.2 1.2 0 0 1 2 0l6 11M7 18h10M7 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Zm15 0a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z',
   'remote-connection': 'M3 4h18v12H3zM12 16v4m-5 0h10M6 8l2.5 2L6 12m5 0h4',
   general: 'M3 6h5m4 0h9M3 12h11m4 0h3M3 18h4m4 0h10M12 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm6 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm-7 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z',
+}
+
+export function UsageIcon({ size }: { size: number }) {
+  return <Icon name="openvulcan-usage" size={size} />
 }
 
 export function ModelsIcon({ size }: { size: number }) {
@@ -50,8 +61,7 @@ export function SettingsPage({ navigation, t, renderSlot, renderFactorySlot, act
   const search = useRef<HTMLInputElement>(null)
   const rows = navigation.sections()
   const active = rows.find(row => row.id === navigation.current()) ?? rows[0]
-  const custom = active?.id === 'models' ? navigation.models()
-    : active && navigation.extra(active.id)
+  const custom = active?.slot
   const filter = query.trim().toLowerCase()
   const matches = rows.filter(row => row.label.toLowerCase().includes(filter) || row.id.includes(filter))
   useEffect(() => {
@@ -67,7 +77,7 @@ export function SettingsPage({ navigation, t, renderSlot, renderFactorySlot, act
   }, [navigation])
 
   return <main data-ov-settings="" aria-label={t('settingsTitle')}>
-    <style>{styles}</style>
+    <style>{styles+marks}</style>
     <nav aria-label={t('settingsTitle')}>
       <button type="button" className="ov-settings-back" ref={back} onClick={navigation.back}>
         <Icon name="back" />{t('returnToChat')}
@@ -87,8 +97,11 @@ export function SettingsPage({ navigation, t, renderSlot, renderFactorySlot, act
           const items = matches.filter(row => (row.id === 'account') === (group === 'accountGroup'))
           return !!items.length && <div className="vk-nav-section" key={group} role="group" aria-label={t(group)}>
             <div className="ov-settings-group vk-nav-group">{t(group)}</div>
-            {items.map(({ id, label }) => <button type="button" className="vk-nav-item" key={id} aria-current={active?.id === id ? 'page' : undefined}
-              onClick={() => navigation.select(id)}><Icon name={id} />{label}</button>)}
+            {items.map(({ id, label, slot }) => <button type="button" className="vk-nav-item" key={id} aria-current={active?.id === id ? 'page' : undefined}
+              onClick={() => navigation.select(id)}>
+              <Icon name={id} />{label}
+              {slot && <span className="ov-settings-mark" title="OpenVulcan" aria-hidden="true" />}
+            </button>)}
           </div>
         })}
         {!matches.length && <p role="status">{t('noSettings')}</p>}

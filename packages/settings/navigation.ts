@@ -7,7 +7,8 @@ const actionSlot = 'openvulcan.settings.actions'
 export const environmentSlot = 'openvulcan.settings.environment'
 export const skillsSlot = 'openvulcan.settings.skills'
 export const projectGroupsSlot = 'openvulcan.settings.project-groups'
-const extras = [environmentSlot, skillsSlot, projectGroupsSlot] as const
+export const usageSlot = 'openvulcan.settings.usage'
+const extras = [environmentSlot, skillsSlot, projectGroupsSlot, usageSlot] as const
 export const modelsSlot = 'openvulcan.settings.models'
 type Dispose = () => void
 interface Observable<T> {
@@ -77,15 +78,20 @@ export function settingsNavigation(ctx: SettingsContext) {
   const back = () => { if (visible()) layout.selectPanel(null) }
   // A settings.section contribution is also treated as a plugin detail page by DSH.
   // 设置页私有插槽只在模型子插件运行时替换原生模型区，不会被主控详情重复挂载。
-  const models = () => slots.entriesOfSlot(modelsSlot)[0]
-  const sections = () => [...slots.entriesOfSlot('settings.section'), ...extras.flatMap(slot => slots.entriesOfSlot(slot))]
-    .map(section => section.options.id === 'models' ? models() ?? section : section)
-    .map(({ options: { id, label, order } }) => ({
-      id, label: (typeof label === 'function' ? label() : label) ?? id, order: order ?? 0,
-    })).sort((a, b) => a.order - b.order)
+  const item = ({ options: { id, label, order } }: Section, slot?: string) => ({
+    id, label: (typeof label === 'function' ? label() : label) ?? id, order: order ?? 0, slot,
+  })
+  const sections = () => {
+    const models = slots.entriesOfSlot(modelsSlot)[0]
+    const rows = slots.entriesOfSlot('settings.section').map(section =>
+      section.options.id === 'models' && models ? item(models, modelsSlot) : item(section))
+    for (const slot of extras) {
+      for (const section of slots.entriesOfSlot(slot)) rows.push(item(section, slot))
+    }
+    return rows.sort((a, b) => a.order - b.order)
+  }
   return {
-    back, sections, select, models: () => models() && modelsSlot,
-    extra: (id: string) => extras.find(slot => slots.entriesOfSlot(slot).some(section => section.options.id === id)),
+    back, sections, select,
     subscribe(notify: () => void) {
       listeners.add(notify)
       const registry = slots.subscribe('settings.section', notify)
@@ -127,7 +133,7 @@ export function installSettings(ctx: SettingsContext, t: Translate) {
       name: 'main', key: settingsPanelId,
       children: { [actionSlot]: { kind: 'list', scope: 'root' }, [modelsSlot]: { kind: 'list', scope: 'root' },
         [environmentSlot]: { kind: 'list', scope: 'root' }, [skillsSlot]: { kind: 'list', scope: 'root' },
-        [projectGroupsSlot]: { kind: 'list', scope: 'root' } },
+        [projectGroupsSlot]: { kind: 'list', scope: 'root' }, [usageSlot]: { kind: 'list', scope: 'root' } },
       inject: () => ({ t, navigation, actionSlot }),
     }, SettingsPage)
     const actions = slots.inject(actionSlot, () => mountActions(ctx))

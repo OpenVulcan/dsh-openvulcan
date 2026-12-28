@@ -1,0 +1,178 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { accounts } from '../model-manager/accounts.tsx'
+import type { AccountDirectory } from '../accounts/contracts.ts'
+import { SettingsTabs } from '../settings/tabs.tsx'
+import { usagePath, type Report } from './prices.ts'
+import { add, dayKey, empty, groups, offsetDay, rate, type GroupBy, type Result, type Row } from './report.ts'
+import { account, Brand, compact, cost, Dialog, isPrice, local, money, numbers, Pages, pct, source, tierName, Trend, type Text } from './components.tsx'
+import { Matching, PriceList } from './pricing.tsx'
+import styles from './usage.css'
+
+const ranges = ['now','week','month','all','custom'] as const
+const tabs = ['overview','mapping','prices'] as const
+const limit = 30
+type Mode = GroupBy | 'recent'
+const modes: Mode[] = ['recent','models','providers','accounts']
+
+function Details({ rows, t, fx }: Text & { rows: Row[]; fx: number }) {
+  const [mode, show] = useState<Mode>('recent')
+  const [merge, toggle] = useState(false)
+  const [page, change] = useState(0)
+  const [current, detail] = useState<Row>()
+  const buckets = mode === 'recent' ? [] : groups(rows, mode, merge)
+  const count = mode === 'recent' ? rows.length : buckets.length
+  const pages = Math.ceil(count/limit)
+  const pos = Math.max(0, Math.min(page, pages-1))
+  const start = pos * limit
+  const sum = rows.reduce(add, empty())
+  const model = mode === 'models' || mode === 'recent'
+  const name = mode === 'accounts' || mode === 'recent' || (mode === 'models' && !merge)
+  return <section className="ou-box">
+    <div className="ou-line ou-inset">
+      <div className="ou-tabs">{modes.map(m=><button key={m} data-mode={m} aria-pressed={mode===m}
+        onClick={()=>{show(m);change(0)}}>{t(m)}{m===mode && <small> {count}</small>}</button>)}</div>
+      {mode==='models' && <label><input type="checkbox" checked={merge} onChange={e=>{toggle(e.target.checked);change(0)}}/>{t('merge')}</label>}
+      <Pages index={pos} count={pages} change={change} t={t}/>
+    </div>
+    <div className="ou-scroll">
+      <table>
+        <thead><tr>
+          {mode==='recent' && <th>{t('time')}</th>}<th>{t('provider')}</th>{name && <th>{t('account')}</th>}
+          {model && <th>{t('model')}</th>}
+          {mode==='recent' ? <th>{t('effort')}</th> : <th>{t('requests')}</th>}
+          <th>{t('cost')}</th>{numbers.map(n=><th key={n}>{t(n)}</th>)}<th>{t('tokens')}</th>
+          {mode==='recent'? <><th>{t('speed')}</th><th>{t('latency')}</th></>:<th>{t('share')}</th>}
+        </tr></thead>
+        <tbody>{mode==='recent' ? rows.slice(start,start+limit).map((r,i)=><tr key={start+i} onClick={()=>detail(r)}>
+          <td><button className="ou-link" title={local(r.time)}>{new Date(r.time).toLocaleTimeString(undefined,{hour12:false})}</button>
+            <small>{dayKey(new Date(r.time))}{r.attempt?' · '+t('attempt'):''}</small></td>
+          <td><Brand route={r} t={t}/></td><td>{account(r,t)}</td><td><b>{r.model || t('unknown')}</b></td>
+          <td>{r.effort || '—'}</td><td title={tierName(r,t)}>{r.cost==null?t('none'):money(r.cost,fx)}</td>
+          {numbers.map(n=><td key={n} title={r[n].toLocaleString()}>{compact(r[n])}</td>)}
+          <td title={r.total.toLocaleString()}>{compact(r.total)}</td>
+          <td>{r.speed==null?'—':'≈'+Math.round(r.speed)+' tok/s'}</td><td>{r.latency==null?'—':'≈'+(r.latency/1000).toFixed(2)+' s'}</td>
+        </tr>) : buckets.slice(start,start+limit).map(({sample:r,sum:s,key})=><tr key={key}>
+          <td><Brand route={r} t={t}/>{mode!=='providers' && <small>{r.entry}</small>}</td>
+          {name && <td>{account(r,t)}</td>}{model && <td>{r.model || t('unknown')}</td>}
+          <td>{s.requests}</td><td>{cost(s,fx)}{!!s.unknown && <small>{s.unknown} {t('unpriced')}</small>}</td>
+          {numbers.map(n=><td key={n}>{s[n].toLocaleString()}</td>)}<td><b>{s.total.toLocaleString()}</b></td>
+          <td>{pct(s.total,sum.total)}<meter min={0} max={sum.total||1} value={s.total}/></td></tr>)}</tbody>
+      </table>
+      {!count && <p className="ou-empty">{t('empty')}</p>}
+    </div>
+    {current && <Dialog title={t('breakdown')} close={()=>detail(undefined)}>
+      <div className="ou-line"><Brand route={current} t={t}/> {account(current,t)} · <b>{current.model || t('unknown')}</b></div>
+      <dl>
+        <dt>{t('time')}</dt><dd>{local(current.time)}</dd>
+        <dt>{t('service')}</dt><dd>{current.entry || '—'}</dd>
+        <dt>{t('reference')}</dt><dd>{isPrice(current.rule)?source(current.rule)+' · '+current.rule.id:current.rule?t('own'):t('none')}</dd>
+        <dt>{t('rule')}</dt><dd>{tierName(current,t)}</dd>
+      </dl>
+      <table><thead><tr><th>{t('tokens')}</th><th>{t('unit')}</th><th>{t('cost')}</th></tr></thead>
+        <tbody>{numbers.map((n,i)=>{
+          const unit = current.tier?.rates[i]
+          return <tr key={n}><td>{t(n)} · {current[n].toLocaleString()}</td><td>{unit??'—'}</td>
+            <td>{money(unit==null?undefined:unit*current[n]/1e6,fx)}</td></tr>
+        })}</tbody></table>
+      <div className="ou-line"><strong>{current.total.toLocaleString()} tokens</strong><strong className="ou-push">{money(current.cost,fx)}</strong></div>
+      <p>{t('hint')}</p>
+    </Dialog>}
+  </section>
+}
+
+function Overview({ result, t, match }: Text & { result: Result; match(): void }) {
+  const [range, set] = useState<typeof ranges[number]>('week')
+  const now = new Date()
+  const [from, since] = useState(dayKey(offsetDay(now,-6)))
+  const [to, until] = useState(dayKey(now))
+  const [provider, select] = useState('')
+  const [who, choose] = useState('')
+  const [model, pick] = useState('')
+  const [yuan, currency] = useState(false)
+  const [exchange, setExchange] = useState('7')
+  const fx = yuan && Number(exchange)>0 && Number.isFinite(Number(exchange)) ? Number(exchange) : 0
+  const pool = result.routes.filter(r=>!provider || r.family.id===provider)
+  const providers = new Map(result.routes.map(r=>[r.family.id,r.family.name]).filter(([id])=>!!id) as [string,string][])
+  const people = new Map(pool.map(r=>[r.account, (r.entry || r.family.name) + ' · ' + account(r,t)]))
+  const models = [...new Set(pool.filter(r=>!who || who===r.account).map(r=>r.model))].sort()
+  const filtered = result.rows.filter(r=>(!provider || provider===r.family.id) && (!who || who===r.account) && (!model || model===r.model))
+  const begin = range==='custom' ? new Date(from+'T00:00:00') : range==='all' ? offsetDay(new Date(filtered.at(-1)?.time ?? now),0)
+    : offsetDay(now, range==='now'?0:range==='week'?-6:-29)
+  const end = range==='custom' ? new Date(to+'T00:00:00') : offsetDay(now,0)
+  const exclusive = offsetDay(end,1).getTime()
+  const rows = filtered.filter(r=>r.time>=begin.getTime() && r.time<exclusive)
+  const sums = rows.reduce(add, empty())
+  return <>
+    <div className="ou-line ou-filters">
+      <div className="ou-tabs">{ranges.map(key=><button aria-pressed={range===key} key={key} onClick={()=>set(key)}>{t(key)}</button>)}</div>
+      {range==='custom' && <><input aria-label={t('custom')} type="date" value={from} max={to} onChange={e=>since(e.target.value)}/>
+        <input aria-label={t('custom')} type="date" value={to} min={from} max={dayKey(now)} onChange={e=>until(e.target.value)}/></>}
+      <select aria-label={t('provider')} value={provider} onChange={e=>{select(e.target.value);choose('');pick('')}}>
+        <option value="">{t('anyProvider')}</option>{[...providers].map(([id,label])=><option key={id} value={id}>{label}</option>)}</select>
+      <select aria-label={t('account')} value={who} onChange={e=>{choose(e.target.value);pick('')}}>
+        <option value="">{t('anyAccount')}</option>{[...people].map(([id,label])=><option key={id} value={id}>{label}</option>)}</select>
+      <select aria-label={t('model')} value={model} onChange={e=>pick(e.target.value)}>
+        <option value="">{t('anyModel')}</option>{models.filter(Boolean).map(id=><option key={id}>{id}</option>)}</select>
+      <select className="ou-push" aria-label={t('currency')} value={yuan?'CNY':'USD'} onChange={e=>currency(e.target.value==='CNY')}>
+        <option>USD</option><option>CNY</option></select>
+      {yuan && <label title={t('fx')}>1 $ ≈ <input aria-label={t('fx')} type="number" min="0.01" step="0.01" value={exchange} onChange={e=>setExchange(e.target.value)}/> ¥</label>}
+    </div>
+    <section className="ou-box ou-stats">
+      <div><span>{t('cost')}</span><b>{cost(sums,fx)}</b>{!!sums.unknown && <button className="ou-link" onClick={match}>{sums.unknown} {t('unpriced')} ↗</button>}</div>
+      <div><span>{t('requests')}</span><b>{sums.requests.toLocaleString()}</b></div>
+      <div><span>{t('tokens')}</span><b title={sums.total.toLocaleString()}>{compact(sums.total)}</b></div>
+      <div><span>{t('hit')}</span><b>{pct(sums.read,sums.input+sums.read+sums.write)}</b></div>
+    </section>
+    <Trend rows={rows} start={begin} end={end} t={t} fx={fx} history={filtered}
+      selectDay={key=>{ since(key); until(key); set('custom') }}/>
+    <Details key={JSON.stringify([provider,who,model,begin,end])} t={t} rows={rows} fx={fx}/>
+    <p>{t('info')}</p>
+  </>
+}
+
+export function UsagePage({ t }: Text) {
+  const [tab, show] = useState<typeof tabs[number]>('overview')
+  const [data, set] = useState<Report>()
+  const [directory, update] = useState<AccountDirectory>()
+  const [busy, working] = useState(false)
+  const [error, fail] = useState(false)
+  const flight = useRef(false)
+  const load = useCallback(async (action = 'list', extra = {}) => {
+    if (flight.current) return false
+    flight.current = true
+    working(true)
+    try {
+      const [response, info] = await Promise.all([fetch(usagePath, { method:'POST', headers:{'X-OpenVulcan':'1','Content-Type':'application/json'},
+        body:JSON.stringify({action,...extra}),cache:'no-store',redirect:'error' }), accounts().catch(()=>undefined)])
+      if (!response.ok) throw new Error('Usage unavailable.')
+      set(await response.json())
+      update(info)
+      fail(false)
+      return true
+    } catch { fail(true); return false }
+    finally { flight.current=false; working(false) }
+  },[])
+  useEffect(()=>{ void load() },[load])
+  useEffect(()=>{
+    const timer = setInterval(()=>{ if (!document.hidden && tab==='overview') void load() },30000)
+    return ()=>clearInterval(timer)
+  },[load,tab])
+  const result = useMemo(()=>data && rate(data,directory),[data,directory])
+  return <section data-ov-usage-page="" className="ou-page">
+    <style>{styles}</style>
+    <SettingsTabs label={t('title')} actions={<button disabled={busy} onClick={()=>load()}>↻ {t('refresh')}</button>}>
+      {tabs.map(id=><button type="button" key={id} data-view={id} className="vk-dir-row" aria-current={tab===id?'page':undefined}
+        onClick={()=>show(id)}>{t(id)}</button>)}
+    </SettingsTabs>
+    {error && <p role="alert">{t('error')}</p>}
+    {!data && busy && <p>{t('wait')}</p>}
+    {data && result && <>
+      {!directory && <p role="status">{t('unlinked')}</p>}
+      {data.stale && <p role="status">{t('stale')}</p>}
+      {!!data.failed && <p role="status">{data.failed} {t('partial')}</p>}
+      {tab==='overview' && <Overview result={result} t={t} match={()=>show('mapping')}/>}
+      {tab==='mapping' && <Matching data={data} routes={result.routes} t={t} save={(key,choice,revision)=>load('save',{key,choice,revision})}/>}
+      {tab==='prices' && <PriceList data={data} t={t} busy={busy} sync={()=>load('refresh')}/>}
+    </>}
+  </section>
+}
