@@ -717,6 +717,9 @@ html:not([data-ov-skin]) .ov-models .vk-ms-bulk-bar { --vk-ground: var(--dsw-ali
 .ov-service-models { max-height: min(460px, 45vh); overflow: auto; overscroll-behavior: contain; }
 .ov-service-models .ov-route { cursor: default; }
 .ov-entry-media { border-bottom: 1px solid var(--vk-line); padding-block: 4px; }
+.ov-native-candidates > summary { cursor: pointer; line-height: 34px; }
+.ov-native-candidates .ov-row > small { overflow-wrap: anywhere; }
+.ov-native-candidates .ov-row > button { flex: none; color: var(--vk-signal); }
 .ov-entry-media-heading, .ov-entry-media-actions {
   display: flex; gap: 10px; align-items: center; width: 100%; min-height: 34px; text-align: start;
 }

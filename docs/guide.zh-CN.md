@@ -191,6 +191,18 @@ dsh plugin --profile desktop add "@openvulcan/dsh-openvulcan@latest"
 
 从「供应商与模型」或多模态「支持列表」添加 MiniMax 账号时，可在当前弹窗查看设备码并打开授权链接。授权成功后才保存账号，等待期间关闭弹窗可从原入口继续。取消、超时或失败后可以使用原账号名重试。
 
+## 百炼 Token Plan
+
+在「供应商与模型 → Qwen」选择中国区或国际区的个人版、团队版。旧账号可能只保存了少量模型。展开入口下的「模型目录」，逐个添加所需的对话模型。仅浏览清单不会改写已有选择。入口使用自定义地址或请求头时，插件不会将密钥发送到百炼的媒体接口。
+
+1. 在「多模态与工具」放行所需模型，然后在「多模态扩展设置」启用对应能力。关闭入口中的模型会同时停止对外提供这项能力。
+2. 用 `media_run` 调用 Qwen Image、万相图片、HappyWan、Wan 3.0 或 HappyHorse。文生视频会等待异步任务完成。HappyHorse 首帧和参考图模式各接受一张本地 PNG。生成文件保存到工作区的新路径。
+3. 语音识别和合成也会出现在 DSH 的语音输入与朗读设置中，按账号选择。录音使用 WAV，工具合成输出 MP3。
+
+选择 `auto` 时，百炼会根据文本请求自动分配模型。这个入口不提供固定思考预算或强制工具选择。需要图片理解时请选择支持视觉输入的具体模型。[决策模型](https://help.aliyun.com/zh/model-studio/token-plan-decision-model)和[实时语音对话](https://help.aliyun.com/zh/model-studio/token-plan-realtime-voice)需要各自的专用接口，目前未接入。
+
+支持范围见百炼[团队版](https://www.alibabacloud.com/help/en/model-studio/token-plan-team-overview)和[个人版](https://www.alibabacloud.com/help/en/model-studio/token-plan-personal-overview)。实际调用会消耗套餐额度。
+
 ## MiniMax 多模态与原生语音
 
 在 MiniMax 中国或国际入口选择「使用 MiniMax 登录」，输入账号名并继续。打开官方授权页核对设备码，完成后自动刷新账号。该方式为独立账号，不会覆盖已有 API Key。令牌按地区和账号隔离，推理和用量查询共享刷新锁。已有账号可从账号卡的「编辑凭据」重新授权。

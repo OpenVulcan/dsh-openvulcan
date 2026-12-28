@@ -8,6 +8,7 @@ import { boundedBody, downloadMedia, inputLimit, jsonLimit, resourceLimit } from
 import { imageFiles } from './access.ts'
 import { stepCharacters, asrPath, transcript } from './stepfun.ts'
 import { apiKey, type Resolved } from './local.ts'
+import { qwenCharacters, tokenPlanBase } from './qwen.ts'
 
 type Params = Record<string, unknown>
 function read(value: unknown, path?: string): unknown {
@@ -70,6 +71,11 @@ export async function dispatch(ctx: Context, resolved: Resolved, params: Params,
   const { account, rule } = resolved
   if (!account || !exec.agent || exec.host !== undefined) throw new Error('Select an active local media account.')
   const vars = variables(rule, params)
+  const base = resolved.tokenPlan ? tokenPlanBase(account) : account.origin + account.basePath
+  if (!base) throw new Error('Token Plan media service unavailable.')
+  if (resolved.tokenPlan && rule.action === 'speech' && String(params.prompt).length > qwenCharacters) {
+    throw new Error('Token Plan text exceeds ' + qwenCharacters + ' characters.')
+  }
   if (resolved.stepAudio && rule.action === 'speech' && String(params.prompt).length > stepCharacters) {
     throw new Error('StepAudio text exceeds ' + stepCharacters + ' characters.')
   }
@@ -100,9 +106,10 @@ export async function dispatch(ctx: Context, resolved: Resolved, params: Params,
     const headers: Record<string, string> = rule.auth === 'bearer' ? { Authorization: 'Bearer ' + key } : { [rule.auth]: key }
     const sse = resolved.stepAudio && path === asrPath
     if (sse) headers.Accept = 'text/event-stream'
+    if (resolved.tokenPlan && payload && rule.poll) headers['X-DashScope-Async'] = 'enable'
     if (typeof payload === 'string') headers['Content-Type'] = 'application/json'
     check()
-    const response = await fetch(account!.origin + account!.basePath + path, {
+    const response = await fetch(base + path, {
       method: payload ? 'POST' : 'GET', body: payload, headers, redirect: 'error', signal,
     }).catch(() => { throw new Error('Media request interrupted. Check the provider before retrying.') })
     if (sse) return transcript(response)

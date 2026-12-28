@@ -12,8 +12,8 @@ import { parseManifest, type Delta, type LocalInfo, type Rule, type Target } fro
 type CatalogSource = Pick<Catalog, 'info'>
 interface Binding { key: string; binding: string }
 interface Stored { manifest: LocalInfo['manifest']; bindings: Record<string, Binding> }
-interface Account extends Target { source: Source; profile?: Profile; binding: string }
-export interface Resolved { stepAudio?: true; rule: Rule; key: string; account?: Account }
+export interface Account extends Target { source: Source; profile?: Profile; binding: string }
+export interface Resolved { stepAudio?: true; tokenPlan?: true; rule: Rule; key: string; account?: Account }
 
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 function snapshot(ctx: Context) {

@@ -10,7 +10,7 @@ import { planProvider, usePlan } from './plan.tsx'
 import { planId } from '../provider-chatgpt/contracts.ts'
 import { commitModel, nativeTarget, serviceTarget } from '../harness/model-options.ts'
 import { piNamespace, profileOptions, readProfiles, type Profile, type ModelRemote, type SettingsSchema } from '../harness/providers.ts'
-import { ModelCatalog } from './catalog.tsx'
+import { ModelCatalog, NativeCandidates } from './catalog.tsx'
 import { Details } from './details.tsx'
 import { AccountCards, accounts } from './accounts.tsx'
 import { codexId, accountRouteIds, originalAccountId, platformId, type AccountSource, type AccountDirectory } from '../accounts/contracts.ts'
@@ -433,6 +433,9 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
             }} />
           <EntryMedia id={entry.id} t={t} view={view} admission={batchFor('mediaEntries')}
             expand={!accountModels.length} />
+          {base?.tokenPlan && <NativeCandidates key={'catalog/' + entry.id} provider={entry.id} t={t} remote={remote}
+            writable={view.writable && !busy} services={view.selectorServices} write={write}
+            configured={entry.routes.flatMap(route => route.group.models)} />}
           {!isPlan && base?.id !== 'tavily' && !group.models.length && <p className="ov-missing">{t('notConfigured')}</p>}
           {entry.routes.some(r => r.group.models.some(m => !m.serviceHidden)) && <ModelTable key={entry.id} t={t} models={accountModels}
             batch={batch} scopeKey={JSON.stringify([group.id, query])}

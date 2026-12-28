@@ -8,10 +8,12 @@ import type { Visibility } from '../core/catalog.ts'
 import { hasOpenAIKey, openAIKey } from '../media/access.ts'
 import { miniMaxAvailableAccounts, miniMaxCredential, miniMaxSpeech } from '../media/minimax.ts'
 import { openAIRecognizer } from './openai.ts'
-import type { Catalog, MediaEntry } from '../model-catalog/runtime.ts'
+import { tokenPlanRegion, type Catalog, type MediaEntry } from '../model-catalog/runtime.ts'
 import { tavilyAccounts, tavilyProvider } from './tavily.ts'
 import { miniMaxSearch } from './search.ts'
-import { mediaAccounts, apiKey } from '../media/local.ts'
+import { mediaAccounts, apiKey, type Account } from '../media/local.ts'
+import { tokenPlanBase } from '../media/qwen.ts'
+import { qwenSpeaker, qwenRecognizer } from './qwen.ts'
 import { stepSpeaker, stepRecognizer } from './stepfun.ts'
 import { miniMaxSpeaker } from './speech.ts'
 
@@ -40,12 +42,17 @@ export function installNativeExtensions(ctx: Context, catalog: ExtensionCatalog,
     const wanted = new Map<string, { owner: Context; title?: string; mount(): () => void | Promise<void> }>()
     const entries = catalog.info().providers.flatMap(p => p.installed?.media ?? [])
     for (const entry of entries) {
-      if (entry.providerId.startsWith('stepfun-')) {
+      const qwen = tokenPlanRegion(entry.providerId)
+      if (entry.providerId.startsWith('stepfun-') || qwen) {
         const provider = entry.providerId
-        const active = entry.models.filter(m => m.action !== 'audio_read' && selected(provider, m))
+        const active = entry.models.filter(m => (m.action === 'speech' || m.action === 'transcribe') && selected(provider, m))
         if (!active.length) continue
+        const speechBase = (a: Account) => qwen ? tokenPlanBase(a)
+          : a.source.gateway?.owner === 'stepfun' ? a.origin + a.basePath : undefined
+        const speaker = qwen ? qwenSpeaker : stepSpeaker
+        const recognizer = qwen ? qwenRecognizer : stepRecognizer
         for (const account of await mediaAccounts(ctx, catalog, provider)) {
-          if (account.source.gateway?.owner !== 'stepfun') continue
+          if (!speechBase(account)) continue
           for (const model of active) {
             const owner = services.get(model.action === 'speech' ? 'textToSpeech' : 'speechToText')
             if (!owner) continue
@@ -53,15 +60,16 @@ export function installNativeExtensions(ctx: Context, catalog: ExtensionCatalog,
             const title = [account.name, account.label, model.name].join(' · ')
             const authorize = async () => {
               const current = (await mediaAccounts(owner, catalog, provider)).find(a =>
-                a.account === account.account && a.binding === account.binding && a.source.gateway?.owner === 'stepfun')
-              if (!current) throw new Error('StepAudio account unavailable.')
+                a.account === account.account && a.binding === account.binding)
+              const base = current && speechBase(current)
+              if (!current || !base) throw new Error('Speech account unavailable.')
               const key = await apiKey(owner, current)
-              if (stopped || !selected(provider, model)) throw new Error('StepAudio disabled.')
-              return { base: current.origin + current.basePath, key }
+              if (stopped || !selected(provider, model)) throw new Error('Speech model disabled.')
+              return { base, key }
             }
             wanted.set(id, { owner, title, mount: () => model.action === 'speech'
-              ? owner.textToSpeech.register(stepSpeaker(id, title, model.id, authorize))
-              : owner.speechToText.register(stepRecognizer(id, title, model.id, authorize)) })
+              ? owner.textToSpeech.register(speaker(id, title, model.id, authorize))
+              : owner.speechToText.register(recognizer(id, title, model.id, authorize)) })
           }
         }
         continue

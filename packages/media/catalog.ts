@@ -7,6 +7,8 @@ import { gateways } from '../accounts/services.ts'
 import { mediaAccounts, type Resolved } from './local.ts'
 import { tavilyAccounts } from '../extensions/tavily.ts'
 import { mediaKey, mediaSpecs, miniMaxAvailableAccounts } from './minimax.ts'
+import { tokenPlanBase } from './qwen.ts'
+import { builtinProviders } from '@earendil-works/pi-ai/providers/all'
 
 export interface MediaModel extends ImageModel {
   key: string
@@ -62,6 +64,17 @@ export async function mediaProviders(ctx: Context, catalog: Pick<Catalog, 'provi
       action !== 'fetch' && action !== 'audio_read' && (await miniMaxAvailableAccounts(ctx, id, action).catch(() => [])).length ? action : undefined)))
     for (const model of specs) add(id, id === 'minimax' ? 'MiniMax International' : 'MiniMax China',
       { ...empty, ...model, key: mediaKey(id, model), operation: model.action }, eligible.has(model.action))
+  }
+  const qwen = catalog.provider('qwen')
+  if (qwen?.provider === 'qwen' && qwen.media?.length) {
+    const services = builtinProviders()
+    for (const entry of qwen.media) {
+      const service = services.find(s => s.id === entry.providerId)
+      if (!service) continue
+      const ready = (await mediaAccounts(ctx, catalog, entry.providerId)).some(tokenPlanBase)
+      for (const model of entry.models) add(entry.providerId, service.name,
+        { ...empty, ...model, key: mediaKey(entry.providerId, model), operation: model.action }, ready)
+    }
   }
   const step = catalog.provider('stepfun')
   if (step?.provider === 'stepfun' && step.media?.length) {

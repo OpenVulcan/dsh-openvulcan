@@ -13,7 +13,7 @@ import { DeepSeekAdapter, catalogModelInfo, isBuiltInCatalog, modelListingURL, P
 import { object } from '../provider-chatgpt/protocol.ts'
 import { planId, planName } from '../provider-chatgpt/contracts.ts'
 import { isStepPlan, type AccountSource } from './contracts.ts'
-import type { Catalog, UsageSpec } from '../model-catalog/runtime.ts'
+import { tokenPlanRegion, type Catalog, type UsageSpec } from '../model-catalog/runtime.ts'
 import type { Profile } from './store.ts'
 import { isMiniMax, miniMaxLogin } from './minimax.ts'
 import { localAuth } from './login.ts'
@@ -89,9 +89,11 @@ export function sources(ctx: Context, catalog?: Pick<Catalog, 'info'>): Source[]
         ?.installed?.entries.find(e => e.protocol === 'pi-ai.v1' && e.binding.kind === 'native' &&
         e.binding.providerId === id)?.models ?? [], native) : undefined
     const deviceLogin = isMiniMax(id) && official && !config.api && !Object.keys(config.headers ?? {}).length
+    const tokenPlan = official && tokenPlanRegion(id) && !config.api && !Object.keys(config.headers ?? {}).length
     result.push({ id, name, endpoint, binding, config, usage, reference, supplement, legacyBinding,
+      tokenPlan: tokenPlan ? true : undefined,
       hasProfile: route.declared === false ? value !== undefined : undefined,
-      maintained: official && !config.api && !config.models?.length && !!docs?.some(p => p.installed?.entries.some(e =>
+      maintained: official && !config.api && (tokenPlan || !config.models?.length) && !!docs?.some(p => p.installed?.entries.some(e =>
         e.binding.kind === 'native' && e.binding.providerId === id)) || undefined,
       mediaBase: config.baseURL || !route.baseURLEnv?.length ? url : undefined,
       usageNamespace: usage ? route.settingsNs : undefined,

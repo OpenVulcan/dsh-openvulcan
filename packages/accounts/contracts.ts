@@ -72,6 +72,7 @@ export interface AccountRow {
 }
 export type ServiceLimit = { contextWindow?: number; maxTokens?: number }
 export interface AccountSource {
+  tokenPlan?: true
   modelLimits?: Record<string, { contextWindow: number; maxTokens?: number }>
   maintained?: boolean
   managed?: boolean

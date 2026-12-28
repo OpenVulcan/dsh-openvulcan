@@ -4,6 +4,7 @@ import type { Catalog } from '../model-catalog/runtime.ts'
 import type { Extension } from '../toolbox/index.ts'
 import { applyManifest, localInfo, localRoutes } from './local.ts'
 import { stepRoutes } from './stepfun.ts'
+import { qwenRoutes } from './qwen.ts'
 import { dispatch } from './dispatch.ts'
 import { example, operations, fileTypes, parseManifest } from './manifest.ts'
 
@@ -12,7 +13,8 @@ export function mediaSkills(ctx: Context, catalog: Pick<Catalog, 'info'>, flags:
   const enabled = async () => {
     const routes = await localRoutes(ctx, catalog)
     const visible = flags()
-    return [...routes.filter(r => r.account && visible[r.key] === true), ...await stepRoutes(ctx, catalog, visible)]
+    return [...routes.filter(r => r.account && visible[r.key] === true),
+      ...await stepRoutes(ctx, catalog, visible), ...await qwenRoutes(ctx, catalog, visible)]
   }
   // AI only upserts the requested rows. Deleting a route requires the settings editor.
   // AI 只增改本次指定的条目，删除必须经设置页的清单编辑器。

@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
+import dns from 'node:dns/promises'
+import https from 'node:https'
+import { syncBuiltinESMExports } from 'node:module'
+import { Readable } from 'node:stream'
+import { EventEmitter } from 'node:events'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -230,6 +235,115 @@ test('multipart transcription and asynchronous job polling preserve credential a
   const result = await run.run({ id: speech.id, file: 'in.wav' }, exec, noop)
   assert.deepEqual(result, { id: speech.id, model: speech.model, account: id, result: 'Fixture', estimated_usd: 0.01 })
   assert.deepEqual(calls, ['POST https://example.invalid/v1/submit', 'GET https://example.invalid/v1/jobs/123'])
+})
+
+test('Token Plan scopes media to the matching native key, polls only the regional API and never signs downloads', async t => {
+  const { ctx, exec, flags, home } = await fixture(t)
+  const seed = seedCatalog()
+  const provider = 'qwen-token-plan-cn'
+  const profile: Record<string, unknown> = { apiKeyEnv: 'TEST_LOCAL_MEDIA', models: [{ id: 'old' }] }
+  const route = { provider, settingsNs: 'pi', settingsPath: ['providers', provider], declared: false,
+    displayName: 'Team', defaultBaseURL: 'https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1' }
+  Object.assign(ctx.llm, { listConfigurableProviders: () => [route] })
+  const stored = ctx.settings.describe()
+  Object.assign(ctx.settings, { describe: () => [stored[0], { ns: 'pi', value: { providers: { [provider]: profile } } }] })
+  const run = mediaSkills(ctx, seed, () => flags).find(s => s.name === 'media_run')!
+  const list = await mediaProviders(ctx, seed)
+  const group = list.find(p => p.id === provider)!
+  assert(group.models.length)
+  assert(!list.some(p => p.id.startsWith('qwen-token-plan') && p.id !== provider))
+  assert(!await run.available!())
+  const wav = Buffer.from('RIFF0000WAVEdata')
+  const files: Record<string, Buffer> = {
+    png: Buffer.from('89504e470d0a1a0a', 'hex'), mp3: Buffer.from('ID3voice'),
+    mp4: Buffer.from('000000186674797069736f6d0000020069736f6d69736f32', 'hex'),
+  }
+  await writeFile(join(home, 'input.wav'), wav)
+  await writeFile(join(home, 'input.png'), files.png!)
+  const resolver = t.mock.method(dns, 'lookup', async () => [{ address: '93.184.216.34', family: 4 }])
+  const download = t.mock.method(https, 'get', (url: URL, options: https.RequestOptions, cb: (body: Readable) => void) => {
+    assert.equal(options.headers, undefined)
+    assert.equal(url.origin, 'https://cdn.example.com')
+    cb(Object.assign(Readable.from([files[url.pathname.slice(1)]!]), { statusCode: 200 }))
+    return new EventEmitter()
+  })
+  syncBuiltinESMExports()
+  t.after(() => {
+    resolver.mock.restore()
+    download.mock.restore()
+    syncBuiltinESMExports()
+  })
+  const cdn = 'https://cdn.example.com/'
+  const base = 'https://token-plan.cn-beijing.maas.aliyuncs.com/api/v1/'
+  const jobs = new Set<string>()
+  const calls = new Set<string>()
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    const req = new Request(url, init)
+    assert.equal(req.redirect, 'error')
+    assert.equal(req.headers.get('authorization'), 'Bearer ' + secret)
+    if (req.method === 'GET') {
+      assert(jobs.delete(url))
+      assert(!req.headers.has('X-DashScope-Async'))
+      return Response.json({ output: { task_status: 'SUCCEEDED', video_url: cdn + 'mp4' } })
+    }
+    const body = await req.json()
+    assert(!calls.has(body.model))
+    calls.add(body.model)
+    const model = group.models.find(m => m.id === body.model)!
+    if (model.operation === 'video_gen') {
+      assert.equal(url, base + 'services/aigc/video-generation/video-synthesis')
+      assert.equal(req.headers.get('X-DashScope-Async'), 'enable')
+      assert.equal(body.input.prompt, 'Create')
+      if (model.id.endsWith('i2v') || model.id.endsWith('r2v')) {
+        assert.equal(body.input.media[0].type, model.id.endsWith('i2v') ? 'first_frame' : 'reference_image')
+        assert.match(body.input.media[0].url, /^data:image\/png;base64,/)
+      } else assert.equal(body.input.media, undefined)
+      const task_id = 'test-' + calls.size
+      jobs.add(base + 'tasks/' + task_id)
+      return Response.json({ output: { task_id, task_status: 'PENDING' } })
+    }
+    assert(!req.headers.has('X-DashScope-Async'))
+    if (model.operation === 'speech') {
+      assert.equal(url, base + 'services/audio/tts/SpeechSynthesizer')
+      assert.equal(body.input.text, 'Create')
+      assert.equal(body.input.format, 'mp3')
+      return Response.json({ output: { audio: { url: cdn + 'mp3' } } })
+    }
+    assert.equal(url, base + 'services/aigc/multimodal-generation/generation')
+    const input = body.input.messages[0].content[0]
+    if (model.operation === 'transcribe') {
+      assert.equal(input.input_audio.data, 'data:audio/wav;base64,' + wav.toString('base64'))
+      assert.equal(body.parameters.format, 'wav')
+      return Response.json({ output: { text: 'ok' } })
+    }
+    assert.equal(input.text, 'Create')
+    return Response.json({ output: { choices: [{ message: { content: [{ image: cdn + 'png' }] } }] } })
+  })
+  for (const m of group.models) flags[m.key] = true
+  assert(await run.available!())
+  await Promise.all(group.models.map(async m => {
+    const id = m.key + '/' + provider
+    if (m.operation === 'transcribe') {
+      const value = await run.run({ id, file: 'input.wav' }, exec, noop) as { result: string }
+      assert.equal(value.result, 'ok')
+      return
+    }
+    const ext = m.operation === 'speech' ? 'mp3' : m.operation === 'video_gen' ? 'mp4' : 'png'
+    const output = m.id + '.' + ext
+    const input = /[ir]2v$/.test(m.id) ? { file: 'input.png' } : {}
+    await run.run({ id, prompt: 'Create', output, ...input }, exec, noop)
+    assert.deepEqual(await readFile(join(home, output)), files[ext])
+  }))
+  assert.equal(calls.size, group.models.length)
+  assert.equal(jobs.size, 0)
+  profile.baseURL = 'https://other.example.com/v1'
+  assert(!await run.available!())
+  delete profile.baseURL
+  profile.headers = { 'x-custom': 'value' }
+  assert(!await run.available!())
+  delete profile.headers
+  route.declared = true
+  assert(!await run.available!())
 })
 
 for (const [provider, base] of Object.entries({

@@ -183,6 +183,55 @@ test('native transcription registers only enabled configured models and withdraw
   assert.equal(ctx.speechToText.snapshot().selection.providerId, 'existing')
 })
 
+test('Token Plan speech binds a regional account and withdraws native services on disable or endpoint change', async t => {
+  const provider = 'qwen-token-plan-individual'
+  const ctx = new Context()
+  t.after(async () => { await ctx.fiber.dispose() })
+  const profile: Record<string, string> = { apiKeyEnv: 'TOKEN_PLAN_TEST' }
+  ctx.provide('llm', { listConfigurableProviders: () => [{ provider, declared: false, displayName: 'Test',
+    settingsNs: 'pi', settingsPath: ['providers', provider] }] })
+  ctx.provide('settings', { describe: () => [{ ns: 'pi', value: { providers: { [provider]: profile } } }] })
+  ctx.provide('credentials', {
+    listRecords: async () => [], readRecord: async () => undefined,
+    describe: async (ref: string) => ({ configured: ref === 'TOKEN_PLAN_TEST' }),
+    resolve: async () => ({ value: 'test-token-plan' }),
+  })
+  await ctx.plugin(TextToSpeech, { defaultProvider: 'existing' })
+  await ctx.plugin(SpeechToText, { defaultProvider: 'existing', language: 'auto' })
+  const flags: Record<string, boolean> = {}
+  const refresh = installNativeExtensions(ctx, seedCatalog(), () => flags)
+  const speech = provider + '/media/speech/qwen-audio-3.0-tts-plus'
+  const recognize = provider + '/media/transcribe/qwen-audio-3.0-asr-flash'
+  flags[provider + '/media/video_gen/happywan'] = true
+  await refresh()
+  assert(!ctx.speechToText.snapshot().providers.length)
+  flags[recognize] = flags[speech] = true
+  await refresh()
+  const recognizer = ctx.speechToText.snapshot().providers.find(p => p.id.endsWith('/' + provider))
+  assert(recognizer)
+  assert.equal(ctx.speechToText.snapshot().selection.providerId, 'existing')
+  assert.equal(ctx.textToSpeech.snapshot().providers.length, 1)
+  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+    assert.equal(url, 'https://token-plan.ap-southeast-1.maas.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation')
+    const req = new Request(url, options)
+    assert.equal(req.headers.get('authorization'), 'Bearer test-token-plan')
+    assert.equal(req.redirect, 'error')
+    const body = await req.json()
+    assert.deepEqual(body.parameters, { format: 'wav', language_hints: ['zh'] })
+    assert.equal(body.input.messages[0].content[0].input_audio.data, 'data:audio/wav;base64,' + wave().toString('base64'))
+    return Response.json({ output: { text: 'result' } })
+  })
+  const spec = ctx.speechToText.resolve({ audio: wave(), providerId: recognizer.id, language: 'zh' })
+  assert.equal((await ctx.speechToText.transcribe(spec, caller())).text, 'result')
+  flags[speech] = false
+  await refresh()
+  assert(!ctx.textToSpeech.snapshot().providers.length)
+  profile.baseURL = 'https://example.com/compatible-mode/v1'
+  await assert.rejects(ctx.speechToText.transcribe(spec, caller()))
+  await refresh()
+  assert(!ctx.speechToText.snapshot().providers.length)
+})
+
 test('Step native speech and transcription are scoped to an enabled account and never change DSH defaults', async t => {
   const { add, remove } = await import('../packages/accounts/store.ts')
   const { sources } = await import('../packages/accounts/native.ts')
