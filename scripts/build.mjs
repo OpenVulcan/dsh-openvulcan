@@ -1,20 +1,35 @@
 import { build } from 'esbuild'
-import { readFile } from 'node:fs/promises'
+import { copyFile, readFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = 'packages/openvulcan'
-const { name } = JSON.parse(await readFile(root + '/package.json', 'utf8'))
+const { name, dependencies } = JSON.parse(await readFile(root + '/package.json', 'utf8'))
+const core = JSON.parse(await readFile(new URL(import.meta.resolve('@openvulcan/vulcan-skills/package.json')), 'utf8'))
+// Runtime modules are bundled, but Node resolves their external dependencies from the DSH package.
+// 运行时随主包编译，外部依赖由 DSH 主包解析。
+for (const [dependency, range] of Object.entries(core.dependencies)) {
+  if (dependencies[dependency] !== range) throw new Error('Align the VulcanSkills dependency: ' + dependency + '@' + range)
+}
 const sdk = new URL(import.meta.resolve('@deepseek-ai/dsh-llm-pi-ai/src/config.ts'))
 const license = await readFile(new URL('../LICENSE', sdk), 'utf8')
 
 await build({
-  entryPoints: ['index', 'models', 'theme', 'environment'].map(file => root + '/src/' + file + '.ts'),
+  entryPoints: ['index', 'models', 'theme', 'environment'].map(file => root + '/src/' + file + '.ts').concat(root + '/src/skills.js'),
   outdir: root + '/lib',
   target: 'node24', bundle: true, platform: 'node', format: 'esm', packages: 'external',
-  alias: { '@deepseek-ai/dsh-llm-pi-ai/src/config.ts': fileURLToPath(sdk) },
+  alias: {
+    '@deepseek-ai/dsh-llm-pi-ai/src/config.ts': fileURLToPath(sdk),
+    '@openvulcan/vulcan-skills/core': fileURLToPath(import.meta.resolve('@openvulcan/vulcan-skills/core')),
+  },
   banner: { js: '/*! @deepseek-ai/dsh-llm-pi-ai profile compiler\n' + license + '\n*/' },
 })
+
+// These are launched as child processes relative to the bundled skill runtime.
+// 两个子进程入口与打包后的运行时保持同目录。
+for (const file of ['node-worker.mjs', 'python-worker.py']) {
+  await copyFile(new URL(import.meta.resolve('@openvulcan/vulcan-skills/workers/' + file)), root + '/lib/' + file)
+}
 
 // DialogPill is private to StatsPills. Export it only from the in-memory build,
 // keeping the exact dock template, useStatDialog and both CSS modules together.

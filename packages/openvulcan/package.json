@@ -22,10 +22,13 @@
     "./models": "./lib/models.js",
     "./models/locale/*.json": "./locale/models/*.json",
     "./environment": "./lib/environment.js",
-    "./environment/icon": "./icons/vulcan.png",
+    "./environment/icon": "./icons/environment.png",
     "./environment/locale/*.json": "./locale/environment/*.json",
     "./theme": "./lib/theme.js",
-    "./theme/locale/*.json": "./locale/theme/*.json"
+    "./theme/locale/*.json": "./locale/theme/*.json",
+    "./skills": "./lib/skills.js",
+    "./skills/icon": "./icons/skills.png",
+    "./skills/locale/*.json": "./locale/skills/*.json"
   },
   "engines": {
     "dsh": ">=0.4.0-rc.1"
@@ -55,5 +58,14 @@
     "cordis.patch.yml",
     "locale",
     "icons"
-  ]
+  ],
+  "dependencies": {
+    "ajv": "^8.20.0",
+    "fflate": "^0.8.2",
+    "proper-lockfile": "^4.1.2",
+    "semver": "^7.7.4",
+    "smol-toml": "^1.6.0",
+    "tar": "^7.5.16",
+    "yaml": "^2.8.3"
+  }
 }

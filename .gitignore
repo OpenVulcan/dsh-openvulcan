@@ -1,6 +1,7 @@
 node_modules/
 .matrix/
 dist/
+!tests/fixtures/echo/node/dist/
 packages/openvulcan/lib/
 *.tsbuildinfo
 *.log

@@ -9,6 +9,7 @@ import { chromium } from 'playwright-core'
 import { login, enable, chat, disconnect, checkPicker, checkDisabled } from './plan-check.mjs'
 import { accountSwitch, createNativeProvider, checkNativeProvider, checkRestoredWindow, mediaSelection } from './library-check.mjs'
 import { fixtureKey } from '../tests/images-upstream.mjs'
+import { checkSkills } from './skills-check.mjs'
 import { checkEnvironment } from './environment-check.mjs'
 import { versions } from './versions.mjs'
 import { dynamic } from './dynamic-check.mjs'
@@ -16,12 +17,14 @@ import { checkLocaleUpgrade } from './locale-upgrade-check.mjs'
 import { checkMacWorkspace, checkTheme, restoreTheme } from './theme-check.mjs'
 
 const environmentOnly = process.argv.includes('--environment')
-const selected = process.argv.slice(2).filter(arg => arg !== '--environment')
+const skillsOnly = process.argv.includes('--skills')
+const selected = process.argv.slice(2).filter(arg => !['--environment', '--skills'].includes(arg))
 const targets = selected.length ? selected : versions
 assert(targets.every(v => versions.includes(v)), 'Unsupported matrix version')
 const manifest = JSON.parse(readFileSync('packages/openvulcan/package.json'))
 const filename = manifest.name.slice(1).replace('/', '-') + '-' + manifest.version + '.tgz'
-const archive = path.resolve('dist', filename)
+const output = skillsOnly && process.env.OV_OFFLINE_SKILLS === '1' ? 'dist/local/embedded' : 'dist'
+const archive = path.resolve(output, filename)
 const sha256 = createHash('sha256').update(readFileSync(archive)).digest('hex')
 const base = path.resolve('.matrix')
 mkdirSync(base, { recursive: true })
@@ -36,7 +39,7 @@ function environment(home) {
     !/^DSH_|^DEEPSEEK_|^npm_|(?:KEY|SECRET|TOKEN|PASSWORD)$/i.test(key)))
   const pathKey = Object.keys(env).find(k => k.toLowerCase() === 'path') ?? 'PATH'
   env[pathKey] = path.dirname(node) + path.delimiter + env[pathKey]
-  return { ...env, OPENAI_API_KEY: fixtureKey, DSH_HOME: home, DSH_AGENTS_HOME: path.join(home, 'agents'), DSH_TELEMETRY_MODE: 'DISABLED' }
+  return { ...env, VULCANSKILLS_HOME: path.join(home, 'vulcan-skills'), OPENAI_API_KEY: fixtureKey, DSH_HOME: home, DSH_AGENTS_HOME: path.join(home, 'agents'), DSH_TELEMETRY_MODE: 'DISABLED' }
 }
 
 function harness(version) {
@@ -796,17 +799,18 @@ async function checkDock(page, home) {
 async function check(version, browser) {
   assert.equal(createHash('sha256').update(readFileSync(archive)).digest('hex'), sha256)
   const { cli, web, home } = harness(version)
-  if (!environmentOnly) await dynamic(path.join(base, version), path.join(home, 'test-catalog'), node)
+  if (!environmentOnly && !skillsOnly) await dynamic(path.join(base, version), path.join(home, 'test-catalog'), node)
   const config = () => cli('web', '--dump-config')
   assert(!config().includes(manifest.name))
   cli('plugin', '--profile', 'web', 'add', 'file:' + archive.replaceAll('\\', '/'))
   const installed = config()
   assert(installed.includes(manifest.name))
   assert(installed.includes('documentsDirectory:') && installed.includes(path.basename(run)))
-  for (const file of ['lib/client.js', 'lib/index.js', 'lib/theme.js', 'lib/models.js', 'lib/environment.js']) {
+  for (const file of ['lib/client.js', 'lib/index.js', 'lib/theme.js', 'lib/models.js', 'lib/environment.js', 'lib/skills.js', 'lib/node-worker.mjs', 'lib/python-worker.py']) {
     assert.deepEqual(readFileSync(path.join(home, 'profiles/web/node_modules', manifest.name, file)),
-      readFileSync(path.join('dist/package', file)))
+      readFileSync(path.join('packages/openvulcan', file)))
   }
+  if (skillsOnly) return checkSkills({ browser, home, web, button, modelButton, closeSettings, cli })
   if (environmentOnly) {
     await checkEnvironment({ browser, home, web, button, modelButton, settings, closeSettings })
     return

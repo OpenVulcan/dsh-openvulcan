@@ -1,14 +1,34 @@
-import { cp, copyFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
+import { checkCompatibility, official, target, packageName } from '@openvulcan/vulcan-skills/core'
+import { cp, copyFile, mkdir, mkdtemp, rm, readdir, readFile, writeFile } from 'node:fs/promises'
 import { execSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import './versions.mjs'
 
-const stage = 'dist/package'
+const output = process.argv.includes('--local') ? 'dist/local/embedded' : 'dist'
+await mkdir(output, { recursive: true })
+const stage = await mkdtemp(output + '/.package-')
 await mkdir(stage + '/lib', { recursive: true })
-for (const file of ['package.json', 'cordis.patch.yml', 'lib/index.js', 'lib/models.js', 'lib/theme.js', 'lib/environment.js', 'lib/client.js']) {
+for (const file of ['package.json', 'cordis.patch.yml', 'lib/index.js', 'lib/models.js', 'lib/theme.js', 'lib/environment.js', 'lib/skills.js', 'lib/node-worker.mjs', 'lib/python-worker.py', 'lib/client.js']) {
   await copyFile('packages/openvulcan/' + file, stage + '/' + file)
 }
 await cp('packages/openvulcan/icons', stage + '/icons', { recursive: true })
+// Local test builds can install the universal skill without contacting npm.
+// 本地验证包带已校验的多平台归档，用户点击安装后才激活技能。
+if (process.argv.includes('--local')) {
+  const root = process.env.OV_SKILLS_DIR ?? 'dist/local/skills'
+  await mkdir(stage + '/lib/official', { recursive: true })
+  for (const entry of official.filter(item => item.targets.includes(target))) {
+    const pin = JSON.parse(await readFile(root + '/' + entry.id + '.json', 'utf8'))
+    if (pin.id !== entry.id || pin.name !== packageName(entry) ||
+      !/^[a-z0-9_.-]+\.tgz$/.test(pin.file)) throw new Error('Invalid local skill pin.')
+    checkCompatibility(pin.vulcanSkills, entry)
+    const bytes = await readFile(root + '/' + pin.file)
+    if ('sha512-' + createHash('sha512').update(bytes).digest('base64') !== pin.integrity) throw new Error('Skill archive changed.')
+    const dest = stage + '/lib/official/' + entry.id
+    await writeFile(dest + '.json', JSON.stringify(pin))
+    await writeFile(dest + '.tgz', bytes)
+  }
+}
 const locale = 'packages/openvulcan/locale'
 await cp(locale, stage + '/locale', { recursive: true })
 for (const file of ['LICENSE', 'THIRD_PARTY_NOTICES.md']) await copyFile(file, stage + '/' + file)
@@ -49,5 +69,6 @@ for (const file of await readdir(locale, { withFileTypes: true })) {
 const [pkg] = JSON.parse(execSync('npm pack --json --ignore-scripts --pack-destination ..', {
   cwd: stage, encoding: 'utf8',
 }))
-const archive = 'dist/' + pkg.filename
+await rm(stage, { recursive: true, force: true })
+const archive = output + '/' + pkg.filename
 console.log(archive, createHash('sha256').update(await readFile(archive)).digest('hex'))

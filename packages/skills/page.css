@@ -1,0 +1,136 @@
+[data-ov-skills] {
+  --sk-line: var(--vk-line, var(--dsw-alias-settings-card-stroke));
+  --sk-card: var(--vk-panel, var(--dsw-alias-settings-card-fill));
+  --sk-accent: var(--vk-signal, var(--dsw-alias-state-business-primary));
+  min-width: 0;
+  container-type: inline-size;
+  color: var(--dsw-alias-label-primary);
+  font-size: var(--ov-ui-text, 14px);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+
+  .ov-toolbar { margin-bottom: 14px; }
+  :is(input, select, button:not(.vk-dir-row, .vk-switch)) {
+    box-sizing: border-box;
+    min-width: 0;
+    min-height: 32px;
+    padding: 4px 10px;
+    background: var(--sk-card);
+    color: inherit;
+    font: inherit;
+    border: 1px solid var(--sk-line);
+    border-radius: var(--dsw-radius-sm);
+  }
+  :is(button, select) { cursor: pointer; }
+  :disabled { opacity: .5; cursor: default; }
+  :focus-visible { outline: 1px solid var(--sk-accent); }
+  button:not(.vk-dir-row, .vk-switch):enabled:hover { border-color: var(--sk-accent); }
+  button.ov-sk-primary { color: var(--dsw-alias-label-primary-foreground); background: var(--dsw-alias-label-primary); }
+  html:not([data-ov-skin]) & .vk-switch {
+    display: flex; flex: none; align-items: center; width: 36px; height: 21px;
+    padding: 3px; cursor: pointer; border: 0; border-radius: 99px;
+    background: var(--dsw-alias-label-tertiary);
+    &::before { content: ""; width: 15px; height: 15px; border-radius: 50%; background: white; }
+    &[aria-checked=true] { background: var(--sk-accent); }
+    &[aria-checked=true]::before { transform: translateX(15px); }
+  }
+  .ov-sk-actions label { font-size: var(--ov-ui-control, 13px); color: var(--dsw-alias-label-secondary); }
+  .ov-sk-actions select { color: var(--dsw-alias-label-primary); }
+  form { max-width: 760px; margin-inline: auto; }
+  .ov-sk-search, .ov-sk-actions, .ov-sk-confirm, article > :is(header, .ov-sk-tool, .ov-sk-guide) {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  }
+  .ov-sk-search input { flex: 1 1 180px; max-width: 340px; }
+  p, small { margin: 6px 0; color: var(--dsw-alias-label-secondary); }
+  p, article label { font-size: var(--ov-ui-control, 13px); }
+  small, code { font-size: var(--ov-ui-caption, 12px); }
+  [role=alert], .ov-sk-confirm { color: var(--dsw-alias-state-error-primary); }
+  .ov-sk-list, form, .ov-sk-empty {
+    margin-block: 12px;
+    padding: 16px;
+    border: 1px solid var(--sk-line);
+    border-radius: var(--dsw-radius-md);
+    background: var(--sk-card);
+  }
+  form input { display: block; width: 100%; margin: 12px 0; }
+  .ov-sk-empty { text-align: center; padding: 48px 16px; }
+  :is(form, .ov-sk-empty) button { margin-top: 10px; }
+  .ov-sk-guide {
+    margin-block: 10px; padding-block: 10px 0; border-top: 1px solid var(--sk-line);
+    font-size: var(--ov-ui-control, 13px);
+    :is(span, label) { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
+    label { color: var(--dsw-alias-label-secondary); }
+    select { max-width: 100%; color: var(--dsw-alias-label-primary); }
+    code { color: var(--sk-accent); overflow-wrap: anywhere; }
+    small { margin: 0; }
+    [data-visibility=model] { color: var(--sk-accent); }
+  }
+  .ov-sk-tool { border-top: 1px solid var(--sk-line); padding-top: 10px; margin-top: 10px; }
+  .ov-sk-tool span { flex: 1 1 300px; min-width: 0; }
+  .ov-sk-tool code { display: block; color: var(--dsw-alias-label-secondary); }
+}
+
+[data-ov-skills] {
+  .ov-sk-list { padding: 0; }
+  .ov-sk-search { gap: 8px; justify-content: start; }
+  .ov-sk-registry { display: flex; align-items: center; gap: 8px; color: var(--dsw-alias-label-secondary); }
+  .ov-sk-download { display: flex; align-items: center; margin-inline-start: auto; gap: 8px; flex-shrink: 0;
+    font-size: var(--ov-ui-control, 13px); }
+  .ov-sk-registry select { color: var(--dsw-alias-label-primary); }
+  .ov-sk-filters { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+  .ov-sk-filters button[aria-pressed=true] {
+    background: color-mix(in srgb, var(--sk-accent) 9%, var(--sk-card));
+    border-color: var(--sk-accent); color: var(--sk-accent);
+    small { color: inherit; }
+  }
+  :is(.ov-sk-filters, .ov-sk-actions) button:not(.vk-switch) { padding-inline: 8px; }
+  .ov-sk-search, .ov-sk-registry, .ov-sk-actions { font-size: var(--ov-ui-control, 13px); }
+  article { padding: 14px 18px; }
+  article + article { border-top: 1px solid var(--sk-line); }
+  article > header { gap: 14px; }
+  .ov-sk-icon { flex: none; display: block; }
+  .ov-sk-info { flex: 1 1 280px; min-width: 0; }
+  .ov-sk-info p { margin: 3px 0; color: var(--dsw-alias-label-primary); }
+  .ov-sk-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+  .ov-sk-meta strong { margin-inline-end: 4px; }
+  .ov-sk-meta small {
+    margin: 0; font-variant-numeric: tabular-nums; padding: 0 5px;
+    border: 1px solid var(--sk-line); border-radius: var(--dsw-radius-sm);
+  }
+  [data-status=enabled] .ov-sk-status { color: var(--sk-accent); border-color: currentColor; }
+  .ov-sk-actions { display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
+  .ov-sk-actions button.ov-sk-action {
+    display: grid; place-content: center; border-color: transparent; background: transparent;
+    color: var(--dsw-alias-label-secondary); width: 30px; padding: 0;
+  }
+  .ov-sk-action svg { width: 17px; height: 17px; stroke: currentColor; stroke-width: 1.7; fill: none; }
+  .ov-sk-action[aria-expanded=true] svg { transform: rotate(180deg); }
+  .ov-sk-details { margin: 12px 0 0 50px; padding-top: 12px; border-top: 1px solid var(--sk-line); }
+  .ov-sk-details .ov-sk-actions { justify-content: space-between; }
+  .ov-sk-details .ov-sk-guide, .ov-sk-details .ov-sk-tool {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  }
+  .ov-sk-details select { max-width: 100%; }
+  .ov-sk-confirm { margin-block: 10px; }
+}
+html[data-ov-skin] [data-ov-skills] {
+  .ov-sk-meta small, .ov-sk-list, form, .ov-sk-empty,
+  :is(input, select, button:not(.vk-dir-row, .vk-switch)) { border-radius: var(--ov-ui-radius, 0px); }
+  .ov-sk-meta small { font-size: var(--ov-ui-caption, 11px); }
+  .ov-sk-search :is(button, select) { min-height: 28px; padding-block: 2px; }
+  .ov-sk-list { border-color: var(--vk-line); }
+  article { padding-block: 12px; }
+}
+@container (max-width: 720px) {
+  [data-ov-skills] .ov-toolbar { flex-wrap: wrap; }
+  [data-ov-skills] .ov-sk-download { margin-inline-start: 0; }
+}
+@container (max-width: 580px) {
+  [data-ov-skills] {
+    article { padding: 12px; }
+    article > header { align-items: flex-start; gap: 10px; }
+    article > header > .ov-sk-actions { flex-basis: 100%; }
+    .ov-sk-info { flex-basis: calc(100% - 46px); }
+    .ov-sk-details { margin-inline-start: 0; }
+  }
+}

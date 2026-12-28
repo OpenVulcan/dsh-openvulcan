@@ -2,8 +2,8 @@ import { useRef, type ReactNode, type Ref } from 'react'
 import { useSlidingTabIndicator, useTabStripOverflow } from './tabstrip.ts'
 import styles from './tabs.css'
 
-export function SettingsTabs({ label, toolbar, children }: {
-  label: string; toolbar?: Ref<HTMLElement>; children: ReactNode
+export function SettingsTabs({ label, toolbar, children, actions }: {
+  label: string; toolbar?: Ref<HTMLElement>; children: ReactNode; actions?: ReactNode
 }) {
   const strip = useRef<HTMLDivElement>(null)
   const ink = useRef<HTMLSpanElement>(null)
@@ -15,5 +15,6 @@ export function SettingsTabs({ label, toolbar, children }: {
       <nav className="vk-dir-list" aria-label={label}>{children}</nav>
       <span aria-hidden="true" className="vk-tabstrip-ink" ref={ink} />
     </div>
+    {actions}
   </header>
 }

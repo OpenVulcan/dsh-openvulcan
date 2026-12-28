@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } fro
 import type { Translate } from '../model-manager/locales.ts'
 import type { settingsNavigation } from './navigation.ts'
 import styles from './page.css'
+import skillsIcon from '../openvulcan/icons/skills.png'
+import environmentIcon from '../openvulcan/icons/environment.png'
 
 interface Props {
   t: Translate
@@ -15,7 +17,6 @@ const paths: Record<string, string> = {
   back: 'M20 12H4m7-7-7 7 7 7',
   search: 'M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0Zm-2 5.5 5 5',
   account: 'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1',
-  'openvulcan-environment': 'M4 4h16v16H4zM8 9l3 3-3 3m5 0h3',
   models: 'm12 3 10 5-10 5L2 8l10-5ZM2 12l10 5 10-5M2 16l10 5 10-5',
   'agent-presets': 'm5 16 6-11a1.2 1.2 0 0 1 2 0l6 11M7 18h10M7 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Zm15 0a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z',
   'remote-connection': 'M3 4h18v12H3zM12 16v4m-5 0h10M6 8l2.5 2L6 12m5 0h4',
@@ -26,7 +27,14 @@ export function EnvironmentIcon({ size }: { size: number }) {
   return <Icon name="openvulcan-environment" size={size} />
 }
 
+export function SkillsIcon({ size }: { size: number }) {
+  return <Icon name="openvulcan-skills" size={size} />
+}
+
 function Icon({ name, size = 17 }: { name: string; size?: number }) {
+  if (name === 'openvulcan-skills' || name === 'openvulcan-environment') {
+    return <img aria-hidden="true" alt="" width={size} height={size} src={name === 'openvulcan-skills' ? skillsIcon : environmentIcon} />
+  }
   return <svg className="lucide" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
     strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d={paths[name] ?? paths.general} />
@@ -41,7 +49,7 @@ export function SettingsPage({ navigation, t, renderSlot, renderFactorySlot, act
   const rows = navigation.sections()
   const active = rows.find(row => row.id === navigation.current()) ?? rows[0]
   const custom = active?.id === 'models' ? navigation.models()
-    : active?.id === 'openvulcan-environment' && navigation.environment()
+    : active && navigation.extra(active.id)
   const filter = query.trim().toLowerCase()
   const matches = rows.filter(row => row.label.toLowerCase().includes(filter) || row.id.includes(filter))
   useEffect(() => {

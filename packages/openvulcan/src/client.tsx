@@ -7,8 +7,10 @@ import { installPicker } from '../../model-manager/account-picker.tsx'
 import { ModelWorkspace } from '../../model-manager/navigation.ts'
 import { EnvironmentPage, RequestPanel, type Owner } from '../../environment/page.tsx'
 import { envLocales, type EnvText } from '../../environment/locales.ts'
-import { EnvironmentIcon } from '../../settings/page.tsx'
-import { environmentSlot, installSettings, modelsSlot, type SettingsContext } from '../../settings/navigation.ts'
+import { SkillsPage } from '../../skills/page.tsx'
+import { skillLocales, type SkillText } from '../../skills/locales.ts'
+import { EnvironmentIcon, SkillsIcon } from '../../settings/page.tsx'
+import { environmentSlot, installSettings, modelsSlot, skillsSlot, type SettingsContext } from '../../settings/navigation.ts'
 import { installAppearance, type AppearanceContext } from '../../theme/appearance.tsx'
 
 type Navigation = ConstructorParameters<typeof ModelWorkspace>[0]
@@ -25,6 +27,8 @@ interface Client extends Navigation {
   settingsSchema: SettingsSchema
   effect(setup: () => () => void, label: string): void
   locale: {
+    register(namespace: 'openvulcan-skills', locales: typeof skillLocales): () => void
+    bind(namespace: 'openvulcan-skills'): SkillText
     register(namespace: 'openvulcan-environment', locales: typeof envLocales): () => void
     bind(namespace: 'openvulcan-environment'): EnvText
     register(namespace: string, locales: Record<string, typeof en>): () => void
@@ -45,9 +49,19 @@ export const inject = ['slots', 'locale', 'configForms', 'layout']
 // DSH sidebar entries select a keyed main panel. Forward to the existing
 // settings section before paint so both launchers share one editor.
 // 侧栏只接受主面板键，在绘制前转交给现有设置页，两个入口共用同一个编辑器。
-function EnvironmentShortcut({ open }: { open(): void }) {
+function SettingsShortcut({ open }: { open(): void }) {
   useLayoutEffect(open, [open])
   return null
+}
+
+function shortcut(scope: Client, id: string, order: number, label: () => string, icon: ComponentType<{ size: number }>) {
+  scope.inject(['slots', 'settingsNavigation'], ({ slots, settingsNavigation }) => {
+    const open = () => settingsNavigation.open({ section: id })
+    slots.inject('main', () => slots.register({ name: 'main', key: id, inject: () => ({ open }) }, SettingsShortcut))
+    slots.inject('sidebar.panellist', () => slots.register<{}, { size: number }>({
+      name: 'sidebar.panellist', id, locale: id, order, label, inject: () => ({}),
+    }, icon))
+  })
 }
 
 export function apply(ctx: Client) {
@@ -65,21 +79,22 @@ export function apply(ctx: Client) {
     const id = 'openvulcan-environment'
     scope.effect(() => scope.locale.register(id, envLocales), 'OpenVulcan environment locales')
     const text = scope.locale.bind(id)
-    scope.inject(['slots', 'settingsNavigation'], ({ slots, settingsNavigation }) => {
-      const open = () => settingsNavigation.open({ section: id })
-      slots.inject('main', () => slots.register({
-        name: 'main', key: id, inject: () => ({ open }),
-      }, EnvironmentShortcut))
-      slots.inject('sidebar.panellist', () => slots.register<{}, { size: number }>({
-        name: 'sidebar.panellist', id, locale: id, order: 30, label: () => text('title'), inject: () => ({}),
-      }, EnvironmentIcon))
-    })
+    shortcut(scope, id, 30, () => text('title'), EnvironmentIcon)
     scope.slots.inject(environmentSlot, () => scope.slots.register<{ t: EnvText }, Owner>({
       name: environmentSlot, id, order: 11, label: () => text('title'), inject: () => ({ t: text }),
     }, EnvironmentPage))
     scope.slots.inject('shell.overlay', () => scope.slots.register<{ t: EnvText }, Owner>({
       name: 'shell.overlay', id, order: 12, inject: () => ({ t: text }),
     }, RequestPanel))
+  }))
+  feature('openvulcan-skills', () => ctx.inject(['slots', 'locale'], scope => {
+    const id = 'openvulcan-skills'
+    scope.effect(() => scope.locale.register(id, skillLocales), 'VulcanSkills locales')
+    const text = scope.locale.bind(id)
+    shortcut(scope, id, 31, () => text('title'), SkillsIcon)
+    scope.slots.inject(skillsSlot, () => scope.slots.register({
+      name: skillsSlot, id, order: 12, label: () => text('title'), inject: () => ({ t: text }),
+    }, SkillsPage))
   }))
   feature('openvulcan-theme', () => ctx.inject(['theme', 'configForms', 'connection'], scope => installAppearance(scope, t)))
   feature('openvulcan-model-manager', () => ctx.inject(
