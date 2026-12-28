@@ -1,12 +1,10 @@
 <div align="center">
 
-<img src="packages/openvulcan/icons/vulcan.png" alt="OpenVulcan" width="104" />
+<img src="packages/openvulcan/icons/vulcan.png" alt="OpenVulcan" width="84" />
 
 # OpenVulcan for DeepSeek Harness
 
-**在 DeepSeek Harness 里切换模型与账号，按任务选用工具**
-
-多账号管理 · 多模态工具 · 上下文压缩 · 环境变量 · Vulcan 主题
+**在 DSH 桌面端和网页端整理项目、切换模型与账号，按需安装代码工具。**
 
 [![npm](https://img.shields.io/npm/v/%40openvulcan%2Fdsh-openvulcan)](https://www.npmjs.com/package/@openvulcan/dsh-openvulcan)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -15,13 +13,13 @@
 
 [English](README.md) | **简体中文** | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Русский](README.ru.md) | [Português](README.pt-BR.md)
 
+[安装与更新](#安装与更新) · [项目分组与主题](#项目分组与主题) · [供应商与账号](#供应商与账号) · [VulcanSkills](#vulcanskills) · [命令行安装与更新](#命令行安装与更新)
+
 </div>
 
----
+![Vulcan 暗色工作区，左侧按项目分组，搜索框常驻，右侧会话展示分组方法](docs/screenshots/workspace.png)
 
-## 关于项目
-
-OpenVulcan 是适用于 DeepSeek Harness（DSH）桌面端和网页端的开源插件。你可以用一个账号写代码，用另一个账号转写会议录音，再把转写结果带回会话。直接使用供应商账号或 API Key，无需注册 OpenVulcan。可用模型、额度和费用由供应商决定。
+*截图来自安装了 OpenVulcan 开发版的 DSH，使用演示数据。npm 已发布版本的功能可能有所不同。*
 
 ## 安装与更新
 
@@ -33,11 +31,64 @@ OpenVulcan 是适用于 DeepSeek Harness（DSH）桌面端和网页端的开源�
 @openvulcan/dsh-openvulcan
 ~~~
 
-### 命令行安装与更新
+OpenVulcan 是开源插件。你可以直接使用已有的供应商账号，无需注册 OpenVulcan。可用模型、额度和费用由供应商决定。
+
+### 接入第一个模型
+
+1. 打开「设置 → 模型服务 → 供应商与模型」，点击「添加供应商」。已有供应商可用「添加入口」接入另一种服务，同一入口下用「添加账号」。
+2. 按提示登录或填写 API Key，开启要使用的模型。回到会话，在输入框的模型菜单中选择模型和账号。
+
+在「插件 → OpenVulcan → 设置」里保持主控开启。模型管理、项目分组、VulcanSkills、环境变量和 Vulcan 主题都可以单独开关。
+
+## 项目分组与主题
+
+打开「设置 → 项目分组」，选择「按项目分组」。可以先勾选多个工作区，再新建一个组，也可以在侧栏把项目直接拖进分组。常用的项目或整个组都可以置顶。切回原生布局会保留分组和顺序，磁盘上的文件位置不变。
+
+启用 Vulcan 主题后，项目和会话搜索框常驻「新会话」下方。按钮右侧可以调整视图或添加工作区。在「设置 → 通用设置」选择主题，从顶栏调整字号、阅读宽度和语言。也可以保留 DSH 原生界面，继续使用模型管理和环境变量。
+
+## 供应商与账号
+
+模型管理器保留完整目录，**只有启用的对话模型才会出现在 DSH 和使用其模型列表的原生插件里**。先在「入口模型设置」里统一控制该入口下所有账号可用的模型，再按账号单独选择。
+
+ChatGPT 套餐、OpenAI API 和 Codex 订阅分别管理。会话里可以切换支持当前模型的账号，查看供应商提供的剩余额度。隐藏整个服务入口时，各账号的模型选择会保留。
+
+![OpenAI API 与 Codex 订阅分开管理，账号卡显示演示额度和重置时间](docs/screenshots/accounts.png)
+
+## VulcanSkills
+
+主包内置技能管理器。在「设置 → VulcanSkills → 官方技能」安装 [CodeKit](https://github.com/OpenVulcan/vulcanskills-codekit)，就能在本地检索代码。在会话中输入 `/codekit` 加载指引，然后让 AI 梳理仓库结构或查看某个文件的语法树。
+
+展开技能可以逐个设置工具的调用方式。例如，把 `repo_map` 设为显式工具，AI 就能直接调用。把 `ast_tree` 设为隐式动作后，AI 会通过 `vulcan_skills_call` 按需查询和调用。结果过长时先预览首尾内容，全文可分页读取。
+
+![VulcanSkills 中的 CodeKit，六个显式工具和一个隐式动作](docs/screenshots/vulcanskills.png)
+
+「添加技能」还支持 DSH 主机上的技能目录、`.tgz` 归档和指定版本的 `npm:包名@版本号`。请只安装可信来源的技能。
+
+## 多模态与搜索
+
+图像生成、语音转写和网页搜索可以分别指定供应商，会话继续使用原来的对话模型。
+
+到「多模态扩展设置 → 支持列表」查看可用服务。例如，先在服务入口放行语音转写模型，再到「已配置 → 语音转写」启用。Tavily 搜索和抓取可以在 DSH 内置的「网页搜索与获取」里选择。
+
+![多模态扩展里的网页搜索支持列表，包含 MiniMax 与 Tavily](docs/screenshots/multimodal.png)
+
+## 按会话调整压缩阈值
+
+例如，模型的上下文窗口是 **1M**，点击用量圈为本会话选择 **500K**。用量达到 500K 后，DSH 会在下一个安全时机压缩历史，模型的上下文上限仍为 1M。每个模型可设置默认值，快捷菜单只显示不超过当前上限的预设和自定义档位。
+
+![上下文窗口为 1M，当前会话的压缩阈值为 500K](docs/screenshots/compaction.png)
+
+## 限定环境变量的范围
+
+同名变量优先使用会话值，其次是工作区，最后是全局。密钥请在专用弹窗填写。按原名注入只影响 DSH 启动的本地命令和新工具终端，不修改系统或用户环境变量。获授权的进程能读取原值，只向可信任务开放。
+
+![全局、工作区和会话三级变量，密钥值隐藏，支持复制 MCP 引用](docs/screenshots/environment.png)
+
+## 命令行安装与更新
 
 桌面端和网页端的插件配置相互独立。选择你使用的客户端，更新时重复对应命令即可。
 
-#### Desktop
+### Desktop
 
 完全退出桌面端，用它随附的 DSH 命令行工具安装，然后重新打开应用。
 
@@ -45,7 +96,7 @@ OpenVulcan 是适用于 DeepSeek Harness（DSH）桌面端和网页端的开源�
 dsh plugin --profile desktop add "@openvulcan/dsh-openvulcan@latest"
 ~~~
 
-#### Web
+### Web
 
 先停止正在运行的 DSH Web 服务，再安装并启动。
 
@@ -54,37 +105,9 @@ dsh plugin --profile web add "@openvulcan/dsh-openvulcan@latest"
 dsh web
 ~~~
 
-## 接入第一个模型
-
-1. 打开「设置 → 模型服务 → 供应商与模型」，点击「添加供应商」。已有供应商可用「添加入口」接入另一种服务，同一入口下用「添加账号」。
-2. 按提示登录或填写 API Key，开启要使用的模型。回到会话，在输入框的模型菜单中选择模型和账号。
-3. 打开「插件 → OpenVulcan → 设置」，在组件列表中保持主控开启。模型管理、环境变量和 Vulcan 主题可以分别开关。
-
-## 特色功能
-
-### ⚙️ 供应商与账号
-
-ChatGPT 套餐、OpenAI API 和 Codex 订阅分别管理。会话里可以切换支持当前模型的账号，查看供应商提供的剩余额度。隐藏整个服务入口时，各账号的模型选择会保留。
-
-### 🎙️ 多模态与搜索
-
-到「多模态扩展设置 → 支持列表」查看可用服务。例如，先在服务入口放行语音转写模型，再到「已配置 → 语音转写」启用。Tavily 搜索和抓取可以在 DSH 内置的「网页搜索与获取」里选择。
-
-### 🧠 按会话调整压缩阈值
-
-展开模型设置默认阈值，点击会话底部的用量圈临时切换。新安装提供 200K、256K、272K、373K、500K 和 1M，只显示当前窗口容得下的档位。到达阈值后会在安全时机压缩历史，模型上下文上限保持不变。
-
-### 🔑 限定环境变量的范围
-
-同名变量优先使用会话值，其次是工作区，最后是全局。密钥请在专用弹窗填写。按原名注入只影响 DSH 启动的本地命令和新工具终端，不修改系统或用户环境变量。获授权的进程能读取原值，只向可信任务开放。
-
-### 🎨 Vulcan 工作区
-
-在「设置 → 通用设置」选择主题，从顶栏调整字号、阅读宽度和语言。也可以保留 DSH 原生界面，继续使用模型管理和环境变量。
-
 ## 文档与参与
 
-[使用指南](docs/guide.zh-CN.md) · [压缩阈值](docs/context-threshold.md) · [版本验证记录](docs/compatibility.md) · [签名模型清单](https://github.com/OpenVulcan/openvulcan-models)
+[使用指南](docs/guide.zh-CN.md) · [VulcanSkills 与 CodeKit](docs/codekit-and-skills.md) · [压缩阈值](docs/context-threshold.md) · [版本验证记录](docs/compatibility.md) · [签名模型清单](https://github.com/OpenVulcan/openvulcan-models)
 
 欢迎提交代码和翻译。通过 [GitHub Issues](https://github.com/OpenVulcan/dsh-openvulcan/issues) 反馈问题时，请附上 DSH 和插件版本、使用的客户端及复现步骤，并移除密钥和个人信息。
 

@@ -37,13 +37,17 @@ for (const file of ['LICENSE', 'THIRD_PARTY_NOTICES.md']) await copyFile(file, s
 // npm 只展示一份首页，翻译、指南和图片都指向仓库。
 const { repository } = JSON.parse(await readFile(stage + '/package.json', 'utf8'))
 const repo = repository.url.replace(/^git\+/, '').replace(/\.git$/, '')
-async function packageReadme(file) {
-  return (await readFile(file, 'utf8'))
+const raw = repo.replace('github.com', 'raw.githubusercontent.com') + '/main'
+function packageReadme(markdown, { overview = false } = {}) {
+  // Keep the in-app overview readable offline, without fetching external screenshots.
+  // 插件详情保留离线可读的正文，不加载外部截图。
+  return markdown.replace(/\r\n/g, '\n')
+    .replace(/(!\[[^\]\n]*\])\((docs\/screenshots\/[\w.-]+\.png)\)(\n\n)?/g, overview ? '' : `$1(${raw}/$2)$3`)
     .replace(/\]\((README\.[\w-]+\.md|docs\/[^)]+|LICENSE|THIRD_PARTY_NOTICES\.md)\)/g, `](${repo}/blob/main/$1)`)
-    .replace('src="packages/', `src="${repo.replace('github.com', 'raw.githubusercontent.com')}/main/packages/`)
+    .replace('src="packages/', `src="${raw}/packages/`)
 }
-const readme = await packageReadme('README.md')
-await writeFile(stage + '/README.md', readme)
+const readme = await readFile('README.md', 'utf8')
+await writeFile(stage + '/README.md', packageReadme(readme))
 
 // DSH renders its own title and selects the overview from the bundle locale.
 // DSH 自行显示标题并按主控语言选择概述，省去网页页头和外部徽章。
@@ -55,12 +59,12 @@ await mkdir(stage + '/locale/control', { recursive: true })
 for (const file of await readdir(locale, { withFileTypes: true })) {
   if (!file.isFile() || !file.name.endsWith('.json')) continue
   const id = file.name.slice(0, -5)
-  const page = id === 'en' ? readme : await packageReadme(`README.${regional[id] ?? id}.md`)
+  const page = id === 'en' ? readme : await readFile(`README.${regional[id] ?? id}.md`, 'utf8')
   const start = page.search(/^## /m)
   if (start < 0) throw new Error(`Missing README sections for ${id}`)
   const data = JSON.parse(await readFile(locale + '/' + file.name, 'utf8'))
   data.meta.detail = `locale/detail/${id}.md`
-  await writeFile(stage + '/' + data.meta.detail, page.slice(start))
+  await writeFile(stage + '/' + data.meta.detail, packageReadme(page.slice(start), { overview: true }))
   const target = stage + '/locale/' + file.name
   await writeFile(target, JSON.stringify(data, null, 2) + '\n')
   await copyFile(target, stage + '/locale/control/' + file.name)

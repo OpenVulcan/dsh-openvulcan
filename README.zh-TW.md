@@ -1,12 +1,10 @@
 <div align="center">
 
-<img src="packages/openvulcan/icons/vulcan.png" alt="OpenVulcan" width="104" />
+<img src="packages/openvulcan/icons/vulcan.png" alt="OpenVulcan" width="84" />
 
 # OpenVulcan for DeepSeek Harness
 
-**在 DeepSeek Harness 切換模型與帳號，依任務選用工具**
-
-多帳號管理 · 多模態工具 · 上下文壓縮 · 環境變數 · Vulcan 佈景主題
+**在 DSH 桌面版和網頁版整理專案、切換模型與帳號，按需安裝程式碼工具。**
 
 [![npm](https://img.shields.io/npm/v/%40openvulcan%2Fdsh-openvulcan)](https://www.npmjs.com/package/@openvulcan/dsh-openvulcan)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -15,13 +13,13 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | **繁體中文** | [日本語](README.ja.md) | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Русский](README.ru.md) | [Português](README.pt-BR.md)
 
+[安裝與更新](#安裝與更新) · [專案分組與佈景主題](#專案分組與佈景主題) · [供應商與帳號](#供應商與帳號) · [VulcanSkills](#vulcanskills) · [命令列安裝與更新](#命令列安裝與更新)
+
 </div>
 
----
+![Vulcan 深色工作區的專案分組、常駐搜尋欄與對話](docs/screenshots/workspace.png)
 
-## 關於專案
-
-OpenVulcan 是 DeepSeek Harness（DSH）桌面版及網頁版的開源外掛。你可以用一個帳號撰寫程式，再用另一個帳號將會議錄音轉成文字。使用供應商帳號登入或輸入 API 金鑰即可，無須註冊 OpenVulcan。可用模型、額度及費用由供應商決定。
+*畫面擷取自安裝 OpenVulcan 開發版的 DSH，採用示範資料。npm 已發行版本的功能可能有所不同。*
 
 ## 安裝與更新
 
@@ -33,11 +31,64 @@ OpenVulcan 是 DeepSeek Harness（DSH）桌面版及網頁版的開源外掛。�
 @openvulcan/dsh-openvulcan
 ~~~
 
-### 命令列安裝與更新
+OpenVulcan 是開源外掛，可直接使用現有的供應商帳號，無須註冊 OpenVulcan。可用模型、額度及費用由供應商決定。
+
+### 設定第一個模型
+
+1. 在設定中開啟模型服務，從供應商清單新增供應商。如已設定同一供應商，可以新增其他服務入口，或在現有入口新增帳號。
+2. 依提示登入或輸入 API 金鑰，啟用所需模型。回到對話，從輸入框旁的模型選單選取模型及帳號。
+
+在外掛清單的 OpenVulcan 設定中保持主控元件開啟。模型管理、專案分組、VulcanSkills、環境變數與 Vulcan 佈景主題皆可個別啟用。
+
+## 專案分組與佈景主題
+
+在設定的 **Project groups** 中選擇 **Group by project**。可勾選多個工作區建立群組，也可在側邊欄將專案拖曳到群組，或將常用的專案與群組釘選在頂端。切回原生版面仍會保留分組與順序，磁碟上的檔案不會移動。
+
+Vulcan 版面在新增對話按鈕下方保留專案和對話搜尋欄，右側的按鈕可調整檢視方式或新增工作區。在一般設定中選擇佈景主題，從頂端工具列調整字級、閱讀寬度與語言。也可以保留 DSH 原生介面，繼續使用其他元件。
+
+## 供應商與帳號
+
+模型管理器保留完整目錄，**只有啟用的對話模型才會顯示在 DSH 與使用其模型清單的原生外掛中**。可先設定整個服務入口允許的模型，再為各帳號個別選擇。
+
+分別管理 ChatGPT 方案、OpenAI API 和 Codex 訂閱。在對話中切換支援目前模型的帳號，查看供應商提供的剩餘額度。隱藏服務入口會保留每個帳號的模型選項。
+
+![OpenAI API 與 Codex 訂閱分開管理，帳號卡顯示示範額度與重設時間](docs/screenshots/accounts.png)
+
+## VulcanSkills
+
+主套件內含技能管理器。開啟 **Settings → VulcanSkills → Official skills**，安裝 [CodeKit](https://github.com/OpenVulcan/vulcanskills-codekit) 即可在本機搜尋程式碼。在對話中輸入 `/codekit` 載入指南，再請 AI 整理儲存庫結構或查看檔案的語法樹。
+
+展開技能即可調整各工具的呼叫方式。例如， `repo_map` 可直接呼叫，`ast_tree` 則透過 `vulcan_skills_call` 按需查詢與呼叫。過長的結果會先顯示預覽，全文可分頁讀取。
+
+![CodeKit 的六個顯式工具與一個隱式動作](docs/screenshots/vulcanskills.png)
+
+**Add skill** 也接受 DSH 主機上的技能目錄、`.tgz` 封裝檔或指定版本的 `npm:套件名稱@版本號`。請僅安裝來源可信的技能。
+
+## 多模態工具與搜尋
+
+圖片生成、語音轉文字和網頁搜尋可分別選用不同的供應商，對話仍沿用原本的模型。
+
+在多模態設定中瀏覽支援清單。使用語音轉文字時，先在服務入口允許該模型，再到已設定的模型中啟用轉錄。也可以在 DSH 內建的網頁搜尋及擷取設定中選用 Tavily。
+
+![多模態設定中的 MiniMax 與 Tavily 網頁搜尋](docs/screenshots/multimodal.png)
+
+## 個別對話的壓縮門檻
+
+若模型的上下文視窗為 **1M**，點選用量環為目前對話選擇 **500K**。用量達到 500K 後，DSH 會在下一個安全時機壓縮歷史訊息，上限維持 1M。每個模型可設定預設值，快速選單僅顯示未超過上限的預設和自訂門檻。
+
+![上下文視窗為 1M，對話壓縮門檻為 500K](docs/screenshots/compaction.png)
+
+## 環境變數的作用範圍
+
+同名變數依序採用對話、工作區、全域的值。請在專用視窗填寫金鑰。以原名注入只影響 DSH 啟動的本機指令和新開啟的工具終端機，不會變更系統或使用者的環境變數。獲授權的處理程序可讀取原值，請只授權給信任的工作。
+
+![全域、工作區與對話變數，已隱藏密鑰值，支援 MCP 參照](docs/screenshots/environment.png)
+
+## 命令列安裝與更新
 
 桌面版及網頁版的外掛設定各自獨立。請依使用的版本選擇指令，更新時再次執行即可。
 
-#### Desktop
+### Desktop
 
 完全結束桌面應用程式，使用隨附的 DSH 命令列工具安裝，然後重新開啟應用程式。
 
@@ -45,7 +96,7 @@ OpenVulcan 是 DeepSeek Harness（DSH）桌面版及網頁版的開源外掛。�
 dsh plugin --profile desktop add "@openvulcan/dsh-openvulcan@latest"
 ~~~
 
-#### Web
+### Web
 
 先停止執行中的 DSH 網頁伺服器，再安裝外掛並重新啟動伺服器。
 
@@ -54,37 +105,9 @@ dsh plugin --profile web add "@openvulcan/dsh-openvulcan@latest"
 dsh web
 ~~~
 
-## 設定第一個模型
-
-1. 在設定中開啟模型服務，從供應商清單新增供應商。如已設定同一供應商，可以新增其他服務入口，或在現有入口新增帳號。
-2. 依提示登入或輸入 API 金鑰，啟用所需模型。回到對話，從輸入框旁的模型選單選取模型及帳號。
-3. 前往外掛清單中的 OpenVulcan 元件頁，保持主控元件開啟。模型管理、環境變數及 Vulcan 佈景主題可分別啟用。
-
-## 特色功能
-
-### ⚙️ 供應商與帳號
-
-分別管理 ChatGPT 方案、OpenAI API 和 Codex 訂閱。在對話中切換支援目前模型的帳號，查看供應商提供的剩餘額度。隱藏服務入口會保留每個帳號的模型選項。
-
-### 🎙️ 多模態工具與搜尋
-
-在多模態設定中瀏覽支援清單。使用語音轉文字時，先在服務入口允許該模型，再到已設定的模型中啟用轉錄。也可以在 DSH 內建的網頁搜尋及擷取設定中選用 Tavily。
-
-### 🧠 個別對話的壓縮門檻
-
-為各個模型設定預設值，或點選對話下方的用量環調整當前對話。新安裝提供 200K、256K、272K、373K、500K 和 1M，僅顯示未超過上下文上限的選項。達到門檻後會在適當時機壓縮歷史訊息，上下文上限維持不變。
-
-### 🔑 環境變數的作用範圍
-
-同名變數依序採用對話、工作區、全域的值。請在專用視窗填寫金鑰。以原名注入只影響 DSH 啟動的本機指令和新開啟的工具終端機，不會變更系統或使用者的環境變數。獲授權的處理程序可讀取原值，請只授權給信任的工作。
-
-### 🎨 Vulcan 工作區
-
-在一般設定中選擇佈景主題，從頂端工具列調整字級、閱讀寬度與語言。也可以保留 DSH 原生介面，繼續使用其他元件。
-
 ## 文件與參與方式
 
-[使用指南（簡中）](docs/guide.zh-CN.md) · [壓縮門檻（簡中）](docs/context-threshold.md) · [相容性測試（簡中）](docs/compatibility.md) · [數位簽章模型目錄](https://github.com/OpenVulcan/openvulcan-models)
+[使用指南（簡中）](docs/guide.zh-CN.md) · [VulcanSkills 與 CodeKit（簡體中文）](docs/codekit-and-skills.md) · [壓縮門檻（簡中）](docs/context-threshold.md) · [相容性測試（簡中）](docs/compatibility.md) · [數位簽章模型目錄](https://github.com/OpenVulcan/openvulcan-models)
 
 歡迎貢獻程式碼或翻譯。透過 [GitHub Issues](https://github.com/OpenVulcan/dsh-openvulcan/issues) 回報問題時，請附上 DSH 和外掛版本、使用的用戶端及重現步驟，並先移除金鑰與個人資料。
 

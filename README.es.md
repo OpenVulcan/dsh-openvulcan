@@ -1,12 +1,10 @@
 <div align="center">
 
-<img src="packages/openvulcan/icons/vulcan.png" alt="OpenVulcan" width="104" />
+<img src="packages/openvulcan/icons/vulcan.png" alt="OpenVulcan" width="84" />
 
 # OpenVulcan for DeepSeek Harness
 
-**Cambia de modelo y de cuenta y elige las herramientas para cada tarea en DeepSeek Harness**
-
-Varias cuentas · Herramientas multimodales · Compactación del contexto · Variables de entorno · Temas Vulcan
+**Organiza proyectos, cambia de modelo y de cuenta y añade herramientas de programación a DSH en el escritorio y en la web.**
 
 [![npm](https://img.shields.io/npm/v/%40openvulcan%2Fdsh-openvulcan)](https://www.npmjs.com/package/@openvulcan/dsh-openvulcan)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -15,13 +13,13 @@ Varias cuentas · Herramientas multimodales · Compactación del contexto · Var
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | **Español** | [Français](README.fr.md) | [Deutsch](README.de.md) | [Русский](README.ru.md) | [Português](README.pt-BR.md)
 
+[Instalación y actualización](#instalación-y-actualización) · [Grupos de proyectos y temas](#grupos-de-proyectos-y-temas) · [Proveedores y cuentas](#proveedores-y-cuentas) · [VulcanSkills](#vulcanskills) · [Línea de comandos](#línea-de-comandos)
+
 </div>
 
----
+![Tema oscuro de Vulcan con grupos de proyectos y búsqueda siempre visible](docs/screenshots/workspace.png)
 
-## Acerca del proyecto
-
-OpenVulcan es un complemento de código abierto para DeepSeek Harness (DSH) en escritorio y web. Puedes escribir código con una cuenta y transcribir reuniones con otra en el mismo espacio de trabajo. Inicia sesión con tu proveedor o introduce una clave de API. No necesitas una cuenta de OpenVulcan. El proveedor determina los modelos disponibles, las cuotas y los precios.
+*Las capturas muestran la versión de desarrollo de OpenVulcan en DSH con datos de ejemplo. El paquete publicado en npm puede tener funciones distintas.*
 
 ## Instalación y actualización
 
@@ -33,11 +31,64 @@ En la sección de complementos de DSH, selecciona **Agregar complemento** y pega
 @openvulcan/dsh-openvulcan
 ~~~
 
-### Línea de comandos
+OpenVulcan es un complemento de código abierto. Usa tus cuentas de proveedor sin registrarte en OpenVulcan. Cada proveedor define los modelos disponibles, las cuotas y los precios.
+
+### Conecta tu primer modelo
+
+1. En los ajustes, abre **Biblioteca de modelos → Añadir proveedor**. Si ya tienes el proveedor, elige **Añadir acceso** para otro servicio o **Añadir cuenta** para otra cuenta del mismo servicio.
+2. Inicia sesión o introduce una clave de API. Activa un modelo y elige el modelo y la cuenta desde el menú del cuadro de chat.
+
+En la lista de complementos, abre los ajustes de OpenVulcan y mantén activo el componente principal. Puedes activar por separado la gestión de modelos, los grupos de proyectos, VulcanSkills, las variables de entorno y el tema Vulcan.
+
+## Grupos de proyectos y temas
+
+En los ajustes, elige **Grupos de proyectos → Por grupos**. Selecciona varios espacios de trabajo y crea un grupo o arrastra proyectos a un grupo en la barra lateral. Puedes fijar proyectos o grupos completos. Al volver al diseño de DSH se conservan los grupos y el orden. Los archivos permanecen en su sitio.
+
+En el diseño Vulcan, el buscador de proyectos y sesiones siempre está visible bajo el botón de nueva sesión. Los botones de al lado permiten cambiar la vista y añadir espacios de trabajo. Elige un tema en los ajustes generales y cambia el tamaño de letra, el ancho de lectura y el idioma desde la barra superior. También puedes usar los demás componentes con la interfaz original de DSH.
+
+## Proveedores y cuentas
+
+La biblioteca conserva el catálogo completo. **Solo los modelos de chat activados aparecen en DSH y en los complementos nativos que consultan su lista de modelos.** Define los modelos disponibles para un servicio y ajusta la selección por cuenta.
+
+Gestiona por separado los planes de ChatGPT, la API de OpenAI y las suscripciones a Codex. Cambia de cuenta en el chat y consulta la cuota restante si el proveedor la ofrece. Al ocultar un servicio se conserva la selección de modelos de cada cuenta.
+
+![Accesos de OpenAI API y Codex con cuotas de ejemplo y plazos de renovación](docs/screenshots/accounts.png)
+
+## VulcanSkills
+
+El gestor de habilidades viene incluido. Para buscar en el código local, instala [CodeKit](https://github.com/OpenVulcan/vulcanskills-codekit) desde **Ajustes → VulcanSkills → Habilidades oficiales**. Escribe `/codekit` en el chat para cargar la guía y pide un mapa del repositorio o el árbol sintáctico de un archivo.
+
+Despliega la habilidad para elegir cómo se invoca cada herramienta. En el ejemplo, `repo_map` se invoca directamente. El asistente busca e invoca `ast_tree` cuando lo necesita mediante `vulcan_skills_call`. Los resultados largos incluyen una vista previa y se pueden leer por páginas.
+
+![CodeKit con seis herramientas explícitas y una acción implícita](docs/screenshots/vulcanskills.png)
+
+En **Añadir habilidad** puedes indicar un directorio del equipo que ejecuta DSH, un archivo `.tgz` o una versión concreta con `npm:paquete@versión`. Instala solo habilidades de confianza.
+
+## Herramientas multimodales y búsqueda
+
+Puedes elegir un proveedor distinto para generar imágenes, transcribir audio y buscar en la web sin cambiar de modelo de chat.
+
+Consulta **Modelos multimodales → Compatibles**. Para transcribir audio, permite el modelo en el acceso al servicio y luego activa la transcripción en la lista de modelos configurados. Puedes elegir Tavily en los ajustes de búsqueda y extracción web de DSH.
+
+![MiniMax y Tavily en la lista de búsqueda web](docs/screenshots/multimodal.png)
+
+## Compactación del contexto
+
+Si el modelo admite **1M**, pulsa el anillo de uso y elige **500K** para el chat actual. Al alcanzar 500K, DSH compacta el historial en el siguiente momento seguro. El límite sigue siendo 1M. Puedes definir un valor predeterminado por modelo. El menú solo muestra los umbrales predefinidos o personalizados que caben en la ventana.
+
+![Umbral de 500K para una conversación con una ventana de 1M](docs/screenshots/compaction.png)
+
+## Ámbito de las variables de entorno
+
+Las variables de sesión tienen prioridad sobre las del espacio de trabajo y estas sobre las globales. Introduce los secretos en el cuadro de diálogo específico. La inyección con el nombre original solo afecta a los comandos locales y a las nuevas terminales de herramientas que inicia DSH. El entorno del sistema y del usuario se mantiene intacto. Autoriza solo procesos de confianza, ya que podrán leer el valor original.
+
+![Ámbitos de las variables, valores ocultos y referencia MCP](docs/screenshots/environment.png)
+
+## Línea de comandos
 
 El escritorio y la web usan perfiles independientes. Elige el comando de tu cliente y repítelo para actualizar.
 
-#### Desktop
+### Desktop
 
 Cierra la aplicación, ejecuta el comando con la CLI de DSH incluida en la versión de escritorio y vuelve a abrir la aplicación.
 
@@ -45,7 +96,7 @@ Cierra la aplicación, ejecuta el comando con la CLI de DSH incluida en la versi
 dsh plugin --profile desktop add "@openvulcan/dsh-openvulcan@latest"
 ~~~
 
-#### Web
+### Web
 
 Detén el servidor web de DSH, instala el complemento y vuelve a iniciar el servidor.
 
@@ -54,37 +105,9 @@ dsh plugin --profile web add "@openvulcan/dsh-openvulcan@latest"
 dsh web
 ~~~
 
-## Conecta tu primer modelo
-
-1. En los ajustes, abre **Biblioteca de modelos → Añadir proveedor**. Si ya tienes el proveedor, elige **Añadir acceso** para otro servicio o **Añadir cuenta** para otra cuenta del mismo servicio.
-2. Inicia sesión o introduce una clave de API. Activa un modelo y elige el modelo y la cuenta desde el menú del cuadro de chat.
-3. Abre los componentes de OpenVulcan en la lista de complementos. Mantén activo el componente principal. La gestión de modelos, las variables de entorno y el tema Vulcan se pueden activar por separado.
-
-## Funciones destacadas
-
-### ⚙️ Proveedores y cuentas
-
-Gestiona por separado los planes de ChatGPT, la API de OpenAI y las suscripciones a Codex. Cambia de cuenta en el chat y consulta la cuota restante si el proveedor la ofrece. Al ocultar un servicio se conserva la selección de modelos de cada cuenta.
-
-### 🎙️ Herramientas multimodales y búsqueda
-
-Consulta **Modelos multimodales → Compatibles**. Para transcribir audio, permite el modelo en el acceso al servicio y luego activa la transcripción en la lista de modelos configurados. Puedes elegir Tavily en los ajustes de búsqueda y extracción web de DSH.
-
-### 🧠 Compactación del contexto
-
-Define un umbral por modelo o pulsa el anillo de uso para ajustarlo en un chat. De los valores iniciales de 200K, 256K, 272K, 373K, 500K y 1M solo verás los que caben en la ventana del modelo. Al alcanzar el umbral, el historial se compacta en un momento seguro sin alterar el límite de contexto.
-
-### 🔑 Ámbito de las variables de entorno
-
-Las variables de sesión tienen prioridad sobre las del espacio de trabajo y estas sobre las globales. Introduce los secretos en el cuadro de diálogo específico. La inyección con el nombre original solo afecta a los comandos locales y a las nuevas terminales de herramientas que inicia DSH. El entorno del sistema y del usuario se mantiene intacto. Autoriza solo procesos de confianza, ya que podrán leer el valor original.
-
-### 🎨 Espacio de trabajo Vulcan
-
-Elige un tema en los ajustes generales y cambia el tamaño de letra, el ancho de lectura y el idioma desde la barra superior. También puedes usar los demás componentes con la interfaz original de DSH.
-
 ## Documentación y contribuciones
 
-[Guía de uso (chino)](docs/guide.zh-CN.md) · [Compactación (chino)](docs/context-threshold.md) · [Pruebas de compatibilidad (chino)](docs/compatibility.md) · [Catálogo de modelos firmado](https://github.com/OpenVulcan/openvulcan-models)
+[Guía de uso (chino)](docs/guide.zh-CN.md) · [VulcanSkills y CodeKit (chino)](docs/codekit-and-skills.md) · [Compactación (chino)](docs/context-threshold.md) · [Pruebas de compatibilidad (chino)](docs/compatibility.md) · [Catálogo de modelos firmado](https://github.com/OpenVulcan/openvulcan-models)
 
 Se agradecen las contribuciones de código y traducciones. Al informar de un problema en [GitHub Issues](https://github.com/OpenVulcan/dsh-openvulcan/issues), indica las versiones de DSH y del complemento, el cliente y los pasos para reproducirlo. Elimina antes las credenciales y los datos personales.
 

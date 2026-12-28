@@ -1,12 +1,10 @@
 <div align="center">
 
-<img src="packages/openvulcan/icons/vulcan.png" alt="OpenVulcan" width="104" />
+<img src="packages/openvulcan/icons/vulcan.png" alt="OpenVulcan" width="84" />
 
 # OpenVulcan for DeepSeek Harness
 
-**DeepSeek Harness에서 모델과 계정을 전환하고 작업에 맞는 도구를 선택하세요**
-
-다중 계정 · 멀티모달 도구 · 컨텍스트 압축 · 환경 변수 · Vulcan 테마
+**DSH 데스크톱과 웹에서 프로젝트를 정리하고 모델과 계정을 전환하며 필요한 개발 도구를 추가하세요.**
 
 [![npm](https://img.shields.io/npm/v/%40openvulcan%2Fdsh-openvulcan)](https://www.npmjs.com/package/@openvulcan/dsh-openvulcan)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -15,13 +13,13 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | **한국어** | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Русский](README.ru.md) | [Português](README.pt-BR.md)
 
+[설치 및 업데이트](#설치-및-업데이트) · [프로젝트 그룹과 테마](#프로젝트-그룹과-테마) · [공급자 및 계정](#공급자-및-계정) · [VulcanSkills](#vulcanskills) · [명령줄 설치 및 업데이트](#명령줄-설치-및-업데이트)
+
 </div>
 
----
+![그룹별 프로젝트와 상시 검색창이 있는 Vulcan 다크 테마](docs/screenshots/workspace.png)
 
-## 프로젝트 소개
-
-OpenVulcan은 DeepSeek Harness(DSH) 데스크톱과 웹에서 사용하는 오픈 소스 플러그인입니다. 한 계정으로 코드를 작성하고 다른 계정으로 회의 녹음을 텍스트로 변환할 수 있습니다. 별도의 OpenVulcan 가입 없이 공급자 계정이나 API 키로 이용합니다. 사용 가능한 모델과 한도, 요금은 공급자에 따라 다릅니다.
+*DSH에서 OpenVulcan 개발 버전을 실행하고 예시 데이터로 촬영한 화면입니다. npm에 배포된 버전과 기능이 다를 수 있습니다.*
 
 ## 설치 및 업데이트
 
@@ -33,11 +31,64 @@ DSH 플러그인 화면에서 **Add plugin**을 선택하고 아래 패키지 �
 @openvulcan/dsh-openvulcan
 ~~~
 
-### 명령줄 설치 및 업데이트
+OpenVulcan은 오픈 소스 플러그인입니다. 별도의 OpenVulcan 가입 없이 기존 공급자 계정을 사용하세요. 모델 이용 범위와 한도, 요금은 공급자가 정합니다.
+
+### 첫 모델 연결
+
+1. 설정에서 모델 라이브러리를 열고 공급자를 추가하세요. 이미 등록한 공급자라면 다른 서비스는 **Add entry**로, 같은 서비스의 다른 계정은 **Add account**로 추가하세요.
+2. 로그인하거나 API 키를 입력하고 모델을 활성화하세요. 채팅 입력창의 모델 메뉴에서 모델과 계정을 선택하세요.
+
+플러그인 목록에서 OpenVulcan 설정을 열고 기본 구성 요소를 켜 두세요. 모델 관리, 프로젝트 그룹, VulcanSkills, 환경 변수, Vulcan 테마는 따로 켜거나 끌 수 있습니다.
+
+## 프로젝트 그룹과 테마
+
+설정에서 **Project groups → Group by project**를 선택하세요. 여러 작업 공간을 선택해 그룹을 만들거나 사이드바에서 프로젝트를 원하는 그룹으로 끌어 놓으세요. 프로젝트나 그룹을 상단에 고정할 수도 있습니다. DSH 기본 레이아웃으로 돌아가도 그룹과 순서는 유지되며 파일 위치는 바뀌지 않습니다.
+
+Vulcan 레이아웃에서는 새 세션 버튼 아래에 프로젝트 및 세션 검색창이 항상 표시됩니다. 오른쪽 버튼으로 보기를 변경하거나 작업 공간을 추가하세요. 일반 설정에서 테마를 선택하고 상단 바에서 글자 크기, 읽기 너비, 언어를 바꿀 수 있습니다. DSH 기본 화면을 유지하면서 다른 구성 요소를 사용해도 됩니다.
+
+## 공급자 및 계정
+
+모델 라이브러리에는 전체 목록이 남습니다. **DSH와 DSH 모델 목록을 사용하는 기본 플러그인에는 활성화한 채팅 모델만 표시됩니다.** 서비스에서 허용할 모델을 정한 후 계정별로 범위를 좁힐 수 있습니다.
+
+ChatGPT 요금제, OpenAI API, Codex 구독을 별도로 관리합니다. 채팅에서 현재 모델을 지원하는 계정으로 전환하고 공급자가 제공하는 잔여 사용량을 확인할 수 있습니다. 서비스를 숨겨도 계정별 모델 설정은 유지됩니다.
+
+![OpenAI API와 Codex 구독 항목 및 사용 한도 예시](docs/screenshots/accounts.png)
+
+## VulcanSkills
+
+스킬 관리자는 플러그인에 포함되어 있습니다. **Settings → VulcanSkills → Official skills**에서 [CodeKit](https://github.com/OpenVulcan/vulcanskills-codekit)을 설치하면 로컬 코드를 검색할 수 있습니다. 채팅에서 `/codekit`으로 안내서를 불러온 다음 저장소 구조나 파일의 구문 트리를 요청하세요.
+
+스킬을 펼치면 도구별 호출 방식을 설정할 수 있습니다. 예를 들어 `repo_map`은 직접 호출하고, `ast_tree`는 필요할 때 `vulcan_skills_call`을 통해 찾아서 호출합니다. 긴 결과는 미리 보기와 함께 제공되며 전체 내용을 페이지 단위로 읽을 수 있습니다.
+
+![CodeKit의 명시적 도구 6개와 암시적 동작 1개](docs/screenshots/vulcanskills.png)
+
+**Add skill**에서 DSH 호스트의 로컬 디렉터리, `.tgz` 파일 또는 버전을 지정한 `npm:패키지명@버전`으로 스킬을 설치할 수 있습니다. 신뢰할 수 있는 출처만 사용하세요.
+
+## 멀티모달 도구 및 검색
+
+채팅 모델을 그대로 사용하면서 이미지 생성과 음성 전사, 웹 검색에 서로 다른 공급자를 지정할 수 있습니다.
+
+멀티모달 설정에서 지원 목록을 확인하세요. 음성 전사는 서비스에서 해당 모델을 허용한 뒤 구성된 모델 목록에서 활성화하세요. DSH 내장 웹 검색 및 페이지 가져오기 설정에서 Tavily를 선택할 수도 있습니다.
+
+![웹 검색 공급자 목록의 MiniMax와 Tavily](docs/screenshots/multimodal.png)
+
+## 컨텍스트 압축
+
+컨텍스트 한도가 **1M**인 모델에서 사용량 표시 링을 눌러 **500K**를 선택하세요. 현재 채팅의 사용량이 500K에 도달하면 다음 안전한 시점에 대화 기록을 압축합니다. 한도는 1M으로 유지됩니다. 모델별 기본값을 지정할 수 있고, 메뉴에는 한도 이내의 프리셋과 사용자 지정 값만 표시됩니다.
+
+![컨텍스트 한도 1M에서 현재 채팅의 압축 기준을 500K로 설정](docs/screenshots/compaction.png)
+
+## 환경 변수 적용 범위
+
+이름이 같으면 세션, 작업 공간, 전역 순으로 우선합니다. 비밀 값은 전용 대화 상자에 입력하세요. 원래 이름으로 주입하는 기능은 DSH가 실행하는 로컬 명령과 새 도구 터미널에만 적용되며 시스템이나 사용자의 환경 변수를 변경하지 않습니다. 허용된 프로세스가 실제 값을 읽을 수 있으므로 신뢰할 수 있는 작업에만 승인하세요.
+
+![범위별 환경 변수와 숨긴 값 및 MCP 참조](docs/screenshots/environment.png)
+
+## 명령줄 설치 및 업데이트
 
 데스크톱과 웹은 각각 별도의 플러그인 프로필을 사용합니다. 사용 중인 클라이언트에 맞는 명령을 선택하세요. 업데이트할 때도 같은 명령을 실행하면 됩니다.
 
-#### Desktop
+### Desktop
 
 앱을 완전히 종료하고 데스크톱 앱에 포함된 DSH CLI에서 다음 명령을 실행한 뒤 앱을 다시 여세요.
 
@@ -45,7 +96,7 @@ DSH 플러그인 화면에서 **Add plugin**을 선택하고 아래 패키지 �
 dsh plugin --profile desktop add "@openvulcan/dsh-openvulcan@latest"
 ~~~
 
-#### Web
+### Web
 
 실행 중인 DSH 웹 서버를 중지한 뒤 플러그인을 설치하고 서버를 다시 시작하세요.
 
@@ -54,37 +105,9 @@ dsh plugin --profile web add "@openvulcan/dsh-openvulcan@latest"
 dsh web
 ~~~
 
-## 첫 모델 연결
-
-1. 설정에서 모델 라이브러리를 열고 공급자를 추가하세요. 이미 등록한 공급자라면 다른 서비스는 **Add entry**로, 같은 서비스의 다른 계정은 **Add account**로 추가하세요.
-2. 로그인하거나 API 키를 입력하고 모델을 활성화하세요. 채팅 입력창의 모델 메뉴에서 모델과 계정을 선택하세요.
-3. 플러그인 목록에서 OpenVulcan의 구성 요소를 열고 기본 구성 요소는 켜 두세요. 모델 관리, 환경 변수, Vulcan 테마는 각각 켜거나 끌 수 있습니다.
-
-## 주요 기능
-
-### ⚙️ 공급자 및 계정
-
-ChatGPT 요금제, OpenAI API, Codex 구독을 별도로 관리합니다. 채팅에서 현재 모델을 지원하는 계정으로 전환하고 공급자가 제공하는 잔여 사용량을 확인할 수 있습니다. 서비스를 숨겨도 계정별 모델 설정은 유지됩니다.
-
-### 🎙️ 멀티모달 도구 및 검색
-
-멀티모달 설정에서 지원 목록을 확인하세요. 음성 전사는 서비스에서 해당 모델을 허용한 뒤 구성된 모델 목록에서 활성화하세요. DSH 내장 웹 검색 및 페이지 가져오기 설정에서 Tavily를 선택할 수도 있습니다.
-
-### 🧠 컨텍스트 압축
-
-모델별 기본값을 지정하거나 사용량 표시 링을 눌러 현재 채팅의 압축 기준을 바꿀 수 있습니다. 새로 설치하면 200K, 256K, 272K, 373K, 500K, 1M 중 모델의 컨텍스트 한도 이내인 값만 표시됩니다. 기준에 도달하면 안전한 시점에 대화 기록을 압축하며 모델의 한도는 그대로 유지됩니다.
-
-### 🔑 환경 변수 적용 범위
-
-이름이 같으면 세션, 작업 공간, 전역 순으로 우선합니다. 비밀 값은 전용 대화 상자에 입력하세요. 원래 이름으로 주입하는 기능은 DSH가 실행하는 로컬 명령과 새 도구 터미널에만 적용되며 시스템이나 사용자의 환경 변수를 변경하지 않습니다. 허용된 프로세스가 실제 값을 읽을 수 있으므로 신뢰할 수 있는 작업에만 승인하세요.
-
-### 🎨 Vulcan 작업 공간
-
-일반 설정에서 테마를 선택하고 상단 바에서 글자 크기, 읽기 너비, 언어를 바꿀 수 있습니다. DSH 기본 화면을 유지하면서 다른 구성 요소를 사용해도 됩니다.
-
 ## 문서 및 참여 방법
 
-[사용 안내서(중국어)](docs/guide.zh-CN.md) · [압축 설정(중국어)](docs/context-threshold.md) · [호환성 테스트(중국어)](docs/compatibility.md) · [서명된 모델 카탈로그](https://github.com/OpenVulcan/openvulcan-models)
+[사용 안내서(중국어)](docs/guide.zh-CN.md) · [VulcanSkills 및 CodeKit 안내서 (중국어)](docs/codekit-and-skills.md) · [압축 설정(중국어)](docs/context-threshold.md) · [호환성 테스트(중국어)](docs/compatibility.md) · [서명된 모델 카탈로그](https://github.com/OpenVulcan/openvulcan-models)
 
 코드와 번역 기여를 환영합니다. [GitHub Issues](https://github.com/OpenVulcan/dsh-openvulcan/issues)에 문제를 신고할 때는 DSH 및 플러그인 버전, 클라이언트, 재현 절차를 적고 인증 정보와 개인 정보는 삭제하세요.
 

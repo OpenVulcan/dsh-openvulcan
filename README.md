@@ -1,12 +1,10 @@
 <div align="center">
 
-<img src="packages/openvulcan/icons/vulcan.png" alt="OpenVulcan" width="104" />
+<img src="packages/openvulcan/icons/vulcan.png" alt="OpenVulcan" width="84" />
 
 # OpenVulcan for DeepSeek Harness
 
-**Switch models and accounts, then pick the right tools for each task in DeepSeek Harness**
-
-Multiple accounts · Multimodal tools · Context compaction · Environment variables · Vulcan themes
+**Organize projects, switch models and accounts, and add coding tools to DSH on desktop and web.**
 
 [![npm](https://img.shields.io/npm/v/%40openvulcan%2Fdsh-openvulcan)](https://www.npmjs.com/package/@openvulcan/dsh-openvulcan)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -15,13 +13,13 @@ Multiple accounts · Multimodal tools · Context compaction · Environment varia
 
 **English** | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Русский](README.ru.md) | [Português](README.pt-BR.md)
 
+[Install or update](#install-or-update) · [Project groups and themes](#project-groups-and-themes) · [Providers and accounts](#providers-and-accounts) · [VulcanSkills](#vulcanskills) · [Command line](#command-line)
+
 </div>
 
----
+![Vulcan dark theme with project groups, persistent search and a chat about organizing workspaces](docs/screenshots/workspace.png)
 
-## About
-
-OpenVulcan is an open-source plugin for DeepSeek Harness (DSH) on desktop and web. Use one account for coding and another for transcription, all in the same workspace. Sign in with your provider or supply an API key. No OpenVulcan account is required. Your provider determines model access, quotas and pricing.
+*Screenshots show the development version of OpenVulcan running in DSH with sample data. Features may differ from the published npm package.*
 
 ## Install or update
 
@@ -33,11 +31,64 @@ In DSH, open **Plugins → Add plugin**. Paste the package name below, check the
 @openvulcan/dsh-openvulcan
 ~~~
 
-### Command line
+OpenVulcan is an open-source plugin that works with your existing provider accounts. You don’t need an OpenVulcan account. Each provider sets its own quotas and prices.
+
+### Connect your first model
+
+1. Open **Settings → Models → Model library → Add provider**. For an existing provider, use **Add entry** for a different service or **Add account** for another login on the same service.
+2. Sign in or enter an API key. Enable a model, then choose it and the account from the model menu in the chat composer.
+
+Under **Plugins → OpenVulcan → Settings**, leave the controller on. You can enable model management, project groups, VulcanSkills, environment variables and the Vulcan theme independently.
+
+## Project groups and themes
+
+Choose **Settings → Project groups → Group by project**. Select several workspaces and create a group for them, or drag projects onto a group in the sidebar. Pin a project or a whole group. Switching back to the DSH layout preserves your groups and their order. Files stay where they are.
+
+In the Vulcan layout, project and session search stays open below **New Session**. The buttons next to it change the view and add a workspace. Pick a theme in **Settings → General** and adjust text size, reading width and language from the top bar. You can also keep the native DSH interface and use the other components.
+
+## Providers and accounts
+
+The model library keeps the full catalog. **Only enabled chat models appear in DSH and in native plugins that use its model list.** Use **Entry models** to control a service across all its accounts, then narrow the selection for each account.
+
+Manage ChatGPT plans, OpenAI API access and Codex subscriptions separately. Switch between compatible accounts in chat and check remaining quota where available. Hiding a service preserves each account’s model choices.
+
+![OpenAI API and Codex subscription entries with sample quota and reset times](docs/screenshots/accounts.png)
+
+## VulcanSkills
+
+The skill manager comes with OpenVulcan. To add local code search, open **Settings → VulcanSkills → Official skills** and install [CodeKit](https://github.com/OpenVulcan/vulcanskills-codekit). Type `/codekit` in chat to load its guide, then ask for a repository map or the syntax tree of a file.
+
+Expand a skill to choose how the assistant calls each tool. For example, expose `repo_map` directly and let the assistant look up `ast_tree` on demand through `vulcan_skills_call`. Long results include a preview and can be read in full, one page at a time.
+
+![CodeKit with six explicit tools and one implicit action in VulcanSkills](docs/screenshots/vulcanskills.png)
+
+Use **Add skill** for a trusted skill directory on the DSH host, a `.tgz` archive or a pinned `npm:package@version`.
+
+## Multimodal tools and search
+
+Choose providers separately for image generation, speech and web search. Your chat model can stay the same.
+
+Browse **Multimodal models → Supported**. For transcription, allow a model on its service entry, then enable it for transcription under **Configured**. Tavily Search and Extract are available through DSH’s built-in web search and fetch settings.
+
+![Web search providers including MiniMax and Tavily in the multimodal settings](docs/screenshots/multimodal.png)
+
+## Context compaction
+
+For a model with a **1M** context window, click the usage ring and choose **500K** for this chat. When usage reaches 500K, DSH compacts the history at the next safe point. The model still has a 1M window. Set a default per model or choose a custom threshold. The menu only shows values that fit.
+
+![A 500K compaction threshold for one chat with a 1M context window](docs/screenshots/compaction.png)
+
+## Scoped environment variables
+
+Session values override workspace values, which override global ones. Enter secrets in the dedicated dialog. Original-name injection applies only to local commands and new tool terminals launched by DSH. Your system and user environment stay unchanged. Only grant access to trusted processes, which can read the original value.
+
+![Global, workspace and session variables with hidden values and an MCP reference](docs/screenshots/environment.png)
+
+## Command line
 
 Desktop and Web use separate plugin profiles. Choose your client below and repeat its install command to update.
 
-#### Desktop
+### Desktop
 
 Quit the app, run this command with the DSH CLI bundled with Desktop, then reopen the app.
 
@@ -45,7 +96,7 @@ Quit the app, run this command with the DSH CLI bundled with Desktop, then reope
 dsh plugin --profile desktop add "@openvulcan/dsh-openvulcan@latest"
 ~~~
 
-#### Web
+### Web
 
 Stop the running DSH web server, then install the plugin and restart the server.
 
@@ -54,37 +105,9 @@ dsh plugin --profile web add "@openvulcan/dsh-openvulcan@latest"
 dsh web
 ~~~
 
-## Connect your first model
-
-1. Open **Settings → Models → Model library → Add provider**. For an existing provider, use **Add entry** for a different service or **Add account** for another login on the same service.
-2. Sign in or enter an API key. Enable a model, then choose it and the account from the model menu in the chat composer.
-3. Open **Plugins → OpenVulcan → Settings** and leave the main component enabled under **Components**. You can toggle model management, environment variables and the Vulcan theme independently.
-
-## Highlights
-
-### ⚙️ Providers and accounts
-
-Manage ChatGPT plans, OpenAI API access and Codex subscriptions separately. Switch between compatible accounts in chat and check remaining quota where available. Hiding a service preserves each account’s model choices.
-
-### 🎙️ Multimodal tools and search
-
-Browse **Multimodal models → Supported**. For transcription, allow a model on its service entry, then enable it for transcription under **Configured**. Tavily Search and Extract are available through DSH’s built-in web search and fetch settings.
-
-### 🧠 Context compaction
-
-Set a default per model or click the context ring to override it for one chat. New installs offer 200K, 256K, 272K, 373K, 500K and 1M. Only presets that fit the model’s window appear. Reaching the threshold triggers compaction at a safe point without changing the context limit.
-
-### 🔑 Scoped environment variables
-
-Session values override workspace values, which override global ones. Enter secrets in the dedicated dialog. Original-name injection applies only to local commands and new tool terminals launched by DSH. Your system and user environment stay unchanged. Only grant access to trusted processes, which can read the original value.
-
-### 🎨 Vulcan workspace
-
-Pick a theme in **Settings → General** and adjust text size, reading width and language from the top bar. You can also keep the native DSH interface and use the other components.
-
 ## Documentation and contributions
 
-[User guide (中文)](docs/guide.zh-CN.md) · [Compaction (中文)](docs/context-threshold.md) · [Compatibility checks (中文)](docs/compatibility.md) · [Signed model catalog](https://github.com/OpenVulcan/openvulcan-models)
+[User guide (中文)](docs/guide.zh-CN.md) · [VulcanSkills and CodeKit (中文)](docs/codekit-and-skills.md) · [Compaction (中文)](docs/context-threshold.md) · [Compatibility checks (中文)](docs/compatibility.md) · [Signed model catalog](https://github.com/OpenVulcan/openvulcan-models)
 
 Code and translation contributions are welcome. When reporting a problem on [GitHub Issues](https://github.com/OpenVulcan/dsh-openvulcan/issues), include your DSH and plugin versions, client and steps to reproduce. Remove credentials and personal information first.
 
