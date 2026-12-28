@@ -72,15 +72,21 @@ Em **Adicionar habilidade**, informe um diretório na máquina que executa o DSH
 
 Escolha provedores diferentes para gerar imagens, transcrever áudio e pesquisar na web sem trocar o modelo do chat.
 
-Consulte **Modelos multimodais → Compatíveis**. Para transcrever áudio, permita o modelo no acesso ao serviço e ative a transcrição na lista de modelos configurados. Você pode escolher o Tavily nas configurações nativas de pesquisa e extração de páginas da web do DSH.
+Os modelos das contas ativas são selecionados automaticamente nas configurações multimodais. Escolha vários por tarefa e defina um como padrão. Habilidades como `openvulcan-video-gen` consultam automaticamente os modelos selecionados e o modelo padrão da tarefa. Use `openvulcan-media-list` para ver todas as escolhas.
 
-![MiniMax e Tavily na lista de provedores de busca na web](docs/screenshots/multimodal.png)
+![Tavily como serviço de pesquisa na web do DSH](docs/screenshots/multimodal.png)
 
 ### Qwen Token Plan
 
-Primeiro permita os modelos na entrada do serviço e depois ative-os nas configurações multimodais. Escolha HappyWan ou Wan 3.0 para vídeos, Qwen Image 3.0 Pro ou Wan 2.7 para imagens e Qwen Audio para transcrição e síntese de voz.
+Escolha HappyWan ou Wan 3.0 para vídeos, Qwen Image 3.0 Pro ou Wan 2.7 para imagens e Qwen Audio para transcrição e síntese de voz.
 
-![Geração de vídeo no Qwen Token Plan com HappyWan ativo e Wan 3.0 Video disponível](docs/screenshots/token-plan.png)
+![HappyWan como padrão entre vários modelos de vídeo do Qwen Token Plan](docs/screenshots/token-plan.png)
+
+### Token Rhythm
+
+Adicione uma chave de API do Token Rhythm à biblioteca de modelos para usar a mesma conta no chat e na geração de imagens e vídeos. Nas configurações multimodais, escolha Qwen Image ou Wan para imagens e HappyWan ou Wan 3.0 para vídeos. Os modelos com a indicação Testing podem exigir acesso adicional.
+
+![Modelos de chat e ferramentas de imagem e vídeo do Token Rhythm](docs/screenshots/tokenrhythm.png)
 
 ## Compactação de contexto
 

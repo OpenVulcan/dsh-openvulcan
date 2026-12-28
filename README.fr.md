@@ -72,15 +72,21 @@ Dans **Ajouter une compétence**, indiquez un dossier de la machine qui héberge
 
 Choisissez des fournisseurs différents pour la création d’images, la transcription et la recherche Web tout en gardant votre modèle de conversation.
 
-Consultez **Modèles multimodaux → Modèles compatibles**. Pour transcrire un enregistrement, autorisez le modèle dans les paramètres du service, puis activez la transcription dans la liste des modèles configurés. Les réglages de recherche et d’extraction web de DSH permettent de choisir Tavily.
+Les modèles de vos comptes actifs sont présélectionnés dans les paramètres multimodaux. Pour chaque tâche, sélectionnez plusieurs modèles et choisissez celui par défaut. Les compétences comme `openvulcan-video-gen` récupèrent automatiquement les modèles sélectionnés et le modèle par défaut pour la tâche. Utilisez `openvulcan-media-list` pour voir toute la sélection.
 
-![MiniMax et Tavily dans la liste des fournisseurs de recherche Web](docs/screenshots/multimodal.png)
+![Tavily sélectionné pour la recherche web de DSH](docs/screenshots/multimodal.png)
 
 ### Qwen Token Plan
 
-Autorisez les modèles dans le service, puis activez-les dans les paramètres multimodaux. Choisissez HappyWan ou Wan 3.0 pour la vidéo, Qwen Image 3.0 Pro ou Wan 2.7 pour les images et Qwen Audio pour la transcription ou la synthèse vocale.
+Choisissez HappyWan ou Wan 3.0 pour la vidéo, Qwen Image 3.0 Pro ou Wan 2.7 pour les images et Qwen Audio pour la transcription ou la synthèse vocale.
 
-![Génération vidéo dans Qwen Token Plan avec HappyWan activé et Wan 3.0 Video disponible](docs/screenshots/token-plan.png)
+![HappyWan comme modèle par défaut parmi les modèles vidéo du Qwen Token Plan](docs/screenshots/token-plan.png)
+
+### Token Rhythm
+
+Ajoutez une clé API Token Rhythm à la bibliothèque de modèles pour utiliser le même compte pour le chat et la génération d’images et de vidéos. Dans les réglages multimodaux, choisissez Qwen Image ou Wan pour les images et HappyWan ou Wan 3.0 pour les vidéos. Les modèles marqués Testing peuvent nécessiter une autorisation supplémentaire.
+
+![Modèles de chat et outils de génération d’images et de vidéos de Token Rhythm](docs/screenshots/tokenrhythm.png)
 
 ## Compression du contexte
 

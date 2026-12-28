@@ -72,15 +72,21 @@ ChatGPT 요금제, OpenAI API, Codex 구독을 별도로 관리합니다. 채팅
 
 채팅 모델을 그대로 사용하면서 이미지 생성과 음성 전사, 웹 검색에 서로 다른 공급자를 지정할 수 있습니다.
 
-멀티모달 설정에서 지원 목록을 확인하세요. 음성 전사는 서비스에서 해당 모델을 허용한 뒤 구성된 모델 목록에서 활성화하세요. DSH 내장 웹 검색 및 페이지 가져오기 설정에서 Tavily를 선택할 수도 있습니다.
+멀티모달 설정에서 활성 계정이 지원하는 모델은 자동으로 선택됩니다. 용도별로 여러 모델을 선택하고 기본 모델 하나를 지정할 수 있습니다. `openvulcan-video-gen` 등의 전용 스킬은 해당 용도에 선택한 모델과 기본 모델을 자동으로 불러옵니다. 전체 선택 목록은 `openvulcan-media-list`로 확인하세요.
 
-![웹 검색 공급자 목록의 MiniMax와 Tavily](docs/screenshots/multimodal.png)
+![DSH 웹 검색 서비스로 선택한 Tavily](docs/screenshots/multimodal.png)
 
 ### Qwen Token Plan
 
-서비스에서 사용할 모델을 허용한 다음 멀티모달 설정에서 활성화하세요. 동영상은 HappyWan과 Wan 3.0, 이미지는 Qwen Image 3.0 Pro와 Wan 2.7, 음성 인식과 합성은 Qwen Audio를 사용할 수 있습니다.
+동영상은 HappyWan과 Wan 3.0, 이미지는 Qwen Image 3.0 Pro와 Wan 2.7, 음성 인식과 합성은 Qwen Audio를 사용할 수 있습니다.
 
-![HappyWan이 활성화되어 있고 Wan 3.0 Video도 선택할 수 있는 Qwen Token Plan 동영상 설정](docs/screenshots/token-plan.png)
+![Qwen Token Plan 동영상 모델 중 HappyWan을 기본값으로 지정](docs/screenshots/token-plan.png)
+
+### Token Rhythm
+
+모델 라이브러리에 Token Rhythm API 키를 추가하면 한 계정으로 채팅과 이미지 및 동영상 생성을 이용할 수 있습니다. 멀티모달 설정에서 이미지에는 Qwen Image 또는 Wan을, 동영상에는 HappyWan 또는 Wan 3.0을 선택하세요. Testing 표시가 있는 모델은 계정 권한에 따라 이용이 제한될 수 있습니다.
+
+![Token Rhythm 계정에서 사용할 수 있는 채팅 모델과 이미지 및 동영상 도구](docs/screenshots/tokenrhythm.png)
 
 ## 컨텍스트 압축
 

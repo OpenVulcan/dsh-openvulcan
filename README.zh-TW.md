@@ -72,15 +72,21 @@ Vulcan 版面在新增對話按鈕下方保留專案和對話搜尋欄，右側�
 
 圖片生成、語音轉文字和網頁搜尋可分別選用不同的供應商，對話仍沿用原本的模型。
 
-在多模態設定中瀏覽支援清單。使用語音轉文字時，先在服務入口允許該模型，再到已設定的模型中啟用轉錄。也可以在 DSH 內建的網頁搜尋及擷取設定中選用 Tavily。
+在「多模態設定 → 可使用」依用途複選模型，並指定一個預設項目。有效帳號支援的模型會自動勾選。AI 載入 `openvulcan-video-gen` 等專用技能時，會自動取得該類已選模型與預設項目。用 `openvulcan-media-list` 可查看全部選擇。
 
-![多模態設定中的 MiniMax 與 Tavily 網頁搜尋](docs/screenshots/multimodal.png)
+![在多模態設定中指定 Tavily 為 DSH 網頁搜尋服務](docs/screenshots/multimodal.png)
 
 ### 百煉 Token Plan
 
-先在入口允許所需的多模態模型，再到多模態設定啟用。影片生成可選 HappyWan 或萬相 3.0，圖片生成可選 Qwen Image 3.0 Pro 或萬相 2.7，語音轉文字與合成則可用 Qwen Audio。
+影片生成可選 HappyWan 或萬相 3.0，圖片生成可選 Qwen Image 3.0 Pro 或萬相 2.7，語音轉文字與合成則可用 Qwen Audio。
 
-![百煉 Token Plan 的影片生成選項，已啟用 HappyWan，也可選萬相 3.0](docs/screenshots/token-plan.png)
+![百煉 Token Plan 複選多個影片模型，預設為 HappyWan](docs/screenshots/token-plan.png)
+
+### 基元律動
+
+在「供應商與模型」新增基元律動 API Key，即可用同一個帳號使用對話、圖片與影片模型。在多模態設定中，圖片可選 Qwen Image 或萬相，影片可選 HappyWan 或 Wan 3.0。標示 Testing 的模型取決於帳號權限。
+
+![基元律動帳號下的對話模型與圖片和影片工具](docs/screenshots/tokenrhythm.png)
 
 ## 個別對話的壓縮門檻
 

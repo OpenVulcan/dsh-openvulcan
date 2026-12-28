@@ -72,15 +72,21 @@ Unter **Skill hinzufügen** kannst du ein Verzeichnis auf dem DSH-Host, ein `.tg
 
 Für Bilderzeugung, Transkription und Websuche kannst du jeweils einen eigenen Anbieter wählen und dein Chatmodell beibehalten.
 
-Unter **Multimodale Modelle → Unterstützte Modelle** findest du die verfügbaren Optionen. Gib für die Transkription ein Modell beim jeweiligen Zugang frei und aktiviere die Transkription anschließend in der Liste der konfigurierten Modelle. In den DSH-Einstellungen für Websuche und Seitenabruf kannst du Tavily auswählen.
+In den multimodalen Einstellungen sind die Modelle aktiver Konten automatisch ausgewählt. Wählen Sie pro Aufgabe mehrere Modelle und ein Standardmodell. Skills wie `openvulcan-video-gen` laden automatisch die ausgewählten Modelle und das Standardmodell für die jeweilige Aufgabe. Mit `openvulcan-media-list` sehen Sie die gesamte Auswahl.
 
-![MiniMax und Tavily in der Anbieterliste für die Websuche](docs/screenshots/multimodal.png)
+![Tavily als Suchdienst für DSH](docs/screenshots/multimodal.png)
 
 ### Qwen Token Plan
 
-Geben Sie die gewünschten Modelle zuerst beim Dienst frei und aktivieren Sie sie anschließend in den multimodalen Einstellungen. Für Videos stehen HappyWan und Wan 3.0 bereit, für Bilder Qwen Image 3.0 Pro und Wan 2.7. Qwen Audio unterstützt Transkription und Sprachsynthese.
+Für Videos stehen HappyWan und Wan 3.0 bereit, für Bilder Qwen Image 3.0 Pro und Wan 2.7. Qwen Audio unterstützt Transkription und Sprachsynthese.
 
-![Videoauswahl im Qwen Token Plan mit aktiviertem HappyWan und Wan 3.0 Video](docs/screenshots/token-plan.png)
+![HappyWan als Standard unter mehreren Videomodellen im Qwen Token Plan](docs/screenshots/token-plan.png)
+
+### Token Rhythm
+
+Mit einem API-Schlüssel für Token Rhythm in der Modellbibliothek kannst du dasselbe Konto für Chat, Bilder und Videos nutzen. Wähle in den multimodalen Einstellungen Qwen Image oder Wan für Bilder und HappyWan oder Wan 3.0 für Videos. Für Modelle mit dem Zusatz Testing kann eine Freischaltung nötig sein.
+
+![Chatmodelle und Werkzeuge für Bilder und Videos bei Token Rhythm](docs/screenshots/tokenrhythm.png)
 
 ## Kontextkomprimierung
 

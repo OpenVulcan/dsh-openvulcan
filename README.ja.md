@@ -72,15 +72,21 @@ ChatGPT プラン、OpenAI API、Codex サブスクリプションを個別に�
 
 チャットモデルを維持したまま、画像生成、文字起こし、ウェブ検索のプロバイダーを個別に選べます。
 
-「マルチモーダル設定 → 対応一覧」で対応サービスを確認できます。文字起こしには、接続先でモデルを許可してから、設定済みの一覧で文字起こしを有効にします。Tavily の検索とページ取得は DSH 標準のウェブ検索・取得設定から選べます。
+マルチモーダル設定では、有効なアカウントの対応モデルが自動で選択されます。用途ごとに複数を選び、その中から既定のモデルを 1 つ指定できます。`openvulcan-video-gen` などの専用スキルは、用途に応じて選択済みのモデルと既定のモデルを自動取得します。すべての選択内容は `openvulcan-media-list` で確認できます。
 
-![ウェブ検索の対応一覧に表示される MiniMax と Tavily](docs/screenshots/multimodal.png)
+![DSH のウェブ検索に Tavily を指定](docs/screenshots/multimodal.png)
 
 ### Qwen Token Plan
 
-接続先で必要なモデルを許可してから、マルチモーダル設定で有効にします。動画生成には HappyWan と Wan 3.0、画像生成には Qwen Image 3.0 Pro と Wan 2.7、文字起こしと音声合成には Qwen Audio が使えます。
+動画生成には HappyWan と Wan 3.0、画像生成には Qwen Image 3.0 Pro と Wan 2.7、文字起こしと音声合成には Qwen Audio が使えます。
 
-![Qwen Token Plan の動画生成設定で HappyWan を有効にし、Wan 3.0 Video も選択可能な状態](docs/screenshots/token-plan.png)
+![Qwen Token Plan の複数の動画モデルから HappyWan を既定に指定](docs/screenshots/token-plan.png)
+
+### Token Rhythm
+
+モデルライブラリに Token Rhythm の API キーを追加すると、同じアカウントでチャットと画像・動画生成を利用できます。マルチモーダル設定で画像には Qwen Image または Wan、動画には HappyWan または Wan 3.0 を選択します。Testing 表記のモデルはアカウントによって利用できない場合があります。
+
+![Token Rhythm のチャットモデルと画像・動画生成ツール](docs/screenshots/tokenrhythm.png)
 
 ## コンテキストの圧縮
 

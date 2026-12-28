@@ -72,15 +72,21 @@ ChatGPT 套餐、OpenAI API 和 Codex 订阅分别管理。会话里可以切换
 
 图像生成、语音转写和网页搜索可以分别指定供应商，会话继续使用原来的对话模型。
 
-到「多模态扩展设置 → 支持列表」查看可用服务。例如，先在服务入口放行语音转写模型，再到「已配置 → 语音转写」启用。Tavily 搜索和抓取可以在 DSH 内置的「网页搜索与获取」里选择。
+在「多模态扩展设置 → 可使用」里，每类可多选模型，并指定一个默认项。可用账号支持的模型和清单新增模型默认勾选。AI 加载 `openvulcan-video-gen` 等专用技能时，会自动获取该类已选模型和默认项。用 `openvulcan-media-list` 可查看全部选择。
 
-![多模态扩展里的网页搜索支持列表，包含 MiniMax 与 Tavily](docs/screenshots/multimodal.png)
+![在多模态扩展设置中选择 Tavily 作为 DSH 网页搜索服务](docs/screenshots/multimodal.png)
 
 ### 百炼 Token Plan
 
-先在入口的「多模态与工具」放行模型，再到「多模态扩展设置」启用。视频生成可选 HappyWan 和万相 3.0，图片生成可选 Qwen Image 3.0 Pro 和万相 2.7，语音转写与合成可用 Qwen Audio。
+视频生成可选 HappyWan 和万相 3.0，图片生成可选 Qwen Image 3.0 Pro 和万相 2.7，语音转写与合成可用 Qwen Audio。
 
-![百炼 Token Plan 视频生成列表，已启用 HappyWan，可另选万相 3.0](docs/screenshots/token-plan.png)
+![百炼 Token Plan 的视频模型可多选，HappyWan 设为默认](docs/screenshots/token-plan.png)
+
+### 基元律动
+
+在「供应商与模型」添加基元律动 API Key，同一账号即可使用对话、图片和视频模型。在「多模态扩展设置」里，图片可选 Qwen Image 或万相，视频可选 HappyWan 或 Wan 3.0。标注 Testing 的模型以账号实际权限为准。
+
+![基元律动账号下的对话模型、图片和视频工具](docs/screenshots/tokenrhythm.png)
 
 ## 按会话调整压缩阈值
 

@@ -72,15 +72,21 @@ Use **Add skill** for a trusted skill directory on the DSH host, a `.tgz` archiv
 
 Choose providers separately for image generation, speech and web search. Your chat model can stay the same.
 
-Browse **Multimodal models → Supported**. For transcription, allow a model on its service entry, then enable it for transcription under **Configured**. Tavily Search and Extract are available through DSH’s built-in web search and fetch settings.
+Open **Multimodal models → Available**. Models supported by your active accounts are selected automatically. Keep multiple models per task and choose one default. Skills such as `openvulcan-video-gen` load the selected models and the default for that task automatically. Use `openvulcan-media-list` to see all selections.
 
-![Web search providers including MiniMax and Tavily in the multimodal settings](docs/screenshots/multimodal.png)
+![Tavily Search selected in the shared DSH web search settings](docs/screenshots/multimodal.png)
 
 ### Qwen Token Plan
 
-In **Media and tools**, allow the models you need, then enable them under **Multimodal models**. Choose HappyWan or Wan 3.0 for video, Qwen Image 3.0 Pro or Wan 2.7 for images, and Qwen Audio for transcription or speech synthesis.
+Choose HappyWan or Wan 3.0 for video, Qwen Image 3.0 Pro or Wan 2.7 for images, and Qwen Audio for transcription or speech synthesis.
 
-![HappyWan enabled for video generation alongside Wan 3.0 Video on Qwen Token Plan](docs/screenshots/token-plan.png)
+![HappyWan is the default video model alongside other selected Qwen Token Plan models](docs/screenshots/token-plan.png)
+
+### Token Rhythm
+
+Add a Token Rhythm API key in **Model library** to use chat, image and video models with one account. Select Qwen Image or Wan for images and HappyWan or Wan 3.0 for video in **Multimodal models**. Models marked Testing may require access from the provider.
+
+![Token Rhythm chat models and image and video tools in one account](docs/screenshots/tokenrhythm.png)
 
 ## Context compaction
 

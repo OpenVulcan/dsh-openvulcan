@@ -72,15 +72,21 @@ En **Añadir habilidad** puedes indicar un directorio del equipo que ejecuta DSH
 
 Puedes elegir un proveedor distinto para generar imágenes, transcribir audio y buscar en la web sin cambiar de modelo de chat.
 
-Consulta **Modelos multimodales → Compatibles**. Para transcribir audio, permite el modelo en el acceso al servicio y luego activa la transcripción en la lista de modelos configurados. Puedes elegir Tavily en los ajustes de búsqueda y extracción web de DSH.
+En los ajustes multimodales se seleccionan automáticamente los modelos de tus cuentas activas. Puedes elegir varios por tarea y marcar uno como predeterminado. Las habilidades como `openvulcan-video-gen` consultan automáticamente los modelos seleccionados y el predeterminado para esa tarea. Usa `openvulcan-media-list` para ver toda la selección.
 
-![MiniMax y Tavily en la lista de búsqueda web](docs/screenshots/multimodal.png)
+![Tavily como servicio de búsqueda web de DSH](docs/screenshots/multimodal.png)
 
 ### Qwen Token Plan
 
-Primero permite los modelos en la entrada del servicio y luego actívalos en los ajustes multimodales. Elige HappyWan o Wan 3.0 para vídeo, Qwen Image 3.0 Pro o Wan 2.7 para imágenes y Qwen Audio para transcripción o síntesis de voz.
+Elige HappyWan o Wan 3.0 para vídeo, Qwen Image 3.0 Pro o Wan 2.7 para imágenes y Qwen Audio para transcripción o síntesis de voz.
 
-![Generación de vídeo en Qwen Token Plan con HappyWan activado y Wan 3.0 Video disponible](docs/screenshots/token-plan.png)
+![HappyWan como modelo predeterminado entre varios modelos de vídeo de Qwen Token Plan](docs/screenshots/token-plan.png)
+
+### Token Rhythm
+
+Añade una clave API de Token Rhythm a la biblioteca de modelos para usar la misma cuenta en el chat y en la generación de imágenes y vídeos. En los ajustes multimodales, elige Qwen Image o Wan para imágenes y HappyWan o Wan 3.0 para vídeos. Los modelos con la etiqueta Testing pueden requerir permisos adicionales.
+
+![Modelos de chat y herramientas de imagen y vídeo de Token Rhythm](docs/screenshots/tokenrhythm.png)
 
 ## Compactación del contexto
 
