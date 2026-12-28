@@ -14,7 +14,7 @@ import { api } from '../packages/provider-chatgpt/protocol.ts'
 import { planKey, add } from '../packages/accounts/store.ts'
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
 import { designLogin } from '../packages/accounts/open-design.ts'
-import { goSupplement, linkedGoStore, nativeAccount, sources } from '../packages/accounts/native.ts'
+import { goSupplement, linkedNativeStore, nativeAccount, sources } from '../packages/accounts/native.ts'
 import { accountUsage } from '../packages/accounts/usage.ts'
 import { builtinProviders, getBuiltinModels, getAllBuiltinModels } from '@earendil-works/pi-ai/providers/all'
 
@@ -364,7 +364,7 @@ const full = goSupplement(goModels, { getModels: () => [] })
 {
   const known = getBuiltinModels(go.id)
   assert.deepEqual(go.supplement?.models ?? [], goModels.filter(model => !known.some(m => m.id === model.id)))
-  const linked = linkedGoStore({ ...ctx, credentials: { readRecord: async key => {
+  const linked = linkedNativeStore({ ...ctx, credentials: { readRecord: async key => {
     assert.deepEqual(key, credentialKey('llm-pi-ai', go.id))
     return { kind: 'api-key', key: 'go-original' }
   } } }, go)
@@ -419,6 +419,49 @@ const full = goSupplement(goModels, { getModels: () => [] })
 }
 const services = shippedSources.filter(s => s.gateway?.models.length)
 services.push({ ...go, gateway: full })
+for (const entry of shipped.provider('qwen').entries) {
+  const id = entry.binding.providerId
+  const builtins = getBuiltinModels(id)
+  if (!builtins.length) continue
+  const existing = new Set(builtins.map(m => m.id))
+  const known = builtins.find(m => entry.models.some(item => item.id === m.id))
+  assert(known, id)
+  const custom = { modelOverrides: { [known.id]: { name: 'Personal name', contextWindow: 360000 } } }
+  settings[id] = structuredClone(custom)
+  const find = () => sources(ctx, shipped).find(s => s.id === id)
+  const source = find()
+  const expected = entry.models.filter(m => !existing.has(m.id))
+  assert.deepEqual(source.supplement?.models ?? [], expected)
+  assert(source.automaticCatalog)
+  const credentials = linkedNativeStore({ ...ctx, credentials: { readRecord: async address => {
+    assert.deepEqual(address, credentialKey('llm-pi-ai', id))
+    return { kind: 'api-key', key: 'fixture-' + id }
+  } } }, source)
+  assert.equal((await credentials.read()).key, 'fixture-' + id)
+  const row = { id: 'ov-account-' + id, provider: id, label: 'Extra', binding: source.binding }
+  const { adapter } = nativeAccount(ctx, row, source, credentials, new AbortController().signal)
+  const combined = await adapter.listModels(row.id)
+  assert.equal(combined.find(m => m.id === known.id).name, 'Personal name')
+  assert.equal(combined.length, existing.size + expected.length)
+  assert.deepEqual(new Set(combined.map(m => m.id)), new Set([...existing, ...entry.models.map(m => m.id)]))
+  assert.deepEqual(settings[id], custom)
+  const local = { id: 'local-extra', name: 'Manual', api: 'openai-completions', contextWindow: 128000, image: true }
+  const extras = { additionalModels: { get: () => ({ [id]: [local, { ...local, id: known.id }] }) } }
+  const manual = sources({ ...ctx, get: key => key === 'openvulcanControl' ? extras : undefined }, shipped).find(s => s.id === id)
+  assert.deepEqual(manual.supplement.models.map(m => m.id), [...expected.map(m => m.id), local.id])
+  assert.deepEqual(settings[id], custom)
+  if (source.supplement) services.push({ ...source, gateway: source.supplement })
+  settings[id] = { models: [{ id: known.id }] }
+  assert.deepEqual(find().supplement.models, entry.models.filter(m => m.id !== known.id))
+  for (const changed of [{ baseURL: 'https://other.invalid/v1' }, { headers: { 'x-profile': 'other' } },
+    { api: 'openai-completions' }]) {
+    settings[id] = changed
+    assert(!find().supplement)
+    assert(!await credentials.read())
+  }
+  delete settings[id]
+  assert(!await credentials.read())
+}
 for (const { gateway } of services) {
   const model = gateway.models.find(m => m.maxContextWindow > 16000)
   if (!model) continue
@@ -446,7 +489,7 @@ for (const service of services) {
   const { adapter } = nativeAccount(ctx, row, service, { read: async () => auth }, new AbortController().signal)
   const offered = await adapter.listModels(row.id)
   assert.deepEqual(new Set(offered.map(m => m.id)), new Set(service.gateway.models.map(m => m.id)))
-  const checkAll = ['stepfun', 'open-design'].includes(service.gateway.owner)
+  const checkAll = ['stepfun', 'open-design', 'qwen'].includes(service.gateway.owner)
   const candidates = checkAll ? service.gateway.models : new Map(service.gateway.models.map(m => [m.api, m])).values()
   for (const model of candidates) {
     const seen = []

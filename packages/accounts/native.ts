@@ -12,17 +12,19 @@ import { DeepSeekAdapter, catalogModelInfo, isBuiltInCatalog, modelListingURL, P
   resolveListingTiming, type ModelOverride, type ModelListingOptions, type Options, type ListingView } from '@deepseek-ai/dsh-llm-deepseek'
 import { object } from '../provider-chatgpt/protocol.ts'
 import { planId, planName } from '../provider-chatgpt/contracts.ts'
-import { isStepPlan, type AccountSource } from './contracts.ts'
+import { isStepPlan, supplementCatalogs, type AccountSource } from './contracts.ts'
 import { tokenPlanRegion, type Catalog, type UsageSpec } from '../model-catalog/runtime.ts'
 import type { Profile } from './store.ts'
 import { isMiniMax, miniMaxLogin } from './minimax.ts'
 import { localAuth } from './login.ts'
 import { compileGateway, gateways, type Gateway } from './services.ts'
+import { mergeAdditions, type Addition } from './additions.ts'
 import { resolveProfiles } from './resolver.mjs'
 import { officialId, platformId, PlatformLogin } from './deepseek.ts'
 
 const builtins = new Map(builtinProviders().map(provider => [provider.id as string, provider]))
 export interface Source extends AccountSource {
+  automaticCatalog?: true
   usage?: UsageSpec
   gateway?: Gateway
   supplement?: Gateway
@@ -38,6 +40,7 @@ function fingerprint(value: unknown) {
 
 export function sources(ctx: Context, catalog?: Pick<Catalog, 'info'>): Source[] {
   const docs = catalog?.info().providers
+  const additions = catalog ? ctx.get('openvulcanControl')?.additionalModels.get() : undefined
   const queries = new Map(docs?.flatMap(p =>
     p.installed?.usage?.map(rule => [rule.providerId, rule] as const) ?? []))
   const rows = ctx.llm.listConfigurableProviders()
@@ -84,28 +87,33 @@ export function sources(ctx: Context, catalog?: Pick<Catalog, 'info'>): Source[]
     const rule = queries.get(id)
     const usage = official && !config.api && !Object.keys(config.headers ?? {}).length
       && (rule?.protocol !== 'codex.v1' || (!!auth?.oauth && !config.baseURL && !reference)) ? rule : undefined
-    const supplement = id === 'opencode-go' && official && !config.api && !config.models?.length &&
-      !Object.keys(config.headers ?? {}).length && native ? goSupplement(docs?.find(p => p.id === 'opencode')
-        ?.installed?.entries.find(e => e.protocol === 'pi-ai.v1' && e.binding.kind === 'native' &&
-        e.binding.providerId === id)?.models ?? [], native) : undefined
-    const deviceLogin = isMiniMax(id) && official && !config.api && !Object.keys(config.headers ?? {}).length
-    const tokenPlan = official && tokenPlanRegion(id) && !config.api && !Object.keys(config.headers ?? {}).length
+    const standard = official && !config.api && !Object.keys(config.headers ?? {}).length
+    const deviceLogin = isMiniMax(id) && standard
+    const tokenPlan = standard && tokenPlanRegion(id)
+    const owner = standard && (tokenPlan || !config.models?.length) ? supplementCatalogs.get(id) : undefined
+    const signed = owner && docs?.find(p => p.id === owner)?.installed?.entries.find(e =>
+      e.protocol === 'pi-ai.v1' && e.binding.kind === 'native' && e.binding.providerId === id)
+    const service = owner && signed && native
+      ? nativeSupplement(owner, signed.models, native, config, additions?.[id] ?? []) : undefined
+    const supplement = service?.models.length ? service : undefined
     result.push({ id, name, endpoint, binding, config, usage, reference, supplement, legacyBinding,
       tokenPlan: tokenPlan ? true : undefined,
+      automaticCatalog: owner ? true : undefined,
+      modelApis: service?.apis,
       hasProfile: route.declared === false ? value !== undefined : undefined,
-      maintained: official && !config.api && (tokenPlan || !config.models?.length) && !!docs?.some(p => p.installed?.entries.some(e =>
-        e.binding.kind === 'native' && e.binding.providerId === id)) || undefined,
+      maintained: service ? true : undefined,
       mediaBase: config.baseURL || !route.baseURLEnv?.length ? url : undefined,
       usageNamespace: usage ? route.settingsNs : undefined,
       environment: id === officialId ? 'DEEPSEEK_API_KEY' : route.nativeAuth?.env[0],
       key: id !== platformId && (!!auth?.apiKey || !native), interactive: id === platformId || !!auth?.apiKey?.login,
       deviceLogin: deviceLogin || undefined, oauth: deviceLogin || !!auth?.oauth && id !== 'openai' && !config.baseURL && !config.api })
   }
-  if (catalog) for (const gateway of gateways(catalog)) {
-    const { id, name, baseURL } = gateway
+  if (catalog) for (const original of gateways(catalog)) {
+    const { id, name, baseURL, apis } = original
     if (rows.some(r => r.provider === id)) continue
+    const gateway = { ...original, models: mergeAdditions(original.models, apis, additions?.[id] ?? []) }
     const oauth = id === 'open-design-account'
-    result.push({ id, name, config: {}, gateway, managed: true, endpoint: new URL(baseURL).origin,
+    result.push({ id, name, config: {}, gateway, modelApis: apis, managed: true, endpoint: new URL(baseURL).origin,
       binding: fingerprint(['service', id, baseURL]), usage: queries.get(id), key: !oauth, oauth: oauth || isStepPlan(id),
       deviceLogin: isStepPlan(id) || undefined, maintained: true, interactive: false })
   }
@@ -115,22 +123,37 @@ export function sources(ctx: Context, catalog?: Pick<Catalog, 'info'>): Source[]
 // The mixed Go catalog cannot accept a missing model through DSH's single-protocol override.
 // Supply only missing IDs and keep the original credential address, including on removal.
 // 混合协议目录无法写入未知模型，只补宿主缺失项，凭据始终从当前原生账号获取。
-export function goSupplement(models: Gateway['models'], native: Provider): Gateway | undefined {
+export function goSupplement(models: Gateway['models'], native: Provider, additions: Addition[] = []): Gateway {
   const known = new Set(native.getModels().map(m => m.id))
-  const missing = models.filter(m => !known.has(m.id))
-  if (!missing.length) return
+  const apis: Gateway['apis'] = ['openai-completions', 'openai-responses', 'anthropic-messages', 'google-generative-ai']
   return { owner: 'opencode', id: 'opencode-go', name: 'OpenCode Go',
-    baseURL: 'https://opencode.ai/inference/go', apis: ['openai-completions', 'openai-responses', 'anthropic-messages', 'google-generative-ai'],
-    models: missing }
+    baseURL: 'https://opencode.ai/inference/go', apis,
+    models: mergeAdditions(models, apis, additions).filter(m => !known.has(m.id)) }
 }
 
-export function linkedGoStore(ctx: Context, original: Source): CredentialStore {
-  async function unavailable(): Promise<never> { throw new Error('Manage credentials on the native Go provider.') }
+// Model overrides and an explicit model list are mutually exclusive in pi-ai.
+// Mount only the missing signed models in memory, alongside the unchanged host profile.
+// 宿主的覆盖项与显式清单互斥。只在内存中补齐缺失模型，不转换或写回原生配置。
+function nativeSupplement(owner: string, signed: Gateway['models'], native: Provider,
+  config: PiAiProviderProfile, additions: Addition[]): Gateway | undefined {
+  if (native.id === 'opencode-go') return goSupplement(signed, native, additions)
+  const installed = native.getModels()
+  const baseURL = native.baseUrl
+  const api = isMiniMax(native.id) ? 'anthropic-messages' : 'openai-completions'
+  if (!baseURL || !native.auth?.apiKey || !installed.length ||
+    !installed.every(m => m.api === api && m.baseUrl === baseURL)) return
+  const existing = new Set((config.models?.length ? config.models : installed).map(m => m.id))
+  const models = mergeAdditions(signed, [api], additions).filter(m => m.api === api && !existing.has(m.id))
+  return { owner, id: native.id, name: native.name, baseURL, apis: [api], models }
+}
+
+export function linkedNativeStore(ctx: Context, original: Source): CredentialStore {
+  async function unavailable(): Promise<never> { throw new Error('Manage credentials on the native provider.') }
   return { list: async () => [], modify: unavailable, delete: unavailable,
     async read() {
-      const live = sources(ctx).find(s => s.id === 'opencode-go')
-      if (!live?.hasProfile || live.binding !== original.binding || live.reference !== original.reference ||
-          live.environment !== original.environment || live.config.models?.length) return
+      const live = sources(ctx).find(s => s.id === original.id)
+      if (!live?.hasProfile || !live.automaticCatalog || live.binding !== original.binding ||
+          live.reference !== original.reference || live.environment !== original.environment) return
       const saved = !live.reference && await ctx.credentials.readRecord(credentialKey('llm-pi-ai', live.id))
       if (saved) return saved.kind === 'api-key' ? { type: 'api_key', key: saved.key } : undefined
       const ref = live.reference ?? live.environment

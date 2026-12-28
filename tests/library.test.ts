@@ -78,6 +78,28 @@ function session() {
   return { remote, writes }
 }
 
+test('signed models join the original provider and remember opt-outs when the host adds them later', () => {
+  const owner = 'qwen-token-plan-individual-cn'
+  const route = accountRouteIds(owner).find(id => id !== owner)!
+  const added = { ...model, id: 'added' }
+  const group = { id: owner, name: 'Qwen', models: [model] }
+  const signed = { id: route, name: 'Supplement', models: [added] }
+  const catalog = { ...directory, groups: [group, signed] }
+  const list = (view: Snapshot) => configuredGroups(groupsFor(catalog, [], view), new Map(), false)
+  const original = list(snapshot)
+  assert.deepEqual(original.map(g => g.id), [owner])
+  const row = original.find(g => g.id === owner)?.models.find(m => m.id === added.id)
+  assert(row?.visible && row.available)
+  assert.equal(row.routeProvider, route)
+  assert.equal(brand(route, '').id, brand(owner, '').id)
+  const disabled = { ...snapshot, models: { [row.key]: false } }
+  assert.equal(list(disabled).flatMap(g => g.models).find(m => m.id === added.id)?.visible, false)
+  assert.deepEqual(pickerGroups(catalog.groups, disabled.models), [group])
+  const upgraded = [{ ...group, models: [model, added] }]
+  assert.deepEqual(pickerGroups(upgraded, disabled.models), [group])
+  assert.deepEqual(pickerGroups(catalog.groups, {}, null, undefined, { [owner + '/' + added.id]: false }), [group])
+})
+
 test('Go supplement is part of the original account without changing its model routing keys', () => {
   const go = 'opencode-go'
   assert.equal(brand(goSupplementId, 'Supplement').id, brand(go, 'Go').id)

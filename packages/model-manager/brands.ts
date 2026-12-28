@@ -1,5 +1,5 @@
 import type { AccountDirectory, AccountRow } from '../accounts/contracts.ts'
-import { accountRouteIds, codexId, platformId, supplementOwners, unboundAccount } from '../accounts/contracts.ts'
+import { codexId, platformId, supplementOwners, unboundAccount } from '../accounts/contracts.ts'
 import { inLibrary, type Profile } from '../harness/providers.ts'
 import type { Group } from '../harness/directory.ts'
 import { planId } from '../provider-chatgpt/contracts.ts'
@@ -15,7 +15,7 @@ const families = [
   { id: 'cloudflare', name: 'Cloudflare', entries: ['cloudflare-ai-gateway', 'cloudflare-workers-ai'] },
   { id: 'minimax', name: 'MiniMax', entries: ['minimax', 'minimax-cn'] },
   { id: 'moonshotai', name: 'Moonshot AI', entries: ['moonshotai', 'moonshotai-cn', 'kimi-coding'] },
-  { id: 'opencode', name: 'OpenCode', entries: ['opencode', ...accountRouteIds('opencode-go')] },
+  { id: 'opencode', name: 'OpenCode', entries: ['opencode', 'opencode-go'] },
   { id: 'qwen-token-plan', name: 'Qwen', entries: ['qwen-token-plan', 'qwen-token-plan-cn',
     'qwen-token-plan-individual', 'qwen-token-plan-individual-cn'] },
   { id: 'xiaomi', name: 'Xiaomi', entries: ['xiaomi', 'xiaomi-token-plan-ams', 'xiaomi-token-plan-cn', 'xiaomi-token-plan-sgp'] },
@@ -23,7 +23,8 @@ const families = [
 ]
 
 export function brand(id: string, name: string) {
-  return families.find(item => item.entries.includes(id)) ?? { id, name, entries: [id] }
+  const owner = supplementOwners.get(id) ?? id
+  return families.find(item => item.entries.includes(owner)) ?? { id, name, entries: [id] }
 }
 
 // Menu scope always comes from the full directory, even while the sidebar is filtered.

@@ -6,11 +6,11 @@ import { planListing } from '../provider-chatgpt/adapter.ts'
 import { loginLifetime, type PlanAccount } from '../provider-chatgpt/account.ts'
 import { planId } from '../provider-chatgpt/contracts.ts'
 import { object } from '../provider-chatgpt/protocol.ts'
-import { goSupplementId, accountPath, usagePath, platformUsage, signInMethod, type AccountDirectory } from './contracts.ts'
+import { supplementOwners, accountPath, usagePath, platformUsage, signInMethod, type AccountDirectory } from './contracts.ts'
 import type { Catalog } from '../model-catalog/runtime.ts'
 import { accountUsage, UsageLoginRequired } from './usage.ts'
 import { withLimits } from './services.ts'
-import { accountProfile, linkedGoStore, nativeAccount, sources, type Source } from './native.ts'
+import { accountProfile, linkedNativeStore, nativeAccount, sources, type Source } from './native.ts'
 import { ProviderLogin } from './login.ts'
 import { platformId, platformKey, platformQuota, type PlatformLogin } from './deepseek.ts'
 import { accountRecords, add, isolated, label, newProfile, planKey, remove, rename, saveNew, setOriginalName, type Profile } from './store.ts'
@@ -79,7 +79,7 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
     const life = new AbortController()
     try {
       const { adapter, provider, platform } = nativeAccount(ctx, row, source,
-        row.id === goSupplementId ? linkedGoStore(ctx, source) : isolated(store, row), life.signal)
+        supplementOwners.get(row.id) === row.provider ? linkedNativeStore(ctx, source) : isolated(store, row), life.signal)
       adapter.providerInfo = () => ({ id: row.id, name: source.name + ' · ' + row.label })
       if (source.managed) {
         const listing = adapter.listModels.bind(adapter)
@@ -95,14 +95,19 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
   }
 
   function reconcile(rows: Profile[], available: Source[]) {
-    const go = available.find(s => s.id === 'opencode-go')
-    if (go?.hasProfile && go.supplement && !available.some(s => s.id === goSupplementId)) {
+    const byId = new Map(available.map(s => [s.id, s]))
+    for (const [id, owner] of supplementOwners) {
+      const source = byId.get(owner)
+      if (!source?.hasProfile || !source.supplement || byId.has(id)) {
+        unmount(id)
+        continue
+      }
       try {
-        mount({ id: goSupplementId, provider: go.id, label: 'OpenVulcan', binding: go.binding },
-          { ...go, gateway: go.supplement })
-      } catch { unmount(goSupplementId); ctx.logger.warn('Cannot mount the OpenCode Go supplement.') }
-    } else unmount(goSupplementId)
-    for (const id of mounted.keys()) if (id !== goSupplementId && !rows.some(row => row.id === id)) unmount(id)
+        mount({ id, provider: owner, label: 'OpenVulcan', binding: source.binding },
+          { ...source, gateway: source.supplement })
+      } catch { unmount(id); ctx.logger.warn('Cannot mount native model supplement for ' + owner + '.') }
+    }
+    for (const id of mounted.keys()) if (!supplementOwners.has(id) && !rows.some(row => row.id === id)) unmount(id)
     for (const row of rows) {
       const source = available.find(s => s.id === row.provider && s.binding === row.binding)
       if (!source) { unmount(row.id); continue }
@@ -290,7 +295,7 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
       default: throw new Error('Unknown operation.')
     }
     return {
-      sources: available.map(({ gateway, supplement, legacyBinding: _legacy, config: _config, mediaBase: _base, reference: _ref, environment: _env, ...source }) =>
+      sources: available.map(({ gateway, supplement, automaticCatalog: _automatic, legacyBinding: _legacy, config: _config, mediaBase: _base, reference: _ref, environment: _env, ...source }) =>
         ({ ...source,
           usage: source.id === platformId ? platformUsage : source.usage,
           modelLimits: (gateway ?? supplement) && Object.fromEntries((gateway ?? supplement)!.models.map(m =>
@@ -324,7 +329,7 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
       lastVisibility = visibility
       for (const item of mounted.values()) if (item.provider && !item.plan) notify(item.profile.id)
     }
-    if (mounted.size) reconcile([...mounted.values()].filter(item => item.profile.id !== goSupplementId).map(item => item.profile), sources(ctx, catalog))
+    reconcile([...mounted.values()].filter(item => !supplementOwners.has(item.profile.id)).map(item => item.profile), sources(ctx, catalog))
   })
   ctx.effect(() => () => {
     disposed = true
@@ -349,7 +354,7 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
         try {
           const account = source.id === platformId && !item ? ctx.get('deepseekAccount') : undefined
           const quota = source.id !== platformId
-            ? await accountUsage(store, source, id === goSupplementId ? undefined : item?.profile, request.signal)
+            ? await accountUsage(store, source, supplementOwners.has(id) ? undefined : item?.profile, request.signal)
             : item ? await item.platform?.quota() : account && await platformQuota(account)
           if (!quota) throw new UsageLoginRequired()
           const live = route()

@@ -1,6 +1,6 @@
 import type { Model, Provider } from '../core/catalog.ts'
 import { originalAccountId, type AccountDirectory } from '../accounts/contracts.ts'
-import { accountEnabled, isEnabled, modelKey, serviceAdmitted } from '../core/catalog.ts'
+import { accountEnabled, isEnabled, modelKey, modelPreferenceKey, serviceAdmitted } from '../core/catalog.ts'
 import { serviceFor } from '../core/thresholds.ts'
 import type { Remote, Snapshot } from './settings.ts'
 
@@ -59,16 +59,17 @@ export function groupsFor(directory: Directory, managed: readonly Provider[], vi
   return [...own.values()].map(provider => {
     const listed = new Map(live.get(provider.id)?.models.map(model => [model.id, model]))
     const service = serviceFor(provider.id, info)
-    const active = accountEnabled(view.modelAccounts, provider.id, originalAccountId(provider.id, info))
+    const owner = originalAccountId(provider.id, info)
+    const active = accountEnabled(view.modelAccounts, provider.id, owner)
     return {
       id: provider.id,
       name: provider.name,
       models: provider.models.map(model => {
         const entry = listed.get(model.id)
-        const key = modelKey(provider, model)
+        const key = modelPreferenceKey(provider.id, model.id, owner)
         return {
           key, id: model.id, name: model.name, description: model.description ?? model.id,
-          inputModalities: library?.inputs.get(key) ?? model.inputModalities,
+          inputModalities: library?.inputs.get(modelKey(provider, model)) ?? model.inputModalities,
           accountEnabled: active,
           serviceHidden: !serviceAdmitted(view.selectorServices, service, model.id),
           visible: isEnabled(view.models, key),

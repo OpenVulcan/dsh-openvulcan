@@ -5,6 +5,7 @@ import { installToolbox } from '../../toolbox/index.ts'
 import { initialNodes, type SessionNode } from '../../core/thresholds.ts'
 import z from '@deepseek-ai/schemastery'
 import type { ServiceLimit } from '../../accounts/contracts.ts'
+import type { Addition } from '../../accounts/additions.ts'
 import type { Visibility } from '../../core/catalog.ts'
 import { automaticWindow, type WindowPreferences } from '../../provider-chatgpt/windows.ts'
 import { appearanceDefaults, readingWidths, skinChoices } from '../../theme/options.ts'
@@ -14,6 +15,10 @@ import { initialLayout } from '../../project-groups/layout.ts'
 // 主控保留旧配置的命名空间，停用子插件不会清空模型选择和外观。
 const tokens = z.number().step(1).min(1).max(Number.MAX_SAFE_INTEGER)
 export const Config = z.object({
+  additionalModels: z.dict(z.array(z.object({
+    id: z.string().required(), name: z.string().required(), api: z.string().required(),
+    contextWindow: tokens.required(), maxTokens: tokens, image: z.boolean().default(false),
+  }))).default({}).volatile(),
   serviceLimits: z.dict(z.object({ contextWindow: tokens, maxTokens: tokens })).default({}).volatile(),
   thresholdNodes: z.array(tokens).default(initialNodes).volatile(),
   thresholdDefaults: z.dict(tokens).default({}).volatile(),
@@ -38,6 +43,7 @@ export const Config = z.object({
 })
 
 interface Control {
+  additionalModels: { get(): Record<string, Addition[]> }
   thresholdDefaults: { get(): Record<string, number> }
   thresholdSessions: { get(): Record<string, SessionNode> }
   serviceLimits: { get(): Record<string, ServiceLimit> }
@@ -65,7 +71,7 @@ export function apply(ctx: Context, config: Control) {
   // Loader notifications only reach the plugin that owns the volatile fields.
   // 加载器只通知配置所属的主控，子插件需要在值已经生效后刷新。
   ctx.on('loader/volatile-update', paths => {
-    if (paths.some(([key]) => key === 'models' || key === 'modelAccounts' || key === 'selectorServices')) {
+    if (paths.some(([key]) => key === 'models' || key === 'modelAccounts' || key === 'selectorServices' || key === 'additionalModels')) {
       ctx.emit('openvulcan/models-updated')
     }
     if (paths.some(([key]) => key === 'mediaModels' || key === 'mediaEntries')) ctx.emit('openvulcan/media-updated')

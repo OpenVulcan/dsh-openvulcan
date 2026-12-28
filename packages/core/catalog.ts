@@ -1,4 +1,4 @@
-import { originalAccountId } from '../accounts/contracts.ts'
+import { goSupplementId, originalAccountId } from '../accounts/contracts.ts'
 
 export const section = 'openvulcan-models'
 
@@ -27,13 +27,20 @@ export function serviceAdmitted(services: Visibility | undefined, service: strin
   return services?.[service] !== false && services?.[service + '/' + model] !== false
 }
 
+// Keep the user's choice when a later DSH release supplies the same model itself.
+// Go already has durable per-route preferences from earlier releases.
+// 模型转由新版 DSH 提供时沿用账号的开关。Go 已有独立的历史路由设置。
+export function modelPreferenceKey(provider: string, model: string, owner: string) {
+  return (provider === goSupplementId ? provider : owner) + '/' + model
+}
+
 // Service switches cover every account. The account and model switches belong
 // to the actual credential and route, including routes supplementing an account.
 // 入口开关覆盖所有账号，账号和模型开关分别按凭据归属和实际路由生效。
 export function modelAdmitted(policy: ModelPolicy, provider: string, model: string, service: string, owner: string) {
   const { models, modelAccounts, selectorServices } = policy
   return serviceAdmitted(selectorServices, service, model)
-    && accountEnabled(modelAccounts, provider, owner) && isEnabled(models, provider + '/' + model)
+    && accountEnabled(modelAccounts, provider, owner) && isEnabled(models, modelPreferenceKey(provider, model, owner))
 }
 
 // Older profiles only stored active media models. Keep them available without

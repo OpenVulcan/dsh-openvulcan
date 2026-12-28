@@ -1,12 +1,24 @@
 import type { PlanModel } from '../provider-chatgpt/contracts.ts'
-import type { UsageSpec } from '../model-catalog/runtime.ts'
+import type { ModelApi, UsageSpec } from '../model-catalog/runtime.ts'
 
 export const isStepPlan = (id: string) => id === 'stepfun-plan-cn' || id === 'stepfun-plan-global'
 export const accountPath = '/api/openvulcan/accounts'
+// Reserve only routes with a known credential owner. A catalog cannot declare
+// an arbitrary adapter as a destination for an existing account's API key.
+// 凭据归属只在代码中声明，签名清单不能为原有账号指定新的凭据接收方。
+const nativeCatalogs = {
+  deepseek: ['deepseek'],
+  minimax: ['minimax', 'minimax-cn'],
+  moonshotai: ['kimi-coding'],
+  opencode: ['opencode-go'],
+  qwen: ['qwen-token-plan', 'qwen-token-plan-cn', 'qwen-token-plan-individual', 'qwen-token-plan-individual-cn'],
+  xiaomi: ['xiaomi', 'xiaomi-token-plan-cn', 'xiaomi-token-plan-sgp', 'xiaomi-token-plan-ams'],
+}
+export const supplementCatalogs: ReadonlyMap<string, string> = new Map(Object.entries(nativeCatalogs)
+  .flatMap(([brand, services]) => services.map(id => [id, brand] as const)))
+export const supplementOwners: ReadonlyMap<string, string> = new Map([...supplementCatalogs.keys()]
+  .map(id => ['openvulcan-' + id, id]))
 export const goSupplementId = 'openvulcan-opencode-go'
-// Only adapters explicitly sharing a credential belong to the same original account.
-// 只合并明确共用原账号的补充路由。服务名称、地址和模型相同都不能证明账号相同。
-export const supplementOwners: ReadonlyMap<string, string> = new Map([[goSupplementId, 'opencode-go']])
 export function originalAccountId(id: string, info?: AccountDirectory | null) {
   const owner = supplementOwners.get(id)
   return owner && !info?.sources.some(s => s.id === id) ? owner : id
@@ -73,6 +85,7 @@ export interface AccountRow {
 export type ServiceLimit = { contextWindow?: number; maxTokens?: number }
 export interface AccountSource {
   tokenPlan?: true
+  modelApis?: ModelApi[]
   modelLimits?: Record<string, { contextWindow: number; maxTokens?: number }>
   maintained?: boolean
   managed?: boolean
