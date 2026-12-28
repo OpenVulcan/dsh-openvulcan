@@ -1,7 +1,10 @@
-import { checkCompatibility, official, target, packageName } from '@openvulcan/vulcanskills/core'
+import { checkCompatibility, official, target, packageName } from 'vulcanskills/core'
 import { cp, copyFile, mkdir, mkdtemp, rm, readdir, readFile, writeFile } from 'node:fs/promises'
 import { execSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { primaryName, runtimeName } from './package-names.mjs'
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
 import './versions.mjs'
 
 const output = process.argv.includes('--local') ? 'dist/local/embedded' : 'dist'
@@ -35,7 +38,9 @@ for (const file of ['LICENSE', 'THIRD_PARTY_NOTICES.md']) await copyFile(file, s
 
 // npm displays one README. Keep translations, guides and images linked to the repository.
 // npm 只展示一份首页，翻译、指南和图片都指向仓库。
-const { repository } = JSON.parse(await readFile(stage + '/package.json', 'utf8'))
+const { private: sourceOnly, ...manifest } = JSON.parse(await readFile(stage + '/package.json', 'utf8'))
+assert.equal(sourceOnly, true, 'Publish the assembled packages only')
+const { repository } = manifest
 const repo = repository.url.replace(/^git\+/, '').replace(/\.git$/, '')
 const raw = repo.replace('github.com', 'raw.githubusercontent.com') + '/main'
 function packageReadme(markdown, { overview = false } = {}) {
@@ -70,9 +75,43 @@ for (const file of await readdir(locale, { withFileTypes: true })) {
   await copyFile(target, stage + '/locale/control/' + file.name)
 }
 
-const [pkg] = JSON.parse(execSync('npm pack --json --ignore-scripts --pack-destination ..', {
-  cwd: stage, encoding: 'utf8',
-}))
-await rm(stage, { recursive: true, force: true })
-const archive = output + '/' + pkg.filename
-console.log(archive, createHash('sha256').update(await readFile(archive)).digest('hex'))
+async function pack(cwd, metadata) {
+  await writeFile(cwd + '/package.json', JSON.stringify(metadata, null, 2) + '\n')
+  const [pkg] = JSON.parse(execSync('npm pack --json --ignore-scripts --pack-destination ..', { cwd, encoding: 'utf8' }))
+  assert.equal(pkg.name, metadata.name)
+  assert.equal(pkg.version, manifest.version)
+  const file = output + '/' + pkg.filename
+  console.log(file, createHash('sha256').update(await readFile(file)).digest('hex'))
+  return pkg
+}
+
+// Both bundles select the same six loader entries. Ship the implementation
+// inside the short package so installation never needs a second registry copy.
+// 两个安装名都指向同一组加载条目。短包内置实现，安装时无需另行下载兼容包。
+const bundle = await mkdtemp(output + '/.bundle-')
+try {
+  const { parse } = createRequire(new URL('../packages/openvulcan/package.json', import.meta.url))('yaml')
+  const [patch] = parse(await readFile(stage + '/cordis.patch.yml', 'utf8'))
+  for (const { name } of patch.insert) {
+    assert(name === runtimeName || name.startsWith(runtimeName + '/'))
+    assert(manifest.exports['.' + name.slice(runtimeName.length)])
+  }
+  const compat = await pack(stage, { ...manifest, name: runtimeName })
+  const inner = 'node_modules/' + runtimeName
+  await cp(stage, bundle + '/' + inner, { recursive: true })
+  const files = ['cordis.patch.yml', 'README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'icons', 'locale']
+  for (const file of files) await cp(stage + '/' + file, bundle + '/' + file, { recursive: true })
+  const { main, exports, ...base } = manifest
+  const primary = await pack(bundle, {
+    ...base, name: primaryName, files, dsh: { bundle: manifest.dsh.bundle },
+    dependencies: { ...manifest.dependencies, [runtimeName]: manifest.version },
+    bundledDependencies: [runtimeName],
+  })
+  const packed = new Set(primary.files.map(file => file.path))
+  for (const file of compat.files) assert(packed.has(inner + '/' + file.path), 'Missing bundled file: ' + file.path)
+  const pair = [primary, compat].map(({ name, version, filename, integrity }) => ({ name, version, filename, integrity }))
+  await writeFile(output + '/dsh-pair.json', JSON.stringify(pair, null, 2) + '\n')
+} finally {
+  await rm(stage, { recursive: true, force: true })
+  await rm(bundle, { recursive: true, force: true })
+}

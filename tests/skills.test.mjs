@@ -1,4 +1,4 @@
-import { ManagedSkills, target } from '@openvulcan/vulcanskills/core'
+import { ManagedSkills, target } from 'vulcanskills/core'
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readFile, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -77,7 +77,7 @@ test('official installs and pinned updates stream real bytes before the archive 
   const store = new ManagedSkills([], await temporary(t))
   manage(ctx, store, async () => [])
   const id = 'openvulcan.codekit'
-  const name = '@openvulcan/vulcanskills-codekit'
+  const name = 'vulcanskills-codekit'
   const version = '0.1.0'
   const tarball = 'https://registry.npmjs.org/' + name + '/-/vulcanskills-codekit-' + version + '.tgz'
   let stream, headers
@@ -159,9 +159,9 @@ test('progress reader decodes split UTF-8, rejects missing results and cancels u
 })
 
 test('OpenVulcan avoids duplicate tools and identifies the mounted standalone runner', async t => {
-  for (const standalone of ['@openvulcan/vulcanskills', '@openvulcan/vulcan-skills']) {
+  for (const standalone of ['vulcanskills', '@openvulcan/vulcanskills', '@openvulcan/vulcan-skills']) {
     const { ctx, submit } = managementHost(t)
-    ctx.profileContext = { startedBundles: ['@openvulcan/dsh-openvulcan', standalone] }
+    ctx.profileContext = { startedBundles: ['dsh-openvulcan', standalone] }
     ctx.tools = { register: () => assert.fail('Only the standalone runner should register tools.') }
     apply(ctx)
     const status = await (await submit({ action: 'list' })).json()

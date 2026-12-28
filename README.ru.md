@@ -6,7 +6,7 @@
 
 **Группируйте проекты, меняйте модели и аккаунты, добавляйте инструменты для работы с кодом в настольной и веб-версиях DSH.**
 
-[![npm](https://img.shields.io/npm/v/%40openvulcan%2Fdsh-openvulcan)](https://www.npmjs.com/package/@openvulcan/dsh-openvulcan)
+[![npm](https://img.shields.io/npm/v/dsh-openvulcan)](https://www.npmjs.com/package/dsh-openvulcan)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Issues](https://img.shields.io/github/issues/OpenVulcan/dsh-openvulcan)](https://github.com/OpenVulcan/dsh-openvulcan/issues)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](https://github.com/OpenVulcan/dsh-openvulcan/pulls)
@@ -28,8 +28,10 @@
 В списке плагинов DSH выберите **Добавить плагин** и вставьте имя пакета. Проверьте издателя и версию, затем подтвердите установку.
 
 ~~~text
-@openvulcan/dsh-openvulcan
+dsh-openvulcan
 ~~~
+
+Установите только один пакет. Если у вас уже есть `@openvulcan/dsh-openvulcan`, обновляйте его напрямую с сохранением настроек.
 
 OpenVulcan — плагин с открытым исходным кодом. Используйте свои аккаунты у поставщиков без регистрации в OpenVulcan. Доступ к моделям, квоты и цены определяет поставщик.
 
@@ -109,7 +111,7 @@ OpenVulcan — плагин с открытым исходным кодом. И�
 Закройте приложение, выполните команду с помощью CLI из комплекта настольной версии DSH и снова откройте приложение.
 
 ~~~sh
-dsh plugin --profile desktop add "@openvulcan/dsh-openvulcan@latest"
+dsh plugin --profile desktop add "dsh-openvulcan@latest"
 ~~~
 
 ### Web
@@ -117,7 +119,7 @@ dsh plugin --profile desktop add "@openvulcan/dsh-openvulcan@latest"
 Остановите веб-сервер DSH, установите плагин и снова запустите сервер.
 
 ~~~sh
-dsh plugin --profile web add "@openvulcan/dsh-openvulcan@latest"
+dsh plugin --profile web add "dsh-openvulcan@latest"
 dsh web
 ~~~
 

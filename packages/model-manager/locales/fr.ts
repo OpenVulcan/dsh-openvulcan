@@ -2,6 +2,13 @@ import type { en } from '../locales.ts'
 
 export const fr: typeof en = {
   languageTag: 'fr',
+  qwenLogin: 'Connexion Account OAuth',
+  qwenHint: 'Connectez-vous avec le compte associé à cette clé et vérifiez les autorisations. Le modèle utilise toujours la clé API.',
+  qwenNotLinked: 'Connectez-vous pour consulter la consommation.',
+  qwenExpired: 'Autorisation expirée. Reconnectez-vous.',
+  qwenNoPlan: 'Aucun forfait individuel actif. Vérifiez le compte.',
+  qwenDisconnect: 'Déconnecter le suivi',
+  qwenStandard: 'Quota standard',
   menuEdit: 'Édition',
   menuUndo: 'Annuler',
   menuRedo: 'Rétablir',

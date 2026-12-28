@@ -45,3 +45,7 @@ html:not([data-ov-skin]) :is([data-ov-settings] .ov-models, [data-ov-usage-tip])
 .ov-usage-actions button { border: none; padding: 2px; font: inherit; cursor: pointer; background: transparent; }
 .ov-usage-actions button:disabled { cursor: default; opacity: .55; }
 .ov-usage-actions button:hover, .vk-ms-usage-note a:hover { text-decoration: underline; }
+.ov-library .ov-usage-login { align-items: center; justify-content: space-between; }
+.ov-library .ov-usage-login button { color: var(--vk-signal); cursor: pointer; }
+.ov-library .ov-usage-login button:disabled { cursor: default; opacity: .55; }
+.ov-library .ov-usage-login button:hover { text-decoration: underline; }

@@ -12,19 +12,24 @@ import { fixtureKey } from '../tests/images-upstream.mjs'
 import { checkSkills } from './skills-check.mjs'
 import { checkComponentIcons } from './component-icons-check.mjs'
 import { checkEnvironment } from './environment-check.mjs'
+import { archive as archiveName, runtimeName } from './package-names.mjs'
 import { versions } from './versions.mjs'
 import { dynamic } from './dynamic-check.mjs'
 import { checkLocaleUpgrade } from './locale-upgrade-check.mjs'
 import { checkMacWorkspace, checkTheme, restoreTheme } from './theme-check.mjs'
+import { checkQwen } from './qwen-check.mjs'
+import { checkPackages } from './packages-check.mjs'
 
 const environmentOnly = process.argv.includes('--environment')
 const skillsOnly = process.argv.includes('--skills')
 const iconsOnly = process.argv.includes('--icons')
-const selected = process.argv.slice(2).filter(arg => !['--environment', '--skills', '--icons'].includes(arg))
+const qwenOnly = process.argv.includes('--qwen')
+const packagesOnly = process.argv.includes('--packages')
+const selected = process.argv.slice(2).filter(arg => !['--environment', '--skills', '--icons', '--qwen', '--packages'].includes(arg))
 const targets = selected.length ? selected : versions
 assert(targets.every(v => versions.includes(v)), 'Unsupported matrix version')
 const manifest = JSON.parse(readFileSync('packages/openvulcan/package.json'))
-const filename = manifest.name.slice(1).replace('/', '-') + '-' + manifest.version + '.tgz'
+const filename = archiveName(manifest)
 const output = skillsOnly && process.env.OV_OFFLINE_SKILLS === '1' ? 'dist/local/embedded' : 'dist'
 const archive = path.resolve(output, filename)
 const sha256 = createHash('sha256').update(readFileSync(archive)).digest('hex')
@@ -48,6 +53,7 @@ function harness(version) {
   const home = path.join(run, version)
   mkdirSync(home)
   writeFileSync(path.join(home, '.credentials.yaml'), JSON.stringify({ version: 1, records: {
+    ...(qwenOnly && { 'llm-pi-ai/qwen-token-plan-individual-cn': { kind: 'api-key', key: 'fixture-cn-personal' } }),
     'llm-pi-ai/minimax-cn': { kind: 'api-key', key: 'fixture-mini-cn' },
     'llm-pi-ai/openai-codex': { kind: 'grant', payload: {
       type: 'oauth', access: 'fixture-codex-access', refresh: 'fixture-rotate',
@@ -57,7 +63,8 @@ function harness(version) {
   // DSH_HOME isolates settings, but Windows otherwise still uses the real Documents folder.
   // 只设 DSH_HOME 不会隔离 Windows 文档目录，还要指定首次创建工作区的位置。
   writeFileSync(path.join(home, 'cordis.patch.yml'), JSON.stringify([
-    { id: 'llm-pi-ai', config: { providers: { 'openai-codex': {}, 'minimax-cn': {} } } },
+    { id: 'llm-pi-ai', config: { providers: { 'openai-codex': {}, 'minimax-cn': {},
+      ...(qwenOnly && { 'qwen-token-plan-individual-cn': {} }) } } },
     { id: 'workspace-controller', config: { documentsDirectory: home } },
   ]))
   const dir = path.join(base, version)
@@ -976,24 +983,26 @@ async function checkDock(page, home) {
 async function check(version, browser) {
   assert.equal(createHash('sha256').update(readFileSync(archive)).digest('hex'), sha256)
   const { cli, web, home } = harness(version)
-  if (!environmentOnly && !skillsOnly && !iconsOnly) await dynamic(path.join(base, version), path.join(home, 'test-catalog'), node)
+  if (packagesOnly) return checkPackages({ cli, web, home, browser, button, modelButton, settings, manifest })
+  if (!environmentOnly && !skillsOnly && !iconsOnly && !qwenOnly) await dynamic(path.join(base, version), path.join(home, 'test-catalog'), node)
   const config = () => cli('web', '--dump-config')
-  assert(!config().includes(manifest.name))
+  assert(!config().includes(runtimeName))
   cli('plugin', '--profile', 'web', 'add', 'file:' + archive.replaceAll('\\', '/'))
   const installed = config()
-  assert(installed.includes(manifest.name))
+  assert(installed.includes(runtimeName))
   assert(installed.includes('documentsDirectory:') && installed.includes(path.basename(run)))
   for (const file of ['lib/client.js', 'lib/index.js', 'lib/theme.js', 'lib/models.js', 'lib/environment.js', 'lib/project-groups.js', 'lib/skills.js', 'lib/node-worker.mjs', 'lib/python-worker.py']) {
-    assert.deepEqual(readFileSync(path.join(home, 'profiles/web/node_modules', manifest.name, file)),
+    assert.deepEqual(readFileSync(path.join(home, 'profiles/web/node_modules', manifest.name, 'node_modules', runtimeName, file)),
       readFileSync(path.join('packages/openvulcan', file)))
   }
+  if (qwenOnly) return checkQwen({ browser, home, web, button, modelButton, settings })
   if (iconsOnly) return web(browser, page => checkComponentIcons({ page, home, button, modelButton, closeSettings }))
   if (skillsOnly) return checkSkills({ browser, home, web, button, modelButton, closeSettings, cli })
   if (environmentOnly) {
     await checkEnvironment({ browser, home, web, button, modelButton, settings, closeSettings })
     return
   }
-  await checkLocaleUpgrade(path.join(home, 'locale-upgrade'), path.join(home, 'profiles/web/node_modules', manifest.name), manifest.name)
+  await checkLocaleUpgrade(path.join(home, 'locale-upgrade'), path.join(home, 'profiles/web/node_modules', manifest.name, 'node_modules', runtimeName), runtimeName)
   console.log(version, 'installed')
   await web(browser, async page => {
     await button(page, 'Continue').click({ timeout: 35000 })
@@ -1215,8 +1224,8 @@ async function check(version, browser) {
   })
   console.log(version, 'account registration, restart, selection and credentials passed')
   cli('plugin', '--profile', 'web', 'remove', manifest.name)
-  assert(!config().includes(manifest.name))
-  assert(!readFileSync(path.join(home, 'profiles/web/cordis.patch.yml'), 'utf8').includes(manifest.name))
+  assert(!config().includes(runtimeName))
+  assert(!readFileSync(path.join(home, 'profiles/web/cordis.patch.yml'), 'utf8').includes(runtimeName))
   await web(browser, async page => {
     await button(page, /^Select model, current Native Doc/).waitFor({ timeout: 35000 })
     await button(page, 'Account menu').click()

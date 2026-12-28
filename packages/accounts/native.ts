@@ -12,7 +12,7 @@ import { DeepSeekAdapter, catalogModelInfo, isBuiltInCatalog, modelListingURL, P
   resolveListingTiming, type ModelOverride, type ModelListingOptions, type Options, type ListingView } from '@deepseek-ai/dsh-llm-deepseek'
 import { object } from '../provider-chatgpt/protocol.ts'
 import { planId, planName } from '../provider-chatgpt/contracts.ts'
-import { isStepPlan, supplementCatalogs, type AccountSource } from './contracts.ts'
+import { isStepPlan, qwenUsage, supplementCatalogs, type AccountSource } from './contracts.ts'
 import { tokenPlanRegion, type Catalog, type UsageSpec } from '../model-catalog/runtime.ts'
 import type { Profile } from './store.ts'
 import { isMiniMax, miniMaxLogin } from './minimax.ts'
@@ -103,7 +103,7 @@ export function sources(ctx: Context, catalog?: Pick<Catalog, 'info'>): Source[]
       hasProfile: route.declared === false ? value !== undefined : undefined,
       maintained: service ? true : undefined,
       mediaBase: config.baseURL || !route.baseURLEnv?.length ? url : undefined,
-      usageNamespace: usage ? route.settingsNs : undefined,
+      usageNamespace: usage || (tokenPlan && id === qwenUsage.providerId) ? route.settingsNs : undefined,
       environment: id === officialId ? 'DEEPSEEK_API_KEY' : route.nativeAuth?.env[0],
       key: id !== platformId && (!!auth?.apiKey || !native), interactive: id === platformId || !!auth?.apiKey?.login,
       deviceLogin: deviceLogin || undefined, oauth: deviceLogin || !!auth?.oauth && id !== 'openai' && !config.baseURL && !config.api })

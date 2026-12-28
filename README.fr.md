@@ -6,7 +6,7 @@
 
 **Organisez vos projets, changez de modèle et de compte et ajoutez des outils de développement à DSH sur ordinateur et sur le Web.**
 
-[![npm](https://img.shields.io/npm/v/%40openvulcan%2Fdsh-openvulcan)](https://www.npmjs.com/package/@openvulcan/dsh-openvulcan)
+[![npm](https://img.shields.io/npm/v/dsh-openvulcan)](https://www.npmjs.com/package/dsh-openvulcan)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Issues](https://img.shields.io/github/issues/OpenVulcan/dsh-openvulcan)](https://github.com/OpenVulcan/dsh-openvulcan/issues)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](https://github.com/OpenVulcan/dsh-openvulcan/pulls)
@@ -28,8 +28,10 @@ Utilisez **DSH 0.4.0-rc.1 ou une version ultérieure**.
 Dans la liste des plugins de DSH, choisissez **Ajouter un plugin** et collez le nom du paquet ci-dessous. Vérifiez l’éditeur et la version avant de confirmer l’installation.
 
 ~~~text
-@openvulcan/dsh-openvulcan
+dsh-openvulcan
 ~~~
+
+Installez un seul paquet. Si vous utilisez déjà `@openvulcan/dsh-openvulcan`, mettez-le à jour directement pour conserver vos réglages.
 
 OpenVulcan est une extension libre. Utilisez vos comptes existants sans avoir à créer de compte OpenVulcan. Chaque fournisseur fixe les modèles accessibles, les quotas et les tarifs.
 
@@ -109,7 +111,7 @@ Les versions de bureau et web ont des profils distincts. Choisissez la commande 
 Quittez l’application, exécutez la commande avec l’outil en ligne de commande DSH fourni avec la version de bureau, puis relancez l’application.
 
 ~~~sh
-dsh plugin --profile desktop add "@openvulcan/dsh-openvulcan@latest"
+dsh plugin --profile desktop add "dsh-openvulcan@latest"
 ~~~
 
 ### Web
@@ -117,7 +119,7 @@ dsh plugin --profile desktop add "@openvulcan/dsh-openvulcan@latest"
 Arrêtez le serveur web DSH, installez l’extension puis redémarrez le serveur.
 
 ~~~sh
-dsh plugin --profile web add "@openvulcan/dsh-openvulcan@latest"
+dsh plugin --profile web add "dsh-openvulcan@latest"
 dsh web
 ~~~
 

@@ -1,6 +1,7 @@
 import { createModels, InMemoryCredentialStore, type CredentialStore, type Credential, type Provider } from '@earendil-works/pi-ai'
 import { stepLogin } from './stepfun.ts'
-import { isStepPlan, type Challenge } from './contracts.ts'
+import { isStepPlan, type AccountDirectory, type Challenge } from './contracts.ts'
+import { QwenPlanMissing } from './qianwen.ts'
 import { isMiniMax, miniMaxLogin } from './minimax.ts'
 import type { Profile } from './store.ts'
 import { PlatformLogin, platformKey } from './deepseek.ts'
@@ -15,6 +16,7 @@ const addition = ({ id, provider, label }: Profile): Challenge => ({ id, additio
 export class ProviderLogin {
   challenge?: Challenge
   failed?: string
+  usageFailure?: AccountDirectory['usageFailure']
   private pending?: AbortController
   private respond?: (value: string) => void
   private step = 0
@@ -23,14 +25,23 @@ export class ProviderLogin {
     if (this.pending) throw new Error('Login in progress.')
     const controller = this.pending = new AbortController()
     this.failed = undefined
+    this.usageFailure = undefined
     this.challenge = view
-    void task(controller.signal).catch(() => {
-      if (!controller.signal.aborted) this.failed = view.id
+    void task(controller.signal).catch(error => {
+      if (controller.signal.aborted) return
+      if (view.usage) this.usageFailure = { id: view.id, reason: error instanceof QwenPlanMissing
+        ? 'qwenNoPlan' : error?.name === 'TimeoutError' ? 'timeout' : 'loginFailed' }
+      else this.failed = view.id
     }).finally(() => {
       if (this.pending !== controller) return
       this.pending = this.respond = this.challenge = undefined
       notify()
     })
+  }
+
+  usage(id: string, notify: () => void, task: (signal: AbortSignal, present: (url: string) => void) => Promise<void>) {
+    const view: Challenge = { id, usage: true }
+    this.run(view, notify, signal => task(signal, url => { view.url = url }))
   }
 
   platform(id: string, account: PlatformLogin, notify: () => void) {

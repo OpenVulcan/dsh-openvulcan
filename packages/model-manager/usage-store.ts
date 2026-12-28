@@ -1,7 +1,12 @@
 import { originalScope, usagePath, type Quota, type AccountUsageSpec as UsageSpec } from '../accounts/contracts.ts'
 import type { DirectoryRemote } from '../harness/directory.ts'
 
-interface Snapshot { pending?: boolean; data?: Quota; error?: 'usageFailed' | 'usageAuth'; next?: number }
+interface Snapshot {
+  pending?: boolean
+  data?: Quota
+  error?: 'usageFailed' | 'usageAuth' | 'qwenNotLinked' | 'qwenExpired' | 'qwenNoPlan'
+  next?: number
+}
 const empty: Snapshot = {}
 
 // The Step API returns integer strings that may exceed Number.MAX_SAFE_INTEGER.
@@ -68,8 +73,11 @@ export class UsageStore {
     try {
       const response = await fetch(usagePath, { method: 'POST', redirect: 'error', cache: 'no-store',
         headers: { 'X-OpenVulcan': '1', 'X-OpenVulcan-Account': id }, signal: controller.signal })
-      state = response.ok ? { data: await response.json() as Quota }
-        : { error: response.status === 401 ? 'usageAuth' : 'usageFailed' }
+      if (response.ok) state = { data: await response.json() as Quota }
+      else if (spec.protocol === 'qianwen-personal') {
+        state = { error: response.status === 401 ? 'qwenNotLinked' : response.status === 403 ? 'qwenExpired'
+          : response.status === 422 ? 'qwenNoPlan' : 'usageFailed' }
+      } else state = { error: response.status === 401 ? 'usageAuth' : 'usageFailed' }
     } catch { state = { error: 'usageFailed' } }
     if (controller.signal.aborted) return
     const next = Date.now() + spec.refreshSeconds * 1000
@@ -98,7 +106,7 @@ export function walletLabel(wallets: Quota['balances']) {
 
 export function windowFor(data: Quota, spec: UsageSpec, model: string) {
   if (spec.bar === 'balance') return
-  const windows = spec.bucket && spec.bar !== 'model'
+  const windows = 'bucket' in spec && spec.bucket && spec.bar !== 'model'
     ? data.windows.filter(w => w.name === spec.bucket) : data.windows
   if (spec.bar === 'model') {
     const matches = windows.filter(w => w.name.toLowerCase() === model.toLowerCase())

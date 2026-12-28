@@ -2,6 +2,13 @@ import type { en } from '../locales.ts'
 
 export const ja: typeof en = {
   languageTag: 'ja',
+  qwenLogin: 'Account OAuth ログイン',
+  qwenHint: 'このキーの所有者としてログインし、認可画面で権限を確認してください。モデル呼び出しには引き続き API キーを使用します。',
+  qwenNotLinked: 'ログインするとプランの使用量を確認できます。',
+  qwenExpired: '使用量の認可期限が切れました。再度ログインしてください。',
+  qwenNoPlan: '有効な個人プランがありません。アカウントを確認してください。',
+  qwenDisconnect: '使用量の連携を解除',
+  qwenStandard: '標準枠',
   menuEdit: '編集',
   menuUndo: '取り消す',
   menuRedo: 'やり直す',

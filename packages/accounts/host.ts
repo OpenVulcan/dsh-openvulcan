@@ -6,9 +6,10 @@ import { planListing } from '../provider-chatgpt/adapter.ts'
 import { loginLifetime, type PlanAccount } from '../provider-chatgpt/account.ts'
 import { planId } from '../provider-chatgpt/contracts.ts'
 import { object } from '../provider-chatgpt/protocol.ts'
-import { supplementOwners, accountPath, usagePath, platformUsage, signInMethod, type AccountDirectory } from './contracts.ts'
+import { supplementOwners, accountPath, usagePath, platformUsage, qwenPersonal, qwenUsage, signInMethod, type AccountDirectory } from './contracts.ts'
 import type { Catalog } from '../model-catalog/runtime.ts'
-import { accountUsage, UsageLoginRequired } from './usage.ts'
+import { accountUsage, qwenBinding, UsageLoginRequired } from './usage.ts'
+import { authorizeQwen, queryQwen, qwenKey, QwenGrantExpired, QwenPlanMissing, QwenUsage } from './qianwen.ts'
 import { withLimits } from './services.ts'
 import { accountProfile, linkedNativeStore, nativeAccount, sources, type Source } from './native.ts'
 import { ProviderLogin } from './login.ts'
@@ -39,6 +40,12 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
   }
   const login = new ProviderLogin()
   const store = ctx.credentials
+  const qwen = new QwenUsage(store)
+  async function unlinkUsage(id: string) {
+    if (login.challenge?.usage && login.challenge.id === id) login.cancel()
+    if (login.usageFailure?.id === id) login.usageFailure = undefined
+    await store.deleteRecord(qwenKey(id))
+  }
   let disposed = false
   const notify = (id: string) => { if (!disposed) ctx.emit('llm/models-updated', id) }
   function unmount(id: string) {
@@ -226,6 +233,7 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
       case 'remove-native': {
         const source = available.find(s => s.id === body.provider && s.binding === body.binding)
         if (!source || !ownsRecord(source)) throw new Error('No removable provider sign-in.')
+        if (source.id === qwenUsage.providerId) await unlinkUsage(source.id)
         await store.deleteRecord(credentialKey('llm-pi-ai', source.id))
         native.delete(source.id)
         notify(source.id)
@@ -240,6 +248,7 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
           if (auth && auth.type !== 'api_key') throw new Error('Cannot replace a sign-in with a key.')
           return { type: 'api_key', key: value.value }
         })
+        if (target.provider === qwenUsage.providerId) await unlinkUsage(target.id)
         notify(target.id)
         break
       }
@@ -252,6 +261,7 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
       }
       case 'remove': {
         if (!target) throw new Error('Unknown account.')
+        if (target.provider === qwenUsage.providerId) await unlinkUsage(target.id)
         const item = mounted.get(target.id)
         const plan = item?.plan
         if (target.provider === platformId) {
@@ -265,6 +275,34 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
         unmount(target.id)
         await remove(store, target.id)
         rows.splice(rows.indexOf(target), 1)
+        break
+      }
+      case 'usage-login':
+      case 'usage-disconnect': {
+        const source = available.find(s => s.id === (target?.provider ?? body.id))
+        if (!source || !qwenPersonal(source) || source.binding !== body.binding ||
+          (target && (!mounted.has(target.id) || target.binding !== source.binding))) throw new Error('Invalid usage account.')
+        const id = target?.id ?? source.id
+        if (body.action === 'usage-disconnect') {
+          await unlinkUsage(id)
+          break
+        }
+        const account = target && mounted.get(id)
+        login.usage(id, () => notify(id), async (signal, present) => {
+          const binding = await qwenBinding(store, source, target, signal)
+          const grant = await authorizeQwen(signal, present)
+          signal.throwIfAborted()
+          const quota = await queryQwen(grant, signal)
+          await serialize(async () => {
+            signal.throwIfAborted()
+            const live = sources(ctx, catalog).find(s => s.id === source.id)
+            if (disposed || !ctx.settings.writable || !live || (target && mounted.get(id) !== account)
+              || live.reference !== source.reference || await qwenBinding(store, live, target, signal) !== binding) {
+              throw new Error('Usage account changed.')
+            }
+            await qwen.save(id, binding, grant, quota, signal)
+          })
+        })
         break
       }
       case 'login': {
@@ -297,7 +335,7 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
     return {
       sources: available.map(({ gateway, supplement, automaticCatalog: _automatic, legacyBinding: _legacy, config: _config, mediaBase: _base, reference: _ref, environment: _env, ...source }) =>
         ({ ...source,
-          usage: source.id === platformId ? platformUsage : source.usage,
+          usage: source.id === platformId ? platformUsage : qwenPersonal(source) ? qwenUsage : source.usage,
           modelLimits: (gateway ?? supplement) && Object.fromEntries((gateway ?? supplement)!.models.map(m =>
             [m.id, { contextWindow: m.maxContextWindow, maxTokens: m.maxOutputTokens }])),
           models: gateway?.models.map(({ id, name, input }) => ({ id, name, inputModalities: input })), originalLabel: names.get(source.id),
@@ -310,7 +348,7 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
         const planModels = item?.plan?.models.map(planListing)
         return { id: row.id, provider: row.provider, label: row.label, ready, blocked: !item, planModels, hasKey: auth?.type === 'api_key' }
       })),
-      pendingPlan, challenge: login.challenge, failed: login.failed,
+      pendingPlan, challenge: login.challenge, failed: login.failed, usageFailure: login.usageFailure,
     }
   }
 
@@ -348,21 +386,24 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
         const item = mounted.get(id)
         const route = () => sources(ctx, catalog).find(s => s.id === (item?.profile.provider ?? id))
         const source = route()
-        if (!source || (!source.usage && source.id !== platformId) || (source.managed && !item) || (item && item.profile.binding !== source.binding)) {
+        if (!source || (!source.usage && source.id !== platformId && !qwenPersonal(source)) || (source.managed && !item) || (item && item.profile.binding !== source.binding)) {
           return new Response(null, { status: 409, headers })
         }
         try {
           const account = source.id === platformId && !item ? ctx.get('deepseekAccount') : undefined
-          const quota = source.id !== platformId
-            ? await accountUsage(store, source, supplementOwners.has(id) ? undefined : item?.profile, request.signal)
-            : item ? await item.platform?.quota() : account && await platformQuota(account)
+          const profile = supplementOwners.has(id) ? undefined : item?.profile
+          const quota = qwenPersonal(source)
+            ? await qwen.read(profile?.id ?? source.id, () => qwenBinding(store, source, profile, request.signal), request.signal)
+            : source.id !== platformId ? await accountUsage(store, source, profile, request.signal)
+              : item ? await item.platform?.quota() : account && await platformQuota(account)
           if (!quota) throw new UsageLoginRequired()
           const live = route()
           if (disposed || mounted.get(id) !== item || live?.binding !== source.binding || live.usage !== source.usage
             || live.reference !== source.reference) return new Response(null, { status: 409, headers })
           return Response.json(quota, { headers })
         } catch (error) {
-          return new Response(null, { status: error instanceof UsageLoginRequired ? 401 : 502, headers })
+          return new Response(null, { status: error instanceof UsageLoginRequired ? 401 :
+            error instanceof QwenGrantExpired ? 403 : error instanceof QwenPlanMissing ? 422 : 502, headers })
         }
       },
     }))

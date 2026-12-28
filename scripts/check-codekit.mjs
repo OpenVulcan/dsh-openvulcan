@@ -1,4 +1,5 @@
-import { ManagedSkills } from '@openvulcan/vulcanskills/core'
+import { archive, runtimeName } from './package-names.mjs'
+import { ManagedSkills } from 'vulcanskills/core'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
@@ -8,7 +9,6 @@ import { versions } from './versions.mjs'
 
 const [version] = versions
 const pkg = JSON.parse(readFileSync('packages/openvulcan/package.json', 'utf8'))
-const archive = p => p.name.slice(1).replace('/', '-') + '-' + p.version + '.tgz'
 const host = path.resolve('.matrix', version, 'node_modules/@deepseek-ai/dsh/lib/bin.js')
 const kitOnly = process.argv[2] === '--codekit-only'
 const bundles = [path.resolve((!kitOnly && process.argv[2]) || path.join('dist', archive(pkg)))]
@@ -38,7 +38,7 @@ function cli(...args) {
 writeFileSync(path.join(home, 'cordis.patch.yml'), JSON.stringify([{ id: 'workspace-controller', config: { documentsDirectory: home } }]))
 cli('web', '--dump-config')
 for (const file of bundles) cli('plugin', '--profile', 'web', 'add', 'file:' + file.replaceAll('\\', '/'))
-const base = path.join(home, 'profiles/web/node_modules', pkg.name)
+const base = path.join(home, 'profiles/web/node_modules', pkg.name, 'node_modules', runtimeName)
 const store = new ManagedSkills([], env.VULCANSKILLS_HOME, path.join(base, 'lib/official'))
 const release = (await store.official()).find(item => item.id === 'openvulcan.codekit')
 assert(release && !release.installed)

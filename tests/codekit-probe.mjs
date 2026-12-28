@@ -1,4 +1,4 @@
-import { ManagedSkills, legacyGuideName } from '@openvulcan/vulcanskills/core'
+import { ManagedSkills, legacyGuideName } from 'vulcanskills/core'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'

@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { DialogPill, dialogCss } from 'openvulcan:stat-pill'
 import { UsageMeter, usageMeterTone, usageResetDuration } from './usage-meter.tsx'
 import type { AccountSource, Quota, AccountUsageSpec as UsageSpec } from '../accounts/contracts.ts'
@@ -99,6 +99,7 @@ function Metric({ w, label, t, paired, compact }: { w: Window; label: string; t:
     : percentage !== undefined ? percentage.toLocaleString(t('languageTag')) + '%' : summary(w, t)
   const tone = percentage === undefined ? undefined : usageMeterTone(percentage)
   const details = [paired ? period(w, t) : label, summary(w, t), counts(w, t),
+    w.standardCredits && t('qwenStandard') + ' ' + w.standardCredits.toLocaleString(t('languageTag')) + ' Credits',
     w.reset && t('resetAt') + ' ' + date(w.reset, t), w.expires && t('expiresAt') + ' ' + date(w.expires, t)]
   return <div className="vk-usage-row" data-tone={tone} data-note={!tone || undefined}
     title={details.filter(Boolean).join(' · ')}>
@@ -139,19 +140,22 @@ function Windows({ data, spec, t }: { data: Quota; spec: UsageSpec; t: Translate
   })
 }
 
-export function AccountUsage({ t, source, spec, state: { data, error, pending } }: {
-  t: Translate; source?: AccountSource; spec?: UsageSpec; state: ReturnType<typeof useUsage>
+export function AccountUsage({ t, source, spec, state: { data, error, pending }, children }: {
+  t: Translate; source?: AccountSource; spec?: UsageSpec; state: ReturnType<typeof useUsage>; children?: ReactNode
 }) {
+  const personal = spec?.protocol === 'qianwen-personal'
   const info = !spec && providerInfo(source, t)
   const prepaid = spec?.protocol === 'deepseek.v1' || spec?.protocol === 'dsh-account'
   const balance = spec && data && (balances(data, spec) || (data.credits?.trim() && data.credits + ' ' + t('credits')))
-  const plan = prepaid ? t('nonPlan') : info ? info.plan : data?.plan?.trim()
+  const plan = prepaid ? t('nonPlan') : info ? info.plan : data?.plan?.trim() ?? (personal ? 'Token Plan' : undefined)
   const bonus = walletLabel(data?.bonusWallets)
   const balanceKey = spec?.protocol === 'open-design.v1' ? 'premiumBalance' : bonus ? 'topUpBalance' : 'balance'
   return <section className={spec ? 'ov-quota vk-ms-usage' : 'vk-ms-usage'} aria-label={t('usage')}
     title={data && date(data.observed, t)} aria-busy={!!pending} data-usage={spec?.providerId}>
     {(plan || balance || bonus) && <div className="vk-ms-usage-facts">
       {plan && <span>{t(prepaid ? 'accountType' : 'membership')} <b>{plan}</b></span>}
+      {data?.planExpires && <span title={date(data.planExpires, t)}>{t('expiresAt')} <b>
+        {new Date(data.planExpires).toLocaleDateString(t('languageTag'))}</b></span>}
       {balance && <span>{t(balanceKey)} <b className="ov-balance">{balance}</b></span>}
       {bonus && <span>{t('bonusBalance')} <b className="ov-balance">{bonus}</b></span>}
     </div>}
@@ -161,18 +165,21 @@ export function AccountUsage({ t, source, spec, state: { data, error, pending } 
     {!spec && <span className="vk-ms-usage-note">{t('unsupportedUsage')}
       {info && <> <a href={info.url} target="_blank" rel="noreferrer">{t('officialUsage')} ↗</a></>}
     </span>}
-    {pending && !data && <span className="vk-ms-usage-note">{t('loading')}</span>}
-    {error && <span role="alert" className="vk-ms-account-error">{t(error)}</span>}
+    {pending && !data && <span className="vk-ms-usage-note">{personal ? '…' : t('loading')}</span>}
+    {error === 'qwenNotLinked' ? !children && <span className="vk-ms-usage-note">{t(error)}</span>
+      : error && <span role="alert" className="vk-ms-account-error">{t(error)}</span>}
     {data?.available === false && <span className="vk-ms-usage-note">{t('usageUnavailable')}</span>}
     {spec?.card === 'windows' && data && data.windows.length > 0 && <div className="vk-ms-usage-quota">
       <div className="vk-usage-windows" aria-live="polite"><Windows t={t} spec={spec} data={data} /></div>
     </div>}
+    {children}
   </section>
 }
 
 function UsageBar({ state: { data, error }, model, t, spec }: {
   state: ReturnType<typeof useUsage>; model: string; t: Translate; spec: UsageSpec
 }) {
+  if (error === 'qwenNotLinked') return null
   if (!data) return <span>{error ? t('usageError') : '…'}</span>
   const w = windowFor(data, spec, model)
   return <span className="ov-reading">
@@ -206,7 +213,7 @@ export function UsageButton(props: Props & {
       <AccountUsage source={props.source} state={state} spec={spec} t={t} />
       <div className="ov-usage-actions">
         {data && <time dateTime={new Date(data.observed).toISOString()}>{date(data.observed, t)}</time>}
-        {spec && <button type="button" disabled={!!pending} onClick={state.query}>{t('refreshUsage')}</button>}
+        {spec && state.error !== 'qwenNotLinked' && <button type="button" disabled={!!pending} onClick={state.query}>{t('refreshUsage')}</button>}
         <button type="button" onClick={() => { closePanel(n => n + 1); props.openModels() }}>{t('nav')}</button>
       </div>
     </div>

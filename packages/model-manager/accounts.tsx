@@ -82,13 +82,52 @@ function useAccountAction(saved: (info: AccountDirectory) => void) {
   return { run, busy, failure }
 }
 
+function UsageLogin({ id, binding, info, state, disabled, t, run }: {
+  id: string; binding: string; info: AccountDirectory; state: ReturnType<typeof useUsage>
+  disabled: boolean; t: Translate; run: Action
+}) {
+  const initiated = useRef(false)
+  const pending = info.challenge?.usage && info.challenge.id === id ? info.challenge : undefined
+  const link = pending?.url && URL.parse(pending.url)
+  const href = link && link.origin === 'https://account.qianwenai.com' && !link.username && !link.password ? link.href : undefined
+  useEffect(() => {
+    if (!initiated.current || !href) return
+    initiated.current = false
+    window.open(href, '_blank', 'noopener,noreferrer')
+  }, [href])
+  const failed = info.usageFailure?.id === id ? info.usageFailure.reason : undefined
+  if (pending) return <div className="vk-ms-usage-note ov-usage-login">
+    <span>{t('qwenHint')}</span>
+    <span>{t('pending')}</span>
+    {href && <a href={href} target="_blank" rel="noreferrer">{t('browser')} ↗</a>}
+    <button type="button" disabled={disabled} onClick={() => {
+      initiated.current = false
+      void run({ action: 'cancel', id })
+    }}>{t('cancel')}</button>
+  </div>
+  if (!state.error && !state.data) return null
+  return <>
+    {failed && failed !== state.error && <span role="alert" className="vk-ms-account-error">{t(failed)}</span>}
+    <div className="vk-ms-usage-note ov-usage-login">
+      {state.error === 'qwenNotLinked' && !failed && <span>{t(state.error)}</span>}
+      {state.error && <button type="button" disabled={disabled || !!info.challenge}
+        title={t('qwenHint')} onClick={() => {
+          initiated.current = true
+          void run({ action: 'usage-login', id, binding }).then(ok => { if (!ok) initiated.current = false })
+        }}>{t('qwenLogin')}</button>}
+      {state.error !== 'qwenNotLinked' && <button type="button" disabled={disabled}
+        onClick={() => void run({ action: 'usage-disconnect', id, binding })}>{t('qwenDisconnect')}</button>}
+    </div>
+  </>
+}
+
 export function ExtraAccess({ row, source, info, t, run }: {
   row: AccountRow; source?: AccountSource; info: AccountDirectory; t: Translate; run: Action
 }) {
   const login = (method: string) => void run({ action: 'login', id: row.id, method })
   return <>
     {row.blocked ? <p role="alert">{t('accountBlocked')}</p>
-      : info.challenge?.id === row.id ? <Login key={info.challenge.step} t={t} run={run} view={info.challenge} />
+      : !info.challenge?.usage && info.challenge?.id === row.id ? <Login key={info.challenge.step} t={t} run={run} view={info.challenge} />
       : <div className="ov-actions">
         {source?.oauth && !(source.deviceLogin && row.hasKey) && <button type="button" disabled={!!info.challenge} onClick={() => login('oauth')}>{source.deviceLogin ? t('deviceLogin') : 'OAuth'}</button>}
         {source?.interactive && <button type="button" disabled={!!info.challenge}
@@ -181,7 +220,7 @@ function AccountCard({ entry, info, base, current, disabled, title, profile, rem
   const selected = current === id
   const chat = entry.id === planId && !row?.blocked
   const [editor, setEditor] = useState<Editor>()
-  const challengeId = info?.challenge?.id
+  const challengeId = info?.challenge?.usage ? undefined : info?.challenge?.id
   useEffect(() => {
     if (challengeId === id && selected) setEditor('credential')
   }, [challengeId, id, selected])
@@ -196,6 +235,7 @@ function AccountCard({ entry, info, base, current, disabled, title, profile, rem
     : profile?.credential?.configured || base?.nativeCredential || group.models.length > 0
   const spec = base?.usage && (row ? row.ready && !row.blocked : !base.managed) ? base.usage : undefined
   const usage = useUsage({ id, spec, namespace: base?.usageNamespace, t, store: workspace.usage })
+  const personal = spec?.protocol === 'qianwen-personal'
   const chip = entry.id === 'minimax-cn' ? t('china') : entry.id === 'minimax' ? t('global') : title
   const name = label ?? usage.data?.accountName ?? t('originalAccount')
   const low = spec?.protocol === 'go.v1' && usage.data?.windows.some(w =>
@@ -252,6 +292,11 @@ function AccountCard({ entry, info, base, current, disabled, title, profile, rem
           await reload()
         }
       } else return
+      // Reference edits bypass account commands. Unlink only after a successful update.
+      // 原生引用直接通过宿主配置接口修改，成功后再清除该账号的用量授权。
+      if (personal && original && (editor === 'detach' || (editor === 'remove' && !native) || editor === 'credential')) {
+        await accounts({ action: 'usage-disconnect', id, binding: base.binding })
+      }
       open()
     } catch { setError(true) }
     finally { setSaving(false) }
@@ -271,7 +316,12 @@ function AccountCard({ entry, info, base, current, disabled, title, profile, rem
         detach={canDetach ? () => open('detach') : undefined} remove={canRemove ? () => open('remove') : undefined} />}
     </div>
     {email && <div className="ov-account-identity" title={email}>{email}</div>}
-    <AccountUsage state={usage} t={t} spec={spec} source={base} />
+    <AccountUsage state={usage} t={t} spec={spec} source={base}>
+      {personal && base && info && <>
+        <UsageLogin id={id} binding={base.binding} info={info} state={usage} t={t} disabled={locked} run={run} />
+        {failure && !editor && <span role="alert" className="vk-ms-account-error">{t('accountFail')}</span>}
+      </>}
+    </AccountUsage>
     <footer className="vk-ms-account-foot">
       <span className="vk-ms-status" data-state={status}><i />
         {t(!on ? 'accountOff' : !ready ? 'accountInactive' : low ? 'quotaLow' : 'accountReady')} · {t('accountModels').replace('{count}', String(active))}
@@ -280,7 +330,7 @@ function AccountCard({ entry, info, base, current, disabled, title, profile, rem
         <div className="vk-ms-account-shortcuts">
           {(chat || row || acceptsKey) && <Shortcut icon="edit" label={t('editCredential')} disabled={locked}
             onClick={() => open('credential')} />}
-          {spec && <Shortcut icon="refresh" label={t(usage.data ? 'refreshUsage' : 'queryUsage')}
+          {spec && usage.error !== 'qwenNotLinked' && <Shortcut icon="refresh" label={t(usage.data ? 'refreshUsage' : 'queryUsage')}
             disabled={usage.pending} onClick={usage.query} />}
         </div>
         <span className="vk-ms-account-controls">

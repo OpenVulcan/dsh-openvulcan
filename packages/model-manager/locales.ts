@@ -7,6 +7,13 @@ import { ru } from './locales/ru.ts'
 
 export const en = {
   languageTag: 'en',
+  qwenLogin: 'Account OAuth sign-in',
+  qwenHint: 'Sign in with the account that owns this key. Review the permissions on the authorization page. Model calls still use your API key.',
+  qwenNotLinked: 'Sign in to check plan usage.',
+  qwenExpired: 'Usage authorization expired. Sign in again.',
+  qwenNoPlan: 'No active personal plan found. Check the account you signed in with.',
+  qwenDisconnect: 'Disconnect usage',
+  qwenStandard: 'Standard allowance',
   menuEdit: 'Edit',
   menuUndo: 'Undo',
   menuRedo: 'Redo',
@@ -374,6 +381,13 @@ export type Translate = (key: keyof typeof en) => string
 
 export const zh: typeof en = {
   languageTag: 'zh',
+  qwenLogin: 'Account OAuth登录',
+  qwenHint: '请登录此密钥所属账号，并核对授权页面的权限。模型调用仍使用原 API Key。',
+  qwenNotLinked: '登录后可查询套餐用量。',
+  qwenExpired: '用量授权已过期，请重新登录。',
+  qwenNoPlan: '未找到生效中的个人套餐，请核对登录账号。',
+  qwenDisconnect: '断开用量授权',
+  qwenStandard: '档位标准额度',
   menuEdit: '编辑',
   menuUndo: '撤销',
   menuRedo: '重做',

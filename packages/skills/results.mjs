@@ -1,5 +1,5 @@
-import { createResultStore } from '@openvulcan/vulcanskills/core'
-export { inlineBytes } from '@openvulcan/vulcanskills/core'
+import { createResultStore } from 'vulcanskills/core'
+export { inlineBytes } from 'vulcanskills/core'
 
 export const output = {
   schema: {},

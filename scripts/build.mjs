@@ -1,11 +1,12 @@
+import { runtimeName as name } from './package-names.mjs'
 import { build } from 'esbuild'
 import { copyFile, readFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = 'packages/openvulcan'
-const { name, dependencies } = JSON.parse(await readFile(root + '/package.json', 'utf8'))
-const core = JSON.parse(await readFile(new URL(import.meta.resolve('@openvulcan/vulcanskills/package.json')), 'utf8'))
+const { dependencies } = JSON.parse(await readFile(root + '/package.json', 'utf8'))
+const core = JSON.parse(await readFile(new URL(import.meta.resolve('vulcanskills/package.json')), 'utf8'))
 // Runtime modules are bundled, but Node resolves their external dependencies from the DSH package.
 // 运行时随主包编译，外部依赖由 DSH 主包解析。
 for (const [dependency, range] of Object.entries(core.dependencies)) {
@@ -20,7 +21,7 @@ await build({
   target: 'node24', bundle: true, platform: 'node', format: 'esm', packages: 'external',
   alias: {
     '@deepseek-ai/dsh-llm-pi-ai/src/config.ts': fileURLToPath(sdk),
-    '@openvulcan/vulcanskills/core': fileURLToPath(import.meta.resolve('@openvulcan/vulcanskills/core')),
+    'vulcanskills/core': fileURLToPath(import.meta.resolve('vulcanskills/core')),
   },
   banner: { js: '/*! @deepseek-ai/dsh-llm-pi-ai profile compiler\n' + license + '\n*/' },
 })
@@ -28,7 +29,7 @@ await build({
 // These are launched as child processes relative to the bundled skill runtime.
 // 两个子进程入口与打包后的运行时保持同目录。
 for (const file of ['node-worker.mjs', 'python-worker.py']) {
-  await copyFile(new URL(import.meta.resolve('@openvulcan/vulcanskills/workers/' + file)), root + '/lib/' + file)
+  await copyFile(new URL(import.meta.resolve('vulcanskills/workers/' + file)), root + '/lib/' + file)
 }
 
 // DialogPill is private to StatsPills. Export it only from the in-memory build,

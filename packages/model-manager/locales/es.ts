@@ -2,6 +2,13 @@ import type { en } from '../locales.ts'
 
 export const es: typeof en = {
   languageTag: 'es',
+  qwenLogin: 'Iniciar sesión con Account OAuth',
+  qwenHint: 'Usa la cuenta de esta clave y revisa los permisos. Las llamadas al modelo seguirán usando la clave API.',
+  qwenNotLinked: 'Inicia sesión para ver el uso del plan.',
+  qwenExpired: 'El permiso de consulta ha caducado. Vuelve a iniciar sesión.',
+  qwenNoPlan: 'No hay plan individual activo. Comprueba la cuenta.',
+  qwenDisconnect: 'Desvincular consulta de uso',
+  qwenStandard: 'Cupo estándar',
   menuEdit: 'Editar',
   menuUndo: 'Deshacer',
   menuRedo: 'Rehacer',

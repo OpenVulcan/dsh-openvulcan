@@ -295,9 +295,6 @@ importers:
       '@earendil-works/pi-ai':
         specifier: 1.11.0
         version: 1.11.0(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.23.4)(zod@4.6.6)
-      '@openvulcan/vulcanskills':
-        specifier: 0.1.1
-        version: 0.1.1
       '@types/node':
         specifier: ^24.0.0
         version: 24.19.5
@@ -319,6 +316,9 @@ importers:
       typescript:
         specifier: ~5.9.3
         version: 5.9.3
+      vulcanskills:
+        specifier: 0.1.2
+        version: 0.1.2
 
   packages/openvulcan:
     dependencies:
@@ -1657,11 +1657,6 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@openvulcan/vulcanskills@0.1.1':
-    resolution: {integrity: sha512-I6isYjl5iT7p2FO4d3yNCPv5H0PpDsR8L6p40XLfWQIQR7XwvEiY3+6BmNB9I27JNkrfbpDH2rm40S9e2s6qhA==}
-    engines: {dsh: '>=0.2.2-rc.3 <0.3.0 || >=0.2.3-alpha.2 <0.3.0 || 0.4.0-rc.1', node: '>=24'}
-    hasBin: true
-
   '@protobufjs/aspromise@1.1.2':
     resolution: {integrity: sha512-j+gKExEuLmKwvz3OgROXtrJ2UG2x8Ch2YZUxahh+s1F2HZ+wAceUNLkvy6zKCPVRkU++ZWQrdxsUeQXmcg4uoQ==}
 
@@ -2159,6 +2154,11 @@ packages:
   vary@1.1.2:
     resolution: {integrity: sha512-BNGbWLfd0eUPabhkXUVm0j8uuvREyTh5ovRa/dyow/BqAbZJyC+5fU+IzQOzmAKzYqYRAISoRhdQr3eIZ/PXqg==}
     engines: {node: '>= 0.8'}
+
+  vulcanskills@0.1.2:
+    resolution: {integrity: sha512-LVMh99nuyqUS4IAS2I7MQtUN3DIWVfxF5utlDflASQk3KXsNFuY+lAZgt3zLus8RGYlC9gYZVIxR9toVFRCegA==}
+    engines: {dsh: '>=0.2.2-rc.3 <0.3.0 || >=0.2.3-alpha.2 <0.3.0 || 0.4.0-rc.1', node: '>=24'}
+    hasBin: true
 
   web-streams-polyfill@3.3.3:
     resolution: {integrity: sha512-d2JWLCivmZYTSIoge9MsgFCZrt571BikcWGYkjC1khllbTeDlGqZ2D8vD8E/lJa8WGWbb7Plm8/XJYV7IJHZZw==}
@@ -3433,16 +3433,6 @@ snapshots:
   '@koromix/koffi-win32-x64@3.1.1':
     optional: true
 
-  '@openvulcan/vulcanskills@0.1.1':
-    dependencies:
-      ajv: 8.20.0
-      fflate: 0.8.4
-      proper-lockfile: 4.1.2
-      semver: 7.8.6
-      smol-toml: 1.9.1
-      tar: 7.5.24
-      yaml: 2.9.1
-
   '@protobufjs/aspromise@1.1.2': {}
 
   '@protobufjs/base64@1.1.2': {}
@@ -3981,6 +3971,16 @@ snapshots:
   undici@8.12.4: {}
 
   vary@1.1.2: {}
+
+  vulcanskills@0.1.2:
+    dependencies:
+      ajv: 8.20.0
+      fflate: 0.8.4
+      proper-lockfile: 4.1.2
+      semver: 7.8.6
+      smol-toml: 1.9.1
+      tar: 7.5.24
+      yaml: 2.9.1
 
   web-streams-polyfill@3.3.3: {}
 

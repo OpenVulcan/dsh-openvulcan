@@ -55,10 +55,12 @@ export async function checkSkills({ browser, home, web, button, modelButton, clo
       await transfer(panel.locator('form'), 'skills-package-progress')
       await codekit.waitFor()
       assert.equal(state()['openvulcan.codekit'].version, previous)
+      assert.equal(state()['openvulcan.codekit'].source.name, '@openvulcan/vulcanskills-codekit')
       await button(codekit, 'Check for updates').click()
       await button(codekit, /^Update ·/).click({ timeout: 35000 })
       await transfer(codekit, 'skills-update-progress')
       assert.notEqual(state()['openvulcan.codekit'].version, previous)
+      assert.equal(state()['openvulcan.codekit'].source.name, 'vulcanskills-codekit')
       await expand(codekit)
       await button(codekit, 'Remove').click()
       await button(codekit.locator('.ov-sk-confirm'), 'Remove').click()
@@ -200,7 +202,7 @@ export async function checkSkills({ browser, home, web, button, modelButton, clo
     await web(browser, async page => {
       await modelButton(page).waitFor({ timeout: 35000 })
       await shortcut(page).click()
-      await page.locator('[data-ov-skills] [role=alert] code').filter({ hasText: /^@openvulcan\/vulcan-?skills$/ }).waitFor()
+      await page.locator('[data-ov-skills] [role=alert] code').filter({ hasText: /^(?:vulcanskills|@openvulcan\/vulcan-?skills)$/ }).waitFor()
     })
   }
 }

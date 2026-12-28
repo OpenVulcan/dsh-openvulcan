@@ -6,6 +6,7 @@ import { createHash, generateKeyPairSync, sign } from 'node:crypto'
 import assert from 'node:assert/strict'
 
 import { imageAPI, imageTurn, toolRequest } from './images-upstream.mjs'
+import { qwenFixture } from './qwen-upstream.mjs'
 
 const home = process.env.DSH_HOME
 const plan = 'https://api.openai.com/v1'
@@ -220,6 +221,7 @@ let designAttempt = 0
 const designDevices = 'https://amr-api.open-design.ai/api/v1/cli/device-authorizations'
 globalThis.fetch = async (input, init) => {
   const url = input instanceof Request ? input.url : String(input)
+  if (/^https:\/\/[^/]+\.qianwenai\.com\//.test(url)) return qwenFixture(new URL(url), init)
   if (url === 'https://amr-api.open-design.ai/api/v1/wallet/balance' ||
       url === 'https://amr-api.open-design.ai/api/v1/workspaces/fixture/billing/preflight') {
     const scope = { workspaceId: 'fixture', workspaceMemberId: 'member' }
@@ -379,13 +381,13 @@ globalThis.fetch = async (input, init) => {
       choices: [{ index: 0, ...chunk }], ...(chunk.finish_reason && { usage }) }) + '\n\n').join('') + 'data: [DONE]\n\n',
     { headers: { 'Content-Type': 'text/event-stream' } })
   }
-  if (url.startsWith('https://registry.npmjs.org/@openvulcan%2fmodels')) {
+  if (url.startsWith('https://registry.npmjs.org/openvulcan-models')) {
     const { index } = JSON.parse(readFileSync(new URL('../packages/model-catalog/builtin.json', import.meta.url)))
     assert.equal(new Headers(init?.headers).has('authorization'), false)
-    assert.equal(url, 'https://registry.npmjs.org/@openvulcan%2fmodels/latest')
+    assert.equal(url, 'https://registry.npmjs.org/openvulcan-models/latest')
     if (++catalogChecks === 1) return Response.json({ error: 'Not found' }, { status: 404 })
     const [year, month, day, rev] = index.version.split('.')
-    return Response.json({ name: '@openvulcan/models', version: [year, Number(month + day), rev].join('.'),
+    return Response.json({ name: 'openvulcan-models', version: [year, Number(month + day), rev].join('.'),
       openvulcanCatalog: JSON.stringify(index) })
   }
   if (!/^https?:\/\/([^/]+\.)?(openai\.com|chatgpt\.com)(\/|$)/.test(url)) return native(input, init)

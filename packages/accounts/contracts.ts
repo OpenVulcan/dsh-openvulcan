@@ -48,11 +48,21 @@ export const usagePath = accountPath + '/usage'
 export const platformUsage = {
   providerId: platformId, protocol: 'dsh-account', card: 'balance', bar: 'balance', refreshSeconds: 300,
 } as const
-export type AccountUsageSpec = UsageSpec | typeof platformUsage
+// Management grants are host-owned. Catalog updates cannot change their destination.
+// 管理授权由宿主持有，清单更新不能改变凭据发送地址。
+export const qwenUsage = {
+  providerId: 'qwen-token-plan-individual-cn', protocol: 'qianwen-personal', card: 'windows', bar: 'tightest', refreshSeconds: 300,
+} as const
+export type AccountUsageSpec = UsageSpec | typeof platformUsage | typeof qwenUsage
+export function qwenPersonal(source?: Pick<AccountSource, 'id' | 'tokenPlan' | 'endpoint'>) {
+  return source?.id === qwenUsage.providerId && source.tokenPlan === true &&
+    source.endpoint === 'https://token-plan.maas.qianwenaiapi.com'
+}
 export interface Quota {
   accountName?: string
   bonusWallets?: { amount: string; currency: string }[]
   plan?: string
+  planExpires?: number
   partial?: boolean
   credits?: string
   observed: number
@@ -64,6 +74,7 @@ export interface Quota {
     remaining?: number
     amount?: string
     total?: string
+    standardCredits?: number
     used?: string
     unit?: 'USD' | 'requests' | 'credits'
     unlimited?: boolean
@@ -116,6 +127,7 @@ export function signInMethod(source: AccountSource) {
 
 export interface Challenge {
   id: string
+  usage?: true
   addition?: { provider: string; label: string }
   url?: string
   message?: string
@@ -130,4 +142,5 @@ export interface AccountDirectory {
   accounts: AccountRow[]
   challenge?: Challenge
   failed?: string
+  usageFailure?: { id: string; reason: 'loginFailed' | 'timeout' | 'qwenNoPlan' }
 }

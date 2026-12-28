@@ -17,7 +17,7 @@
 | [VulcanSkills](codekit-and-skills.md) | 安装和管理 CodeKit 及第三方技能，设置工具调用方式和指引 | 停止提供技能工具和指引，保留已安装的技能 |
 | Vulcan 主题 | 全局配色、直角和原版 Vulcan Code 样式 | 恢复 Harness 外观，模型管理可以继续使用 |
 
-插件列表和详情显示 **OpenVulcan**，安装名仍为 `@openvulcan/dsh-openvulcan`。主控没有二级设置入口。管理模型请使用「设置 → 模型服务」，切换外观请使用「设置 → 通用设置」。界面和授权回调跟随 DSH 的中文、英文、日文、德文、西班牙文、法文、葡萄牙文和俄文设置。
+插件列表和详情显示 **OpenVulcan**，推荐安装名为 `dsh-openvulcan`。主控没有二级设置入口。管理模型请使用「设置 → 模型服务」，切换外观请使用「设置 → 通用设置」。界面和授权回调跟随 DSH 的中文、英文、日文、德文、西班牙文、法文、葡萄牙文和俄文设置。
 
 选用 Vulcan 主题后，Windows、Linux 和宽屏网页共用工作区布局。左侧窄栏保留会话、插件、自动化任务及其他已固定的面板，底部可以打开设置和账号菜单。收起项目列表后，窄栏还提供添加工作区和搜索会话的快捷入口。
 
@@ -158,22 +158,24 @@ OpenCode Go 的补充模型与原有模型共用一张账号卡片，不单列 O
 
 需要 DeepSeek Harness 0.4.0-rc.1 或更高版本。请先核对目标 Web 或 Desktop 随附的 DSH 版本。0.3.x 和 0.4.0-alpha 系列不再支持安装新插件。原先使用 0.1.16 的用户请先升级宿主，再升级插件。
 
-首次安装时，可在「插件 → 添加插件」填写 `@openvulcan/dsh-openvulcan`，核对包名和版本后安装。也可选择下面的命令行方式。
+新装只需短包。已有 `@openvulcan/dsh-openvulcan` 的用户可以原地更新，同版本的两个包共用插件标识和配置。切换时先安装短包，确认设置后再移除旧包。混装时 DSH 可能列出两个安装项，保留一个即可。
+
+首次安装时，可在「插件 → 添加插件」填写 `dsh-openvulcan`，核对包名和版本后安装。也可选择下面的命令行方式。
 
 使用 Web 端时，先退出当前 Web 实例，在原配置上安装或升级插件。
 
 ~~~powershell
-dsh plugin --profile web add "@openvulcan/dsh-openvulcan@latest"
+dsh plugin --profile web add "dsh-openvulcan@latest"
 dsh web
 ~~~
 
 使用 Desktop 时，请退出应用，用随附的 DSH CLI 执行以下命令，再重新打开 Desktop。桌面端和 Web 端的插件配置相互独立。
 
 ~~~powershell
-dsh plugin --profile desktop add "@openvulcan/dsh-openvulcan@latest"
+dsh plugin --profile desktop add "dsh-openvulcan@latest"
 ~~~
 
-如果刚发布的版本还没有出现在当前下载源，可将命令中的 `@latest` 替换为确切版本号，例如 `@0.1.44`。离线安装时，将包名替换为带 `file:` 前缀的插件归档绝对路径。
+如果刚发布的版本还没有出现在当前下载源，可将命令中的 `@latest` 替换为确切版本号，例如 `@0.1.45`。离线安装时，将包名替换为带 `file:` 前缀的插件归档绝对路径。
 
 「入口模型设置」控制同一服务入口下所有账号可见的对话模型。关闭的模型只在入口设置内保留，恢复后继续沿用各账号的选择。单独关闭账号下的模型仍可从该账号列表重新开启。
 
@@ -308,7 +310,7 @@ MiniMax 国内版、国际版的密钥和账号分别管理。API 调用可能�
 
 - 启动时在后台从 npm 公共仓库检查已安装清单，之后每次自动检查结束 6 小时后再次检查。点击「下载更新」可手动更新，或用「安装清单」获取新增的兼容供应商。网络故障时继续使用已验证的数据。
 - 离线时，使用「导入清单文件」选择发布包中的签名 JSON。程序验证内置公钥、目录、版本和供应商文件摘要后再启用。供应商清单不能引入脚本或更换登录地址。
-- npm 发布后也可运行 `npx @openvulcan/models@latest list`、`check` 或 `update openai`。将 `DSH_HOME` 指向同一配置根目录，默认是 `~/.dsh`。重新进入模型目录即可读取缓存。主插件不运行 npx，也不使用账号凭据请求 npm。
+- npm 发布后也可运行 `npx openvulcan-models@latest list`、`check` 或 `update openai`。将 `DSH_HOME` 指向同一配置根目录，默认是 `~/.dsh`。重新进入模型目录即可读取缓存。主插件不运行 npx，也不使用账号凭据请求 npm。
 - 新增的兼容对话模型在已配置的维护入口中默认启用，沿用入口和账号的开关。新增多模态模型默认勾选，更新保留现有选择，不会发起计费调用。
 
 ## 多账号管理
@@ -372,7 +374,7 @@ ChatGPT 套餐的每个 `/v1/responses` 请求都启用 [context_management](htt
 卸载前请切换到其他可用模型、恢复模型开关和窗口默认值并断开 ChatGPT 连接。Harness 会保留用户主动设置的默认模型、配置覆盖项及未移除的凭据。断开连接后仍会保留安装 UUID 及已注册账号的身份映射。退出 Web 实例后执行以下命令。
 
 ~~~powershell
-dsh plugin --profile web remove @openvulcan/dsh-openvulcan
+dsh plugin --profile web remove dsh-openvulcan
 ~~~
 
 ## 结构与验证
@@ -391,6 +393,11 @@ pnpm test
 pnpm pack:dsh
 pnpm exec playwright-core install chromium
 pnpm test:matrix
+pnpm test:matrix --packages
 ~~~
+
+短包和兼容包只维护一个版本号。运行 `pnpm pack:dsh` 一次生成两份归档和 `dist/dsh-pair.json`。短包内置相同的运行模块，两个包用相同的加载名和条目 ID，以便 DSH 继续识别用户设置。验证原地升级时，将旧的组织包归档放在 dist 并设置 `OV_UPGRADE_FROM` 为旧版本号，再运行 `pnpm test:matrix --packages`。
+
+`pnpm release:dsh` 只检查归档和线上版本。确认发布时运行 `pnpm release:dsh --publish`，按同一份清单依次上传两个包并核验公开下载。等待 npm 处理时可用 `pnpm release:dsh --verify` 单独复查。如果只有一个包发布成功，保留原归档再执行发布，已发布且摘要相同的包会跳过，版本相同但内容不同会停止。公开安装回归可设置 `OV_PUBLIC_PACKAGES=1` 后运行 `pnpm test:matrix --packages`。
 
 产物在 dist。矩阵脚本会将待验证的 Harness 版本安装到 .matrix，在系统临时目录新建隔离配置，通过 Chromium 测试实际安装包和原生界面。测试进程为 OAuth 和推理提供本地模拟响应，签名、回调、凭据持久化、网络请求组装和流式解析都由真实代码执行。测试服务不进入安装包，不需要真实账号。测试结果、请求结构摘要和截图保存在脚本输出的临时路径。可用 MATRIX_NODE 指向兼容的 Node 可执行文件，或用 node scripts/matrix.mjs 0.4.0-rc.1 测试指定版本。

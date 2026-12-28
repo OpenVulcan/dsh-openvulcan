@@ -6,7 +6,7 @@
 
 **在 DSH 桌面版和網頁版整理專案、切換模型與帳號，按需安裝程式碼工具。**
 
-[![npm](https://img.shields.io/npm/v/%40openvulcan%2Fdsh-openvulcan)](https://www.npmjs.com/package/@openvulcan/dsh-openvulcan)
+[![npm](https://img.shields.io/npm/v/dsh-openvulcan)](https://www.npmjs.com/package/dsh-openvulcan)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Issues](https://img.shields.io/github/issues/OpenVulcan/dsh-openvulcan)](https://github.com/OpenVulcan/dsh-openvulcan/issues)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](https://github.com/OpenVulcan/dsh-openvulcan/pulls)
@@ -28,8 +28,10 @@
 在 DSH 的外掛頁面選擇新增外掛，貼上下方的套件名稱。核對發行者和版本後確認安裝。
 
 ~~~text
-@openvulcan/dsh-openvulcan
+dsh-openvulcan
 ~~~
+
+兩個套件擇一安裝。已安裝 `@openvulcan/dsh-openvulcan` 的使用者可直接更新原套件，保留現有設定。
 
 OpenVulcan 是開源外掛，可直接使用現有的供應商帳號，無須註冊 OpenVulcan。可用模型、額度及費用由供應商決定。
 
@@ -109,7 +111,7 @@ Vulcan 版面在新增對話按鈕下方保留專案和對話搜尋欄，右側�
 完全結束桌面應用程式，使用隨附的 DSH 命令列工具安裝，然後重新開啟應用程式。
 
 ~~~sh
-dsh plugin --profile desktop add "@openvulcan/dsh-openvulcan@latest"
+dsh plugin --profile desktop add "dsh-openvulcan@latest"
 ~~~
 
 ### Web
@@ -117,7 +119,7 @@ dsh plugin --profile desktop add "@openvulcan/dsh-openvulcan@latest"
 先停止執行中的 DSH 網頁伺服器，再安裝外掛並重新啟動伺服器。
 
 ~~~sh
-dsh plugin --profile web add "@openvulcan/dsh-openvulcan@latest"
+dsh plugin --profile web add "dsh-openvulcan@latest"
 dsh web
 ~~~
 

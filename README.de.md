@@ -6,7 +6,7 @@
 
 **Projekte ordnen, Modelle und Konten wechseln und Coding-Tools in DSH auf dem Desktop und im Web ergänzen.**
 
-[![npm](https://img.shields.io/npm/v/%40openvulcan%2Fdsh-openvulcan)](https://www.npmjs.com/package/@openvulcan/dsh-openvulcan)
+[![npm](https://img.shields.io/npm/v/dsh-openvulcan)](https://www.npmjs.com/package/dsh-openvulcan)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Issues](https://img.shields.io/github/issues/OpenVulcan/dsh-openvulcan)](https://github.com/OpenVulcan/dsh-openvulcan/issues)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](https://github.com/OpenVulcan/dsh-openvulcan/pulls)
@@ -28,8 +28,10 @@ Benötigt wird **DSH 0.4.0-rc.1 oder neuer**.
 Wähle in der Plugin-Liste von DSH **Plugin hinzufügen** und füge den Paketnamen ein. Prüfe vor der Installation Herausgeber und Version.
 
 ~~~text
-@openvulcan/dsh-openvulcan
+dsh-openvulcan
 ~~~
+
+Installiere nur ein Paket. Wer bereits `@openvulcan/dsh-openvulcan` nutzt, kann es direkt aktualisieren und alle Einstellungen behalten.
 
 OpenVulcan ist ein quelloffenes Plugin. Du kannst deine vorhandenen Anbieterkonten verwenden und brauchst kein OpenVulcan-Konto. Modellzugriff, Kontingente und Preise legt der Anbieter fest.
 
@@ -109,7 +111,7 @@ Desktop und Web verwenden getrennte Plugin-Profile. Wähle den Befehl für deine
 Beende die App, führe den Befehl mit der mitgelieferten DSH-CLI aus und öffne die App wieder.
 
 ~~~sh
-dsh plugin --profile desktop add "@openvulcan/dsh-openvulcan@latest"
+dsh plugin --profile desktop add "dsh-openvulcan@latest"
 ~~~
 
 ### Web
@@ -117,7 +119,7 @@ dsh plugin --profile desktop add "@openvulcan/dsh-openvulcan@latest"
 Beende den laufenden DSH-Webserver, installiere das Plugin und starte den Server neu.
 
 ~~~sh
-dsh plugin --profile web add "@openvulcan/dsh-openvulcan@latest"
+dsh plugin --profile web add "dsh-openvulcan@latest"
 dsh web
 ~~~
 

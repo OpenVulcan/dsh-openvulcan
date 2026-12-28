@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { credentialKey, credentialRef, isCredentialRefName, normalizeApiKey, type CredentialProvider } from '@deepseek-ai/dsh-credentials'
 import { builtinProviders } from '@earendil-works/pi-ai/providers/all'
 import type { OAuthCredential } from '@earendil-works/pi-ai'
@@ -5,7 +6,7 @@ import { object } from '../provider-chatgpt/protocol.ts'
 import type { Source } from './native.ts'
 import { isMiniMax, miniMaxOrigins, miniMaxToken } from './minimax.ts'
 import { parseQuota } from './quota.ts'
-import { codexId, type Quota } from './contracts.ts'
+import { codexId, qwenPersonal, type Quota } from './contracts.ts'
 import { isolated, type Profile } from './store.ts'
 import { queryCommandCodeUsage, queryOpenDesignUsage } from './provider-usage.ts'
 
@@ -171,6 +172,16 @@ async function token(store: UsageStore, source: Source, profile: Profile | undef
   const key = normalizeApiKey(raw)
   if (!key.ok) throw new UsageLoginRequired()
   return key.value
+}
+
+// Bind locally to the exact inference credential. Only the management grant reaches Qianwen.
+// 仅在本地绑定推理凭据，查询时只发送管理授权。
+export async function qwenBinding(store: UsageStore, source: Source, profile: Profile | undefined, signal: AbortSignal) {
+  if (!qwenPersonal(source) || (profile && (profile.provider !== source.id || profile.binding !== source.binding))) {
+    throw new UsageLoginRequired()
+  }
+  const key = await token(store, source, profile, signal)
+  return createHash('sha256').update(JSON.stringify([profile?.id ?? source.id, source.binding, key])).digest('hex')
 }
 
 async function openDesignControl(store: UsageStore, source: Source, profile: Profile | undefined) {

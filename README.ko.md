@@ -6,7 +6,7 @@
 
 **DSH 데스크톱과 웹에서 프로젝트를 정리하고 모델과 계정을 전환하며 필요한 개발 도구를 추가하세요.**
 
-[![npm](https://img.shields.io/npm/v/%40openvulcan%2Fdsh-openvulcan)](https://www.npmjs.com/package/@openvulcan/dsh-openvulcan)
+[![npm](https://img.shields.io/npm/v/dsh-openvulcan)](https://www.npmjs.com/package/dsh-openvulcan)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Issues](https://img.shields.io/github/issues/OpenVulcan/dsh-openvulcan)](https://github.com/OpenVulcan/dsh-openvulcan/issues)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](https://github.com/OpenVulcan/dsh-openvulcan/pulls)
@@ -28,8 +28,10 @@
 DSH 플러그인 화면에서 **Add plugin**을 선택하고 아래 패키지 이름을 붙여 넣으세요. 게시자와 버전을 확인한 후 설치하세요.
 
 ~~~text
-@openvulcan/dsh-openvulcan
+dsh-openvulcan
 ~~~
+
+한 패키지만 설치하세요. 기존 `@openvulcan/dsh-openvulcan` 사용자는 설정을 유지하면서 그대로 업데이트할 수 있습니다.
 
 OpenVulcan은 오픈 소스 플러그인입니다. 별도의 OpenVulcan 가입 없이 기존 공급자 계정을 사용하세요. 모델 이용 범위와 한도, 요금은 공급자가 정합니다.
 
@@ -109,7 +111,7 @@ ChatGPT 요금제, OpenAI API, Codex 구독을 별도로 관리합니다. 채팅
 앱을 완전히 종료하고 데스크톱 앱에 포함된 DSH CLI에서 다음 명령을 실행한 뒤 앱을 다시 여세요.
 
 ~~~sh
-dsh plugin --profile desktop add "@openvulcan/dsh-openvulcan@latest"
+dsh plugin --profile desktop add "dsh-openvulcan@latest"
 ~~~
 
 ### Web
@@ -117,7 +119,7 @@ dsh plugin --profile desktop add "@openvulcan/dsh-openvulcan@latest"
 실행 중인 DSH 웹 서버를 중지한 뒤 플러그인을 설치하고 서버를 다시 시작하세요.
 
 ~~~sh
-dsh plugin --profile web add "@openvulcan/dsh-openvulcan@latest"
+dsh plugin --profile web add "dsh-openvulcan@latest"
 dsh web
 ~~~
 

@@ -4,7 +4,7 @@ import { mkdir } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import { catalogSnapshot, dispatcherName, providerName, ManagedSkills, SkillRuntime,
-  createSystemSkillStartup, SkillError } from '@openvulcan/vulcanskills/core'
+  createSystemSkillStartup, SkillError } from 'vulcanskills/core'
 import { executeNative } from '../../skills/native-execution.mjs'
 
 import { exposeFeature } from './feature.ts'
@@ -84,7 +84,7 @@ export function apply(ctx, config = {}) {
   // Only a separately mounted DSH bundle can compete with the embedded runtime.
   // 仅独立挂载的 DSH 插件会与内置运行时冲突，构建依赖不在启动清单内。
   const standalone = ctx.profileContext.startedBundles.find(name =>
-    name === '@openvulcan/vulcanskills' || name === '@openvulcan/vulcan-skills')
+    name === 'vulcanskills' || name === '@openvulcan/vulcanskills' || name === '@openvulcan/vulcan-skills')
   if (standalone) {
     manage(ctx, store, async () => [], standalone)
     return

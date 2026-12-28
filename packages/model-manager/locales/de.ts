@@ -2,6 +2,13 @@ import type { en } from '../locales.ts'
 
 export const de: typeof en = {
   languageTag: 'de',
+  qwenLogin: 'Account OAuth-Anmeldung',
+  qwenHint: 'Mit dem Konto dieses Schlüssels anmelden und die Berechtigungen prüfen. Modellaufrufe nutzen weiterhin den API-Schlüssel.',
+  qwenNotLinked: 'Zur Abfrage der Nutzung anmelden.',
+  qwenExpired: 'Zugriff abgelaufen. Bitte erneut anmelden.',
+  qwenNoPlan: 'Kein aktiver Einzeltarif. Bitte Konto prüfen.',
+  qwenDisconnect: 'Nutzungszugriff trennen',
+  qwenStandard: 'Standardkontingent',
   menuEdit: 'Bearbeiten',
   menuUndo: 'Rückgängig',
   menuRedo: 'Wiederholen',

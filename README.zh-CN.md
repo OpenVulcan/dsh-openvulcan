@@ -6,7 +6,7 @@
 
 **在 DSH 桌面端和网页端整理项目、切换模型与账号，按需安装代码工具。**
 
-[![npm](https://img.shields.io/npm/v/%40openvulcan%2Fdsh-openvulcan)](https://www.npmjs.com/package/@openvulcan/dsh-openvulcan)
+[![npm](https://img.shields.io/npm/v/dsh-openvulcan)](https://www.npmjs.com/package/dsh-openvulcan)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Issues](https://img.shields.io/github/issues/OpenVulcan/dsh-openvulcan)](https://github.com/OpenVulcan/dsh-openvulcan/issues)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](https://github.com/OpenVulcan/dsh-openvulcan/pulls)
@@ -28,8 +28,10 @@
 在 DSH 中打开「插件 → 添加插件」，将下面的包名粘贴到「包名或地址」。核对发布者和版本后确认安装。
 
 ~~~text
-@openvulcan/dsh-openvulcan
+dsh-openvulcan
 ~~~
+
+两个包任选其一。已安装 `@openvulcan/dsh-openvulcan` 的用户可以直接在原包上更新，保留现有设置。
 
 OpenVulcan 是开源插件。你可以直接使用已有的供应商账号，无需注册 OpenVulcan。可用模型、额度和费用由供应商决定。
 
@@ -109,7 +111,7 @@ ChatGPT 套餐、OpenAI API 和 Codex 订阅分别管理。会话里可以切换
 完全退出桌面端，用它随附的 DSH 命令行工具安装，然后重新打开应用。
 
 ~~~sh
-dsh plugin --profile desktop add "@openvulcan/dsh-openvulcan@latest"
+dsh plugin --profile desktop add "dsh-openvulcan@latest"
 ~~~
 
 ### Web
@@ -117,7 +119,7 @@ dsh plugin --profile desktop add "@openvulcan/dsh-openvulcan@latest"
 先停止正在运行的 DSH Web 服务，再安装并启动。
 
 ~~~sh
-dsh plugin --profile web add "@openvulcan/dsh-openvulcan@latest"
+dsh plugin --profile web add "dsh-openvulcan@latest"
 dsh web
 ~~~
 

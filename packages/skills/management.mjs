@@ -1,4 +1,4 @@
-import { registries, sourceOf, setPackageMode } from '@openvulcan/vulcanskills/core'
+import { registries, sourceOf, setPackageMode } from 'vulcanskills/core'
 import { endpoint } from './contracts.ts'
 import { installResponse, progressType } from './progress.ts'
 

@@ -1,3 +1,16 @@
+# dsh-openvulcan 0.1.45 · DSH 0.4.0-rc.1
+
+| npm 安装名 | 版本 | SHA-256 |
+| --- | --- | --- |
+| `dsh-openvulcan` | 0.1.45 | `dff3f46c53bbbc04d7ca2eb826955c717308848dd15d88d5719a6d206fd39eb1` |
+| `@openvulcan/dsh-openvulcan` | 0.1.45 | `77a87b196e9cfc31c792bbd032bd745cd76181b4666443a6afce7e58b016d02f` |
+
+- 类型检查与 230 项测试通过。使用 npm 上的 `vulcanskills@0.1.2` 构建，内置签名目录 `2026.12.28.7`，后续从 `openvulcan-models` 获取更新。
+- 两个 npm 包的公开归档与本地发布包逐字节一致。在隔离的 DSH Web 配置中分别通过本地包和公开源验证了从兼容包 0.1.44 原地升级、两种混装顺序、分别卸载和单独重装短包。只输入 `dsh-openvulcan` 即可安装。主题和阅读宽度保留，侧栏和设置入口均只有一份。全部卸载后，DSH 在读取保留的设置时可能提示缺少对应条目，重装后设置重新生效。
+- 从 `@openvulcan/vulcanskills-codekit@0.1.1` 升级到短包 `vulcanskills-codekit@0.1.2`，并验证官方技能全新安装、重启后模式保留和独立运行器冲突提示。
+- 使用模拟服务验证千问 Token Plan 中国个人版的 Account OAuth 用量授权、取消、重启、解除关联和替换 API Key 后的账号隔离。没有使用真实账号发起推理。
+- Windows x64 下的 DSH Web 完整回归通过，覆盖原生模型切换、手动与自动压缩、重启恢复、多模态选择、主题切换和卸载后恢复原生界面。macOS 仅在 Chromium 中模拟布局。
+
 # dsh-openvulcan 0.1.44 · DSH 0.4.0-rc.1
 
 发布包 `@openvulcan/dsh-openvulcan@0.1.44`，SHA-256 为 `2d05345ca814009e1bb7805850c58c7c446dbeacb2c42f15ac9e6b330777845c`。内置签名目录 `2026.12.28.6`、基元律动 `1.0.0`、MiniMax `1.1.1` 和 Qwen `1.0.2`。
