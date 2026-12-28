@@ -36,13 +36,14 @@ import stepfun from './icons/stepfun.svg'
 import typesafe from './icons/typesafe.svg'
 import tavily from './icons/tavily.svg'
 import design from './icons/open-design.svg'
+import tokenrhythm from './icons/tokenrhythm.svg'
 
 // Bundle vetted icons locally. Never load provider-supplied markup or remote URLs.
 // 内置经过核对的本地图标，不加载供应商传入的标记或远程地址。
 const icons: Record<string, string> = { openai, [codexId]: codex, deepseek, anthropic, google,
   'google-vertex': vertex, moonshotai, minimax, qwen, 'qwen-token-plan': qwen, xiaomi, xai, zai,
   'opencode-go': go, 'cloudflare-ai-gateway': cloudflare, 'cloudflare-workers-ai': cloudflare,
-  openrouter, tavily, stepfun, typesafe, 'open-design': design,
+  openrouter, tavily, stepfun, typesafe, tokenrhythm, 'open-design': design,
   'amazon-bedrock': amazonBedrock, 'ant-ling': antLing, azure, baseten, cerebras, cloudflare,
   fireworks, 'github-copilot': githubCopilot, groq, huggingface, meta, mistral,
   nvidia, together, 'vercel-ai-gateway': vercelAiGateway, opencode, radius, commandcode,

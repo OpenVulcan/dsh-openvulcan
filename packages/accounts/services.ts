@@ -21,6 +21,7 @@ const services: Service[] = [
   { owner: 'stepfun', id: 'stepfun-plan-cn', name: 'Step Plan · CN', baseURL: 'https://api.stepfun.com/step_plan/v1', apis: [chat] },
   { owner: 'stepfun', id: 'stepfun-plan-global', name: 'Step Plan · Global', baseURL: 'https://api.stepfun.ai/step_plan/v1', apis: [chat] },
   { owner: 'tavily', id: 'tavily', name: 'Tavily', baseURL: 'https://api.tavily.com', apis: [] },
+  { owner: 'tokenrhythm', id: 'tokenrhythm', name: 'Token Rhythm · 基元律动', baseURL: 'https://tokenrhythm.studio/v1', apis: [chat] },
 ]
 export type Gateway = Service & { models: ModelSpec[] }
 

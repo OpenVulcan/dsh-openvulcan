@@ -489,7 +489,7 @@ for (const service of services) {
   const { adapter } = nativeAccount(ctx, row, service, { read: async () => auth }, new AbortController().signal)
   const offered = await adapter.listModels(row.id)
   assert.deepEqual(new Set(offered.map(m => m.id)), new Set(service.gateway.models.map(m => m.id)))
-  const checkAll = ['stepfun', 'open-design', 'qwen'].includes(service.gateway.owner)
+  const checkAll = ['stepfun', 'open-design', 'qwen', 'tokenrhythm'].includes(service.gateway.owner)
   const candidates = checkAll ? service.gateway.models : new Map(service.gateway.models.map(m => [m.api, m])).values()
   for (const model of candidates) {
     const seen = []
