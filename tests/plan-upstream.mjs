@@ -216,8 +216,23 @@ function sse(events) {
     { headers: { 'content-type': 'text/event-stream', 'x-codex-turn-state': 'fixture-state' } })
 }
 
+let designAttempt = 0
+const designDevices = 'https://amr-api.open-design.ai/api/v1/cli/device-authorizations'
 globalThis.fetch = async (input, init) => {
   const url = input instanceof Request ? input.url : String(input)
+  if (url === designDevices) {
+    const deviceId = 'design-' + ++designAttempt
+    return Response.json({ status: 'pending', deviceId, deviceSecret: 'private-fixture', userCode: 'OV-DESIGN',
+      activationUrl: 'https://open-design.ai/cloud/cli/activate?deviceId=' + deviceId + '&userCode=OV-DESIGN',
+      expiresAt: new Date(Date.now() + 60000).toISOString(), pollIntervalSeconds: 3 })
+  }
+  if (url.startsWith(designDevices + '/')) {
+    assert.deepEqual(await new Request(input, init).json(), { deviceSecret: 'private-fixture' })
+    if (url.endsWith('/design-1/token')) return Response.json({ status: 'pending' })
+    if (url.endsWith('/design-2/token')) return Response.json({ status: 'denied' })
+    return Response.json({ status: 'approved', user: { id: 'fixture', email: 'fixture@example.invalid' },
+      controlKey: 'fixture-wallet', runtimeKey: 'fixture-inference' })
+  }
   if (url === 'https://platform.stepfun.com/api/stdhttp/v1/cli-login/init') {
     const request = new Request(input, init)
     assert.equal((await request.json()).profile, 'step_plan')

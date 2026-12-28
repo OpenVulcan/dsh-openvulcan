@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { SettingsNamespaceView } from '@deepseek-ai/dsh-settings/types'
 import type { AccountDirectory, AccountSource } from '../accounts/contracts.ts'
-import { platformId, isStepPlan } from '../accounts/contracts.ts'
+import { platformId, isStepPlan, signInMethod } from '../accounts/contracts.ts'
 import { planId } from '../provider-chatgpt/contracts.ts'
 import { profileOptions, type ModelRemote, type Profile, type SettingsSchema } from '../harness/providers.ts'
 import type { availableEntries } from './brands.ts'
@@ -36,7 +36,7 @@ export function Providers(props: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [busy, lock] = useState(false)
   const [familyId, setFamily] = useState(props.family)
-  const [device, setDevice] = useState(false)
+  const [authorize, setAuthorize] = useState(false)
   const [loginId, track] = useState<string>()
   const [planDraft, setPlanDraft] = useState<string | null>(null)
   const addition = usePlan(planDraft)
@@ -48,12 +48,11 @@ export function Providers(props: Props) {
   const [adding, add] = useState(props.account)
   const source = info?.sources.find(s => s.id === target)
   const managed = adding ?? (source?.managed || source?.id === platformId ||
-    (!initial && source?.deviceLogin) ? source : undefined)
+    (!initial && (source?.deviceLogin || (source?.oauth && !source.key))) ? source : undefined)
   const pending = managed && info?.challenge?.addition?.provider === managed.id ? info.challenge : undefined
-  const hasDeviceLogin = managed?.deviceLogin
-  const useDevice = hasDeviceLogin && device
-  const step = managed && isStepPlan(managed.id)
-  const requiresKey = managed?.key && (hasDeviceLogin ? !device : !managed.interactive && !managed.oauth)
+  const method = managed && signInMethod(managed)
+  const login = managed && (!managed.key || authorize) ? method : undefined
+  const requiresKey = managed?.key && !login
   const chat = !managed && target === planId
   const row = target ? profiles.get(target) : undefined
   // Freeze the form's settings revision when the user selects an entry.
@@ -95,7 +94,7 @@ export function Providers(props: Props) {
     if (pending?.addition) {
       track(pending.id)
       setLabel(pending.addition.label)
-      setDevice(true)
+      setAuthorize(true)
     } else if (loginId && info) {
       const saved = info.accounts.find(a => a.id === loginId && a.ready)
       if (saved) done(saved.provider, false, saved.id)
@@ -124,7 +123,7 @@ export function Providers(props: Props) {
     track(undefined)
     setLabel('')
     setKey('')
-    setDevice(false)
+    setAuthorize(false)
     fail(false)
   }
   function dismiss() {
@@ -182,7 +181,7 @@ export function Providers(props: Props) {
       <AccountControls t={t} plan={addition} />
     </fieldset> : pending?.addition ? <fieldset className="ov-account-login" disabled={busy}>
       <strong>{pending.addition.label}</strong>
-      <Login view={pending} t={t} run={async body => {
+      <Login key={pending.step} view={pending} t={t} run={async body => {
         if (busy) return false
         lock(true)
         fail(false)
@@ -205,7 +204,7 @@ export function Providers(props: Props) {
       try {
         const request = accounts({ action: 'add', provider: managed.id, binding: managed.binding,
           ...(managed.id === planId && { owner: planOwner, language: t('languageTag') }),
-          label, method: useDevice ? 'oauth' : undefined, key: managed.key && !useDevice && key ? key : undefined })
+          label, method: login, key: requiresKey ? key : undefined })
         setKey('')
         const next = await request
         if (managed.id === planId) {
@@ -215,37 +214,40 @@ export function Providers(props: Props) {
           window.open(url, '_blank', 'noopener,noreferrer')
           return
         }
-        if (useDevice) {
-          if (next.challenge?.addition?.provider !== managed.id) throw new Error('Device sign-in unavailable.')
+        if (login) {
+          if (next.challenge?.addition?.provider !== managed.id) throw new Error('Provider sign-in unavailable.')
           track(next.challenge.id)
           props.onLogin(next)
           return
         }
-        const row = next.accounts.find(a => a.provider === managed.id && a.label === label.trim())
-        done(managed.id, false, row?.id)
+        const row = next.accounts.find(a => a.provider === managed.id && a.label === label.trim() && a.ready)
+        if (!row) throw new Error('Account not ready.')
+        done(managed.id, false, row.id)
       } catch { fail(true) }
       finally { lock(false) }
     }}>
       <p>{managed.endpoint}</p>
-      {hasDeviceLogin && <div className="ov-actions ov-methods">
-        <button type="button" disabled={busy} aria-pressed={!device} onClick={() => setDevice(false)}>{t('accountKey')}</button>
-        <button type="button" disabled={busy} aria-pressed={device} onClick={() => { setDevice(true); setKey('') }}>{t(step ? 'stepLogin' : 'deviceLogin')}</button>
+      {managed.key && method && <div className="ov-actions ov-methods">
+        <button type="button" disabled={busy} aria-pressed={!authorize} onClick={() => setAuthorize(false)}>{t('accountKey')}</button>
+        <button type="button" disabled={busy} aria-pressed={authorize} onClick={() => { setAuthorize(true); setKey('') }}>
+          {managed.deviceLogin ? t(isStepPlan(managed.id) ? 'stepLogin' : 'deviceLogin') : method === 'oauth' ? 'OAuth' : t('accountLogin')}
+        </button>
       </div>}
-      <p>{t(useDevice ? (step ? 'stepHint' : 'codeHint') : managed.key ? 'serviceKey' : 'serviceLogin')}</p>
+      <p>{t(requiresKey ? 'serviceKey' : managed.deviceLogin && !isStepPlan(managed.id) ? 'codeHint' : 'serviceLogin')}</p>
       <label>{t('accountLabel')}
         <input autoComplete="off" value={label} onChange={e => setLabel(e.target.value)}
           required maxLength={48} disabled={busy} />
       </label>
-      {managed.key && !useDevice && <label>{t('accountKey')}
-        <input type="password" autoComplete="off" required={requiresKey} value={key}
+      {requiresKey && <label>{t('accountKey')}
+        <input type="password" autoComplete="off" required value={key}
           onChange={e => setKey(e.target.value)} disabled={busy} />
       </label>}
       <div className="ov-actions">
         <button className="ov-primary" type="submit" disabled={busy || !label.trim() || (requiresKey && !key.trim())}>
-          {t(useDevice || managed.id === planId ? 'accountContinue' : 'addAccount')}</button>
+          {t(login || managed.id === planId ? 'accountContinue' : 'addAccount')}</button>
       </div>
       {failed ? <p role="alert">{t('accountFail')}</p> :
-        loginId && info?.failed === loginId && useDevice && <p role="alert">{t('loginFailed')}</p>}
+        loginId && info?.failed === loginId && login && <p role="alert">{t('loginFailed')}</p>}
     </form> : chat ? <AccountControls t={t} plan={plan} />
       : <>
         {source && !initial && <div className="ov-actions">

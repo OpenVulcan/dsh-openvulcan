@@ -146,6 +146,12 @@ function attachmentOptions(ctx: Context) {
   return { resolveAttachments: () => ctx.get('attachments'), resolveImageAccess }
 }
 
+export function accountProfile(source: Source) {
+  const resolved = source.gateway ? compileGateway(source.gateway) : resolveProfiles({ [source.id]: source.config }).get(source.id)
+  if (!resolved?.piProvider) throw new Error('Unavailable account profile.')
+  return resolved
+}
+
 export function nativeAccount(ctx: Context, row: Profile, source: Source, store: CredentialStore, signal: AbortSignal) {
   const { id } = row
   const displayName = source.name + ' · ' + row.label
@@ -214,9 +220,8 @@ export function nativeAccount(ctx: Context, row: Profile, source: Source, store:
   // Compile under the original id to retain the exact protocol, model overrides
   // and limits. Only the registration and credential address belong to the alias.
   // 按原供应商编译协议、模型覆盖和限制，仅路由与凭据使用账号独立标识。
-  const resolved = source.gateway ? compileGateway(source.gateway) : resolveProfiles({ [row.provider]: source.config }).get(row.provider)
-  const base = resolved?.piProvider
-  if (!base || !resolved) throw new Error('Unavailable account profile.')
+  const resolved = accountProfile(source)
+  const base = resolved.piProvider!
   const extra = source.supplement && !source.gateway ? compileGateway(source.supplement) : undefined
   const extensions = new Set(extra?.piProvider.getModels().map(m => m.id))
   const route = (model: string) => extra && extensions.has(model) ? extra.piProvider : base

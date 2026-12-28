@@ -229,7 +229,7 @@ export const ru: typeof en = {
   mediaPlan: 'Тариф',
   mediaApi: 'API',
   expiresAt: 'Истекает',
-  serviceLogin: 'После добавления войдите через «Изменить данные входа».',
+  serviceLogin: 'Аккаунт будет сохранён только после успешного входа.',
   serviceKey: 'Используется ключ API аккаунта. Доступные модели зависят от тарифа.',
   generateImage: 'Создать',
   editImage: 'Изменить',

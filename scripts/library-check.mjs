@@ -504,7 +504,7 @@ export async function checkNativeProvider(page, home) {
   for (const id of [...builtin, 'deepseek-official', 'deepseek-account', 'ov-fixture', 'openvulcan-chatgpt']) {
     assert(options.includes(id), 'Missing account provider: ' + id + ' from ' + options.join(' '))
   }
-  const add = async (id, label, key) => {
+  const add = async (id, label, key, cancel = false) => {
     const dialog = panel.locator('dialog.ov-modal')
     const family = id.startsWith('deepseek-') ? 'deepseek' : id
     const brand = panel.locator('[data-brand="' + family + '"]')
@@ -527,12 +527,30 @@ export async function checkNativeProvider(page, home) {
     const [result] = await Promise.all([
       page.waitForResponse(response => response.url().endsWith('/api/openvulcan/accounts') &&
         response.request().postDataJSON()?.action === 'add'),
-      button(dialog, 'Add account').click(),
+      button(dialog, key ? 'Add account' : 'Continue').click(),
     ])
     assert(result.ok(), 'Failed to register ' + id)
     assert(!key || !(await result.text()).includes(key))
+    const directory = await result.json()
+    if (!key) {
+      assert.deepEqual(directory.challenge?.addition, { provider: id, label })
+      assert(!directory.accounts.some(a => a.label === label))
+      await dialog.getByRole('link', { name: 'Open sign-in page' }).waitFor()
+      const stored = () => readFileSync(join(home, '.credentials.yaml'), 'utf8').includes(label)
+      assert(!stored())
+      assert.equal(await panel.locator('.vk-ms-account').filter({ hasText: label }).count(), 0)
+      if (cancel) {
+        await button(dialog, 'Cancel').click()
+        await dialog.waitFor({ state: 'detached' })
+        assert(!stored())
+        return
+      }
+      const events = readFileSync(join(home, 'events.jsonl'), 'utf8').trim().split('\n').map(s => JSON.parse(s))
+      const { callback } = events.findLast(e => e.endpoint === 'platform-login')
+      assert.equal((await fetch(callback, { redirect: 'manual' })).status, 302)
+    }
     await dialog.waitFor({ state: 'detached' })
-    const row = (await result.json()).accounts.find(a => a.label === label)
+    const row = directory.challenge ?? directory.accounts.find(a => a.label === label)
     const entry = panel.locator('.vk-ms-account[data-account="' + row.id + '"]')
     await entry.waitFor()
     return entry
@@ -547,15 +565,10 @@ export async function checkNativeProvider(page, home) {
   await button(spare.getByRole('dialog'), 'Delete credential').click()
   await spare.waitFor({ state: 'detached' })
   await add('deepseek-official', 'API 2', 'test-api-only')
+  await add('deepseek-account', 'DeepSeek 2', undefined, true)
   const platform = await add('deepseek-account', 'DeepSeek 2')
-  await button(platform, 'Edit credential').click()
-  await button(platform, 'Provider sign-in').click()
-  await platform.getByRole('link', { name: 'Open sign-in page' }).waitFor()
-  const events = () => readFileSync(join(home, 'events.jsonl'), 'utf8').trim().split('\n').map(s => JSON.parse(s))
-  const { callback } = events().find(e => e.endpoint === 'platform-login')
-  assert.equal((await fetch(callback, { redirect: 'manual' })).status, 302)
   await platform.locator('.vk-ms-status').filter({ hasText: 'Connected' }).waitFor()
-  if (await platform.getByRole('dialog').isVisible()) await button(platform, 'Close').click()
+  assert.equal(await panel.locator('.vk-ms-account').filter({ hasText: 'DeepSeek 2' }).count(), 1)
   const wallet = platform.locator('[data-usage=deepseek-account]')
   await wallet.getByText('¥30.62', { exact: true }).waitFor()
   await wallet.getByText('<$0.01', { exact: true }).waitFor()

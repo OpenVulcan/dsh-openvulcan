@@ -229,7 +229,7 @@ export const fr: typeof en = {
   mediaPlan: 'Forfait',
   mediaApi: 'API',
   expiresAt: 'Expiration',
-  serviceLogin: 'Après l’ajout, connectez-vous dans « Modifier les identifiants ».',
+  serviceLogin: 'Le compte ne sera enregistré qu’une fois la connexion réussie.',
   serviceKey: 'La clé API de ce compte sera utilisée. Les modèles dépendent du forfait.',
   generateImage: 'Générer',
   editImage: 'Modifier',

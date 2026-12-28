@@ -165,6 +165,38 @@ async function checkDeviceAccount(page, home, label, state, provider = 'minimax'
   else assert.equal(directory.challenge, undefined)
 }
 
+async function checkDesignLogin(page, home) {
+  const provider = 'open-design-account'
+  const label = 'Device design'
+  const modal = page.locator('dialog.ov-modal')
+  const open = async () => {
+    await button(page.locator('[data-service=open-design]'), 'Add entry').click()
+    await modal.locator('[data-add=open-design-account]').click()
+    await modal.getByLabel('Account name').fill(label)
+  }
+  const start = async () => {
+    await button(modal, 'Continue').click()
+    await modal.getByText('OV-DESIGN', { exact: true }).waitFor()
+    assert.match(await modal.locator('a').getAttribute('href'), /^https:\/\/open-design\.ai\/cloud\/cli\/activate\?/)
+    await checkDeviceAccount(page, home, label, 'pending', provider)
+    assert.equal(await page.locator('[data-account]').filter({ hasText: label }).count(), 0)
+  }
+  await open()
+  await start()
+  await button(modal, 'Cancel').click()
+  await modal.waitFor({ state: 'hidden' })
+  await checkDeviceAccount(page, home, label, 'cancelled', provider)
+  await open()
+  await start()
+  await modal.getByRole('alert').waitFor()
+  await checkDeviceAccount(page, home, label, 'denied', provider)
+  await start()
+  await modal.waitFor({ state: 'hidden' })
+  await checkDeviceAccount(page, home, label, 'saved', provider)
+  await page.locator('[data-service=open-design-account] [data-account]').filter({ hasText: label }).waitFor()
+  console.log('OpenDesign sign-in, cancellation, denial and retry passed')
+}
+
 async function checkWebProviders(page, home) {
   await settings(page)
   const media = page.locator('.ov-media')
@@ -1068,6 +1100,7 @@ async function check(version, browser) {
     await gateway.getByText('Design test', { exact: true }).waitFor()
     await gateway.locator('[role=switch][aria-checked=false]').click()
     await gateway.locator('[role=switch][aria-checked=false]').waitFor({ state: 'detached' })
+    await checkDesignLogin(page, home)
     await closeSettings(page)
     await checkWebProviders(page, home)
   })

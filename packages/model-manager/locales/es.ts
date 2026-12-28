@@ -229,7 +229,7 @@ export const es: typeof en = {
   mediaPlan: 'Plan',
   mediaApi: 'API',
   expiresAt: 'Caduca',
-  serviceLogin: 'Tras añadir la cuenta, inicia sesión en «Editar credenciales».',
+  serviceLogin: 'La cuenta solo se guardará cuando inicies sesión correctamente.',
   serviceKey: 'Se usará la clave API de la cuenta. Los modelos dependen del plan.',
   generateImage: 'Generar',
   editImage: 'Editar',

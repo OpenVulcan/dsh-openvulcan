@@ -227,9 +227,9 @@ test('rotating, renaming and removing one account never writes other grants or r
   for (const invalid of ['', ' ', 'a\nb', 'x'.repeat(49), 90]) assert.throws(() => label(invalid))
 })
 
-test('legacy empty MiniMax profiles do not occupy names or hide valid credentials', async () => {
+test('empty profiles never occupy names, including OAuth, native and platform accounts', async () => {
   const { store, data } = memory()
-  for (const provider of ['minimax', 'minimax-cn']) {
+  for (const provider of ['minimax', 'minimax-cn', 'stepfun-plan-cn', 'open-design-account', 'deepseek-account', codexId, 'anthropic', 'opencode-go']) {
     const row = newProfile(provider, 'binding', 'Work')
     data.set(credentialKey('openvulcan-accounts', row.id), {
       kind: 'grant', payload: { version: 1, provider, name: row.label, binding: row.binding },
@@ -242,7 +242,9 @@ test('legacy empty MiniMax profiles do not occupy names or hide valid credential
   const key = await add(store, 'minimax', 'binding', 'Work', { type: 'api_key', key: 'key' })
   const oauth = await add(store, 'minimax-cn', 'binding', 'Work',
     { type: 'oauth', region: 'minimax-cn', access: 'expired', refresh: 'refresh', expires: 1 })
-  const platform = await add(store, 'deepseek-account', 'binding', 'Platform')
+  const platform = newProfile('deepseek-account', 'binding', 'Platform')
+  data.set(platformKey(platform.id), { kind: 'grant', payload: { version: 1, token: 'fixture', issuer: 'https://platform.deepseek.com' } })
+  await saveNew(store, platform)
   assert.deepEqual((await accountRecords(store, [])).rows, [key, oauth, platform])
 })
 
@@ -287,7 +289,7 @@ test('device login saves only a completed grant and allows retry after denial or
 
 test('interactive OAuth prompts are account- and step-scoped and never publish the reply', async () => {
   const { store } = memory()
-  const account = await add(store, 'test', 'binding', 'Work')
+  const account = await add(store, 'test', 'binding', 'Work', { type: 'api_key', key: 'before-login' })
   const login = new ProviderLogin()
   const saved = isolated(store, account)
   let finish!: () => void
@@ -320,6 +322,30 @@ test('interactive OAuth prompts are account- and step-scoped and never publish t
   assert.equal(login.challenge, undefined)
   const actual = await saved.read(account.id)
   assert(actual?.type === 'oauth' && actual.access === 'private')
+
+  const row = newProfile('test', 'binding', 'Second')
+  const challenge = () => login.challenge
+  const start = () => new Promise<void>(resolve => {
+    login.addProvider(row, provider, 'oauth', async (auth, signal) => {
+      await saveNew(store, row, auth, signal)
+    }, resolve)
+  })
+  void start()
+  const stale = challenge()?.step
+  assert(stale)
+  login.cancel()
+  const completed = start()
+  const active = challenge()?.step
+  assert(active && active !== stale)
+  assert.deepEqual(challenge()?.addition, { provider: row.provider, label: row.label })
+  assert.deepEqual((await accountRecords(store, [])).rows, [account])
+  assert.throws(() => login.answer(row.id, stale, 'late'))
+  login.answer(row.id, active, 'second-grant')
+  assert.deepEqual(challenge()?.addition, { provider: row.provider, label: row.label })
+  await completed
+  assert.deepEqual((await accountRecords(store, [])).rows, [account, row])
+  const next = await isolated(store, row).read(row.id)
+  assert(next?.type === 'oauth' && next.access === 'second-grant')
 })
 
 test('DeepSeek platform logins release only their own grant to the official origin and revoke independently', async t => {

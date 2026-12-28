@@ -1,16 +1,16 @@
 import type { Context } from '@deepseek-ai/cordis'
-import type { Provider } from '@earendil-works/pi-ai'
+import type { Credential, Provider } from '@earendil-works/pi-ai'
 import { credentialKey, normalizeApiKey } from '@deepseek-ai/dsh-credentials'
 import { isEnabled, type Visibility } from '../core/catalog.ts'
 import { planListing } from '../provider-chatgpt/adapter.ts'
 import { loginLifetime, type PlanAccount } from '../provider-chatgpt/account.ts'
 import { planId } from '../provider-chatgpt/contracts.ts'
 import { object } from '../provider-chatgpt/protocol.ts'
-import { goSupplementId, accountPath, usagePath, platformUsage, type AccountDirectory } from './contracts.ts'
+import { goSupplementId, accountPath, usagePath, platformUsage, signInMethod, type AccountDirectory } from './contracts.ts'
 import type { Catalog } from '../model-catalog/runtime.ts'
 import { accountUsage, UsageLoginRequired } from './usage.ts'
 import { withLimits } from './services.ts'
-import { linkedGoStore, nativeAccount, sources, type Source } from './native.ts'
+import { accountProfile, linkedGoStore, nativeAccount, sources, type Source } from './native.ts'
 import { ProviderLogin } from './login.ts'
 import { platformId, platformKey, platformQuota, type PlatformLogin } from './deepseek.ts'
 import { accountRecords, add, isolated, label, newProfile, planKey, remove, rename, saveNew, setOriginalName, type Profile } from './store.ts'
@@ -148,10 +148,8 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
         if (!source || target) throw new Error('Unknown provider.')
         const value = typeof body.key === 'string' ? normalizeApiKey(body.key) : undefined
         if (value && (!source.key || !value.ok)) throw new Error('Invalid API key.')
-        if (!value && source.id !== planId && !source.oauth && !source.interactive) throw new Error('Missing API key.')
-        const device = body.method === 'oauth'
-        if (source.deviceLogin && !device && !value) throw new Error('Missing API key.')
-        if (body.method !== undefined && (!device || !source.deviceLogin || value || login.challenge)) throw new Error('Invalid sign-in.')
+        const method = signInMethod(source)
+        if (body.method !== undefined && (!method || body.method !== method || value || login.challenge)) throw new Error('Invalid sign-in.')
         if (source.id === planId) {
           const owner = body.owner
           if (typeof owner !== 'string' || !/^[a-f0-9]{32}$/.test(owner)) throw new Error('Missing sign-in owner.')
@@ -187,25 +185,34 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
           } catch (error) { route.dispose(); throw error }
           break
         }
-        if (device) {
+        if (method && body.method === method) {
           // Wait outside the command queue. Recheck the binding and name before a single credential write.
           // 授权等待不占用命令队列，写入账号和凭据前重新确认入口及名称。
           const row = newProfile(source.id, source.binding, name(source.id))
-          login.device(row, (auth, signal) => serialize(async () => {
+          const save = (auth: Credential | undefined, signal: AbortSignal) => serialize(async () => {
             signal.throwIfAborted()
             const current = sources(ctx, catalog)
-            const live = current.find(s => s.id === row.provider && s.binding === row.binding && s.deviceLogin)
+            const live = current.find(s => s.id === row.provider && s.binding === row.binding &&
+              signInMethod(s) === method && s.deviceLogin === source.deviceLogin)
             if (!live || disposed || !ctx.settings.writable) throw new Error('Login target changed.')
             const records = await accountRecords(store, current)
             uniqueName(records.rows, records.names, row.provider, row.label)
             await saveNew(store, row, auth, signal)
-            try { mount(row, live) }
+            try {
+              signal.throwIfAborted()
+              if (disposed) throw new Error('Account service stopped.')
+              mount(row, live)
+            }
             catch { await remove(store, row.id); throw new Error('Cannot mount account.') }
-          }), () => notify(row.id))
+          })
+          const changed = () => notify(row.id)
+          if (method === 'platform') login.addPlatform(row, store, signal => save(undefined, signal), changed)
+          else if (source.deviceLogin) login.device(row, save, changed)
+          else login.addProvider(row, accountProfile(source).piProvider!, method, save, changed)
           break
         }
-        const row = await add(store, source.id, source.binding, name(source.id),
-          value?.ok ? { type: 'api_key', key: value.value } : undefined)
+        if (!value?.ok) throw new Error('Missing API key.')
+        const row = await add(store, source.id, source.binding, name(source.id), { type: 'api_key', key: value.value })
         try { mount(row, source) }
         catch { unmount(row.id); await remove(store, row.id); throw new Error('Cannot mount account.') }
         rows.push(row)
@@ -272,8 +279,8 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
         break
       }
       case 'answer': {
-        if (!target) throw new Error('Unknown account.')
-        login.answer(target.id, body.step, body.input)
+        if (typeof body.id !== 'string') throw new Error('Unknown account.')
+        login.answer(body.id, body.step, body.input)
         break
       }
       case 'cancel':

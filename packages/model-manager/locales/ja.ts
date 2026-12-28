@@ -229,7 +229,7 @@ export const ja: typeof en = {
   mediaPlan: 'プラン',
   mediaApi: 'API',
   expiresAt: '有効期限',
-  serviceLogin: '追加後に認証情報の編集からログインしてください。',
+  serviceLogin: 'ログインが完了するとアカウントが保存されます。',
   serviceKey: 'このアカウントの API キーを使用します。利用可能なモデルはプランによって異なります。',
   generateImage: '生成',
   editImage: '編集',

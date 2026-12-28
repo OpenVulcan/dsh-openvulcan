@@ -229,7 +229,7 @@ export const de: typeof en = {
   mediaPlan: 'Tarif',
   mediaApi: 'API',
   expiresAt: 'Ablauf',
-  serviceLogin: 'Nach dem Hinzufügen über „Zugangsdaten ändern“ anmelden.',
+  serviceLogin: 'Das Konto wird erst nach erfolgreicher Anmeldung gespeichert.',
   serviceKey: 'Dieses Konto nutzt seinen API-Schlüssel. Modelle hängen vom Tarif ab.',
   generateImage: 'Erstellen',
   editImage: 'Bearbeiten',

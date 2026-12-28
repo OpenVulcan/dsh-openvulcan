@@ -3,8 +3,8 @@ import { credentialKey, credentialKeyId, credentialKeyScope, type CredentialProv
 import { randomUUID } from 'node:crypto'
 import { object } from '../provider-chatgpt/protocol.ts'
 import { planId } from '../provider-chatgpt/contracts.ts'
-import { isMiniMax } from './minimax.ts'
-import { isStepPlan, accountPrefix, originalScope, type AccountSource } from './contracts.ts'
+import { platformKey } from './deepseek.ts'
+import { accountPrefix, originalScope, platformId, type AccountSource } from './contracts.ts'
 
 type Store = Pick<CredentialProvider, 'listRecords' | 'readRecord' | 'deleteRecord' | 'modifyRecord'>
 
@@ -70,8 +70,11 @@ export async function accountRecords(store: Store, sources: (AccountSource & { l
       const { profile, auth } = saved(id, record)
       // Ignore legacy placeholders. A disconnected plan still has a registration record.
       // 略过旧版未完成登录的空记录，已断开的套餐账号仍保留注册记录。
-      if (profile.provider === planId && !await store.readRecord(planKey(id))) continue
-      if ((isMiniMax(profile.provider) || isStepPlan(profile.provider)) && !auth) continue
+      if (profile.provider === planId) {
+        if (!await store.readRecord(planKey(id))) continue
+      } else if (profile.provider === platformId) {
+        if (!await store.readRecord(platformKey(id))) continue
+      } else if (!auth) continue
       const source = sources.find(s => s.id === profile.provider)
       rows.push(source?.legacyBinding && source.legacyBinding === profile.binding ? { ...profile, binding: source.binding } : profile)
       continue
@@ -98,8 +101,9 @@ export async function saveNew(store: Store, row: Profile, auth?: Credential, sig
   if (row.provider === planId) {
     const record = await store.readRecord(planKey(row.id))
     if (record?.kind !== 'grant' || !object(record.payload) || !object(record.payload.grant)) throw new Error('Missing ChatGPT grant.')
-  }
-  if ((isMiniMax(row.provider) || isStepPlan(row.provider)) && !auth) throw new Error('Provider requires credentials.')
+  } else if (row.provider === platformId) {
+    if ((await store.readRecord(platformKey(row.id)))?.kind !== 'grant') throw new Error('Missing DeepSeek grant.')
+  } else if (!auth) throw new Error('Provider requires credentials.')
   await store.modifyRecord(key(row.id), async prior => {
     signal?.throwIfAborted()
     if (prior) throw new Error('Account already exists.')

@@ -90,6 +90,16 @@ export interface AccountSource {
   usage?: AccountUsageSpec
   usageNamespace?: string
 }
+
+// Only offer the sign-in method supported by this route. Manual keys and
+// ChatGPT grants have their own submission paths.
+// 按当前入口提供登录方式。直接填密钥和 ChatGPT 授权各有独立提交流程。
+export function signInMethod(source: AccountSource) {
+  if (source.id === platformId) return 'platform'
+  if (source.oauth) return 'oauth'
+  if (source.interactive) return 'api_key'
+}
+
 export interface Challenge {
   id: string
   addition?: { provider: string; label: string }
