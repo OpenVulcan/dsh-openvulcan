@@ -224,26 +224,10 @@
 .ov-library h3 small, .ov-services small {
   font-size: 12px; color: var(--dsw-alias-label-secondary); font-weight: 400;
 }
-html:not([data-ov-skin]) [data-ov-settings] .ov-models {
-  --vk-u: 4px; --vk-bw: 1px;
-  --vk-ink: var(--dsw-alias-label-primary);
-  --vk-ink-2: var(--dsw-alias-label-secondary);
-  --vk-ink-3: var(--dsw-alias-label-tertiary);
-  --vk-ground: color-mix(in srgb, currentColor 5%, transparent);
-  --vk-sunken: color-mix(in srgb, currentColor 4%, transparent);
-  --vk-panel: var(--dsw-alias-settings-card-fill);
-  --vk-line: var(--dsw-alias-settings-card-stroke);
-  --vk-ok: var(--dsw-alias-state-success-primary, #107c41);
-  --vk-warn: var(--dsw-alias-state-warning-primary, #a46405);
-  --vk-bad: var(--dsw-alias-state-error-primary, #c33732);
-  --vk-signal: var(--dsw-alias-state-business-primary);
-  --vk-signal-soft: color-mix(in srgb, var(--vk-signal) 10%, transparent);
-}
 .ov-models .ov-library .vk-ms-accounts:has(> :only-child) { grid-template-columns: min(100%, 395px); }
 .ov-library .vk-ms-accounts .vk-ms-account {
   max-width: 400px; box-sizing: border-box; container: account-card / inline-size;
 }
-.ov-library .vk-ms-account .vk-meter[data-tone=ok] { --vk-tone: var(--vk-ok); }
 .ov-library .vk-ms-account .vk-ms-account-shortcuts { min-width: 0; flex-wrap: wrap; max-width: 100%; }
 .ov-library .vk-ms-account .ov-shortcut, .ov-library .vk-ms-account .vk-ms-scope-button {
   display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px;
@@ -253,22 +237,6 @@ html:not([data-ov-skin]) [data-ov-settings] .ov-models {
   color: var(--vk-signal); background: var(--vk-signal-soft);
 }
 .ov-library .vk-ms-account .ov-shortcut:disabled { cursor: default; opacity: .55; }
-.ov-models .ov-library .vk-ms-account .vk-ms-usage { min-height: 0; }
-.ov-library .vk-ms-account .vk-ms-usage:empty { display: none; }
-.ov-library .vk-ms-account .vk-ms-usage-facts > span { align-items: baseline; flex-wrap: wrap; overflow-wrap: anywhere; }
-.ov-library .vk-ms-account .vk-usage-row { min-width: 0; }
-.ov-library .vk-ms-account :is(.vk-usage-name, .vk-usage-value, .vk-ms-chip, .vk-usage-bucket > span:first-child) {
-  overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 100%;
-}
-.ov-library .vk-ms-account .vk-usage-windows .vk-usage-row { grid-template-columns: minmax(0, auto) minmax(0, 1fr) minmax(0, auto); }
-.ov-library .vk-ms-account .vk-usage-windows .vk-usage-bucket .vk-usage-row { column-gap: 2px; }
-.ov-library .vk-ms-account .vk-usage-bucket[data-long] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
-.ov-library .vk-ms-account .vk-usage-bucket[data-long] > span:first-child { grid-column: 1 / -1; }
-@container account-card (max-width: 319px) {
-  .ov-library .vk-ms-account .vk-usage-bucket .vk-usage-row {
-    grid-template-columns: 1fr; grid-template-areas: "name" "value" "bar"; row-gap: 1px;
-  }
-}
 .ov-library .ov-services .ov-entry-count { font-variant-numeric: tabular-nums; opacity: .8; }
 .ov-library .ov-services [data-scope] { max-width: 100%; overflow-wrap: anywhere; height: auto; min-height: 24px; }
 .ov-library .vk-ms-account .ov-account { padding: 0; }

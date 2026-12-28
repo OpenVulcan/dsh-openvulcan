@@ -4,6 +4,23 @@ import type { DirectoryRemote } from '../harness/directory.ts'
 interface Snapshot { pending?: boolean; data?: Quota; error?: 'usageFailed' | 'usageAuth'; next?: number }
 const empty: Snapshot = {}
 
+// The Step API returns integer strings that may exceed Number.MAX_SAFE_INTEGER.
+// Step 额度为整数字符串，可能超过安全整数范围。仅在展示时按百万取两位小数。
+export function stepPlanCounts(w: Quota['windows'][number]) {
+  if (w.unit !== 'credits' || w.amount === undefined || w.total === undefined) return
+  const million = 1_000_000n
+  const total = BigInt(w.total)
+  if (total < million) return
+  function format(value: bigint) {
+    const unit = million / 100n
+    const rounded = (value + unit / 2n) / unit
+    if (value > 0n && !rounded) return '<0.01M'
+    const fraction = String(rounded % 100n).padStart(2, '0').replace(/0+$/, '')
+    return String(rounded / 100n) + (fraction ? '.' + fraction : '') + 'M'
+  }
+  return format(BigInt(w.amount)) + '/' + format(total)
+}
+
 // One ledger per client lifetime. A response cannot replace a new credential's
 // snapshot even if cancellation reaches the connection after the server replies.
 // 同一客户端的设置和会话共用请求。凭据发生变化后，迟到的响应不能覆盖新账号的快照。
@@ -61,19 +78,22 @@ export class UsageStore {
   }
 }
 
-// Match the DSH account page: truncate positive balances, round debt, show
-// sub-cent amounts explicitly. Pass the decimal string to Intl intact.
-// 对齐 DSH 的余额精度。正数截断，欠费四舍五入，不足一分单独提示。
+const decimals = { useGrouping: false, minimumFractionDigits: 2, maximumFractionDigits: 2 } as const
+const cents = new Intl.NumberFormat('en-US', decimals)
+const truncated = new Intl.NumberFormat('en-US', { ...decimals, roundingMode: 'trunc' } as const)
+
+// Format the decimal string directly. DSH truncates positive wallet balances and shows sub-cent amounts.
+// 直接格式化十进制字符串。DSH 充值余额正数截断，不足一分单独提示。
+export function money(amount: string, wallet = false) {
+  const value = Number(amount)
+  if (wallet && value !== 0 && Math.abs(value) < .01) return value < 0 ? '-0.01' : '<0.01'
+  const format = wallet && value > 0 ? truncated : cents
+  const text = format.format(amount as `${number}`)
+  return text === '-0.00' ? '0.00' : text
+}
+
 export function walletLabel(wallets: Quota['balances']) {
-  return wallets?.map(({ currency, amount }) => {
-    const sign = currency === 'CNY' ? '¥' : '$'
-    const value = Number(amount)
-    if (value === 0) return sign + '0.00'
-    if (Math.abs(value) < .01) return (value < 0 ? '-' : '<') + sign + '0.01'
-    const options = { minimumFractionDigits: 2, maximumFractionDigits: 2,
-      roundingMode: value < 0 ? 'halfExpand' : 'trunc' } as const
-    return (value < 0 ? '-' : '') + sign + new Intl.NumberFormat('en-US', options).format(amount.replace(/^-/, '') as `${number}`)
-  }).join(' · ')
+  return wallets?.map(b => money(b.amount, true) + ' ' + b.currency).join(' · ')
 }
 
 export function windowFor(data: Quota, spec: UsageSpec, model: string) {

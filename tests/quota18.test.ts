@@ -74,6 +74,10 @@ test('OpenDesign checks member and workspace binding and treats credits separate
     return JSON.stringify(preflight())
   })
   assert.equal(quota.windows[0]?.used, window.usedCredits)
+  assert.equal(quota.plan, 'Go')
+  const almostFull = preflight()
+  almostFull.codingPlan.windows = [{ ...window, usedCredits: '1', remainingCredits: '9999999999999999999' }]
+  assert.equal(openDesignQuota(scope, JSON.stringify(almostFull)).windows[0]?.remaining, 99.99)
   assert.equal(quota.windows[0]?.remaining, 0)
   assert.equal(quota.windows[0]?.reset, undefined)
   assert.equal(quota.balances?.[0]?.amount, '-0.005')

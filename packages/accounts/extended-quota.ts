@@ -199,10 +199,13 @@ export function openDesignQuota(scopeValue: unknown, body: string): Quota {
     // 并发可使已用量超过额度，剩余额度仍以上游为准。
     const result = meter({ name, slot: 'rolling', total, amount, seconds,
       used: integer(w.usedCredits), unit: 'credits', reset: timestamp(w.resetsAt), available: plan.eligible as boolean })
+    // Truncate to basis points without rounding a partly used window up to 100%.
+    // 按基点截断，避免不足满额时因四舍五入显示为 100%。
+    result.remaining = Number(BigInt(amount) * 10000n / BigInt(total)) / 100
     timestamp(w.windowStart)
     return result
   }).sort((a, b) => a.seconds! - b.seconds!)
   return { observed: Date.now(), windows, available: plan.eligible as boolean,
-    plan: plan.tier === null ? undefined : String(plan.tier),
+    plan: plan.tier === null ? undefined : String(plan.tier).replace(/^./, c => c.toUpperCase()),
     balances: [{ currency: 'USD', amount: decimal(data.balanceUsd, true) }] }
 }

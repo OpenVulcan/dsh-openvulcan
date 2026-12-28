@@ -1,5 +1,5 @@
 /* Generated from Vulcan Code by scripts/sync-vulcan.mjs. / 由 Vulcan Code 同步生成。 */
-[data-ov-settings] .ov-models {
+:is([data-ov-settings] .ov-models, [data-ov-usage-tip]) {
   .vk-mcat-modality-summary,
   .vk-mcat-modality-group {
     min-width: 0;

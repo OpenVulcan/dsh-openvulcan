@@ -8,6 +8,7 @@ import { enabled } from './library.tsx'
 import type { Service } from './brands.ts'
 import type { ModelWorkspace } from './navigation.ts'
 import { AccountUsage, useUsage } from './usage.tsx'
+import { usageMeterTone } from './usage-meter.tsx'
 import { AccountControls, usePlan } from './plan.tsx'
 
 export async function accounts(body: Record<string, unknown> = { action: 'status' }): Promise<AccountDirectory> {
@@ -197,7 +198,9 @@ function AccountCard({ entry, info, base, current, disabled, title, profile, rem
   const usage = useUsage({ id, spec, namespace: base?.usageNamespace, t, store: workspace.usage })
   const chip = entry.id === 'minimax-cn' ? t('china') : entry.id === 'minimax' ? t('global') : title
   const name = label ?? usage.data?.accountName ?? t('originalAccount')
-  const status = !on ? 'off' : row?.blocked ? 'bad' : ready ? 'ok' : 'warn'
+  const low = spec?.protocol === 'go.v1' && usage.data?.windows.some(w =>
+    w.remaining !== undefined && usageMeterTone(w.remaining) === 'bad')
+  const status = !on ? 'off' : row?.blocked ? 'bad' : ready && !low ? 'ok' : 'warn'
   const email = chat && plan.status?.email
   const reference = original && profile?.credential?.configured && profile.credential.writable &&
     typeof profile.data.apiKeyEnv === 'string' && profile.data.apiKeyEnv
@@ -268,10 +271,10 @@ function AccountCard({ entry, info, base, current, disabled, title, profile, rem
         detach={canDetach ? () => open('detach') : undefined} remove={canRemove ? () => open('remove') : undefined} />}
     </div>
     {email && <div className="ov-account-identity" title={email}>{email}</div>}
-    <AccountUsage state={usage} t={t} spec={spec} />
+    <AccountUsage state={usage} t={t} spec={spec} source={base} />
     <footer className="vk-ms-account-foot">
       <span className="vk-ms-status" data-state={status}><i />
-        {t(!on ? 'accountOff' : ready ? 'accountReady' : 'accountInactive')} · {t('accountModels').replace('{count}', String(active))}
+        {t(!on ? 'accountOff' : !ready ? 'accountInactive' : low ? 'quotaLow' : 'accountReady')} · {t('accountModels').replace('{count}', String(active))}
       </span>
       <div className="vk-ms-account-actions">
         <div className="vk-ms-account-shortcuts">

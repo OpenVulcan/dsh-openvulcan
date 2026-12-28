@@ -220,6 +220,19 @@ let designAttempt = 0
 const designDevices = 'https://amr-api.open-design.ai/api/v1/cli/device-authorizations'
 globalThis.fetch = async (input, init) => {
   const url = input instanceof Request ? input.url : String(input)
+  if (url === 'https://amr-api.open-design.ai/api/v1/wallet/balance' ||
+      url === 'https://amr-api.open-design.ai/api/v1/workspaces/fixture/billing/preflight') {
+    const scope = { workspaceId: 'fixture', workspaceMemberId: 'member' }
+    if (url.endsWith('/wallet/balance')) return Response.json(scope)
+    const window = (durationSeconds, remainingCredits, limitCredits) => ({
+      policyId: 'model_limit_policy_' + durationSeconds, durationSeconds, resetMode: 'activity_triggered',
+      windowStart: null, resetsAt: new Date(Date.now() + durationSeconds * 500).toISOString(),
+      limitCredits, remainingCredits, usedCredits: limitCredits - remainingCredits,
+    })
+    return Response.json({ ...scope, schemaVersion: 1, modelId: null, balanceUsd: '1.0000',
+      codingPlan: { workspaceId: scope.workspaceId, eligible: true, tier: 'go',
+        windows: [window(604800, 130376, 150000), window(18000, 49520, 50000)] } })
+  }
   if (url === designDevices) {
     const deviceId = 'design-' + ++designAttempt
     return Response.json({ status: 'pending', deviceId, deviceSecret: 'private-fixture', userCode: 'OV-DESIGN',
@@ -243,13 +256,16 @@ globalThis.fetch = async (input, init) => {
   }
   if (url === 'https://opencode.ai/console/api/go/status') {
     assert.match(new Request(input, init).headers.get('authorization'), /^Bearer go-synthetic-(fixture|extra)$/)
-    return Response.json({ product: 'go', access: null })
+    const meter = (limitMicroCents, usedMicroCents) => ({ limitMicroCents, usedMicroCents, resetsAt: null })
+    return Response.json({ product: 'go', access: { meters: {
+      fiveHour: meter(1200000000, 0), week: meter(3000000000, 2719005079), month: meter(6000000000, 6000000000),
+    } } })
   }
   if (url === 'https://api.stepfun.com/step_plan/v1/usage') {
     assert.equal(new Request(input, init).headers.get('authorization'), 'Bearer step-fixture-key')
     return Response.json({ schema_version: 1, observed_at_ms: Date.now(),
       plan: { state: 'known', family: 'token', name: 'Step test plan' }, quota: { state: 'known', allowed: true,
-        windows: [], credit_buckets: [{ type: 'subscription', total: '12000', remaining: '9500' }] } })
+        windows: [], credit_buckets: [{ type: 'subscription', total: '8000000000', remaining: '7513088983' }] } })
   }
   if (url === 'https://api.tavily.com/usage') {
     return Response.json({ account: { current_plan: 'fixture', plan_usage: 20, plan_limit: 100,

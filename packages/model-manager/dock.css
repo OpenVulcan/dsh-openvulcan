@@ -12,16 +12,6 @@
   [data-composer-dock]:has(.ov-dock) { gap: 4px; flex-wrap: wrap; }
 }
 
-[data-ov-usage-tip] { overflow-wrap: anywhere; }
-[data-ov-usage-tip] [role=alert] { color: var(--dsw-alias-state-error-primary); }
-.ov-tip-window { grid-column: 1 / -1; display: grid; gap: 4px; }
-.ov-tip-window .vk-meter { display: grid; grid-template-columns: repeat(var(--cells, 20), 1fr); gap: 2px; height: 5px; }
-.ov-tip-window .vk-meter i { background: color-mix(in srgb, currentColor 12%, transparent); }
-.ov-tip-window .vk-meter [data-on] { background: currentColor; }
-.ov-tip-window .vk-meter[data-tone=ok] { color: var(--dsw-alias-state-success-primary); }
-.ov-tip-window .vk-meter[data-tone=warn] { color: var(--vk-warn, var(--dsw-alias-state-warn-primary, #b6780f)); }
-.ov-tip-window .vk-meter[data-tone=bad] { color: var(--dsw-alias-state-error-primary); }
-
 .ov-quick-nodes {
   --vk-u: 4px; --vk-bw: 1px; --vk-h-md: 28px; --vk-fs-sm: var(--ov-ui-caption, 12px);
   --vk-ink: var(--dsw-alias-label-primary); --vk-ink-2: var(--dsw-alias-label-secondary);

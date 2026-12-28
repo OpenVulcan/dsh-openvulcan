@@ -119,7 +119,7 @@ function kimi(data: Record<string, unknown>, quota: Quota) {
 
 function go(data: Record<string, unknown>, quota: Quota) {
   check(data.product === 'go' || data.product === 'go-plus')
-  quota.plan = data.product === 'go' ? 'Go' : 'Go Plus'
+  quota.plan = data.product === 'go' ? 'OpenCode Go' : 'OpenCode Go Plus'
   if (data.access === null) { quota.available = false; return }
   const meters = row(row(data.access).meters)
   for (const [key, slot] of [['fiveHour', 'primary'], ['week', 'weekly'], ['month', 'monthly']] as const) {

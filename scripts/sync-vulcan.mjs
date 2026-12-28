@@ -62,7 +62,7 @@ for (const state of [':hover', '[aria-current="page"]']) {
   result.push('  ' + rule)
 }
 const picker = ['/* ' + notice + ' */', '[data-model-menu] .ov-reasoning {']
-const cards = ['/* ' + notice + ' */', '[data-ov-settings] .ov-models {']
+const cards = ['/* ' + notice + ' */', ':is([data-ov-settings] .ov-models, [data-ov-usage-tip]) {']
 for (const [sheet, list] of Object.entries(groups)) {
   const css = stylesheet(sheet).split(sheet === 'features/model-services' ? '\n@container ' : '\0')[0].replace(/\/\*[\s\S]*?\*\//g, '')
   const rules = [...css.matchAll(/(?:^|\n)(\.vk-([\w-]+)[^{}]*\{[^{}]*\})/g)]

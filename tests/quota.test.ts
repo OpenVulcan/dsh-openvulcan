@@ -2,9 +2,23 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { parseQuota } from '../packages/accounts/quota.ts'
 import { platformQuota } from '../packages/accounts/deepseek.ts'
-import { UsageStore, walletLabel, windowFor } from '../packages/model-manager/usage-store.ts'
+import { stepPlanCounts, UsageStore, walletLabel, windowFor } from '../packages/model-manager/usage-store.ts'
 import type { DirectoryRemote } from '../packages/harness/directory.ts'
 import type { UsageSpec } from '../packages/model-catalog/runtime.ts'
+
+test('Step Plan shortens large credit counts without changing exact amounts or the percentage', () => {
+  const w = { name: 'subscription', slot: 'billing', unit: 'credits', remaining: 93.91,
+    amount: '7513088983', total: '8000000000' } as const
+  assert.equal(stepPlanCounts(w), '7513.09M/8000M')
+  assert.equal(stepPlanCounts({ ...w, amount: '0' }), '0M/8000M')
+  assert.equal(stepPlanCounts({ ...w, amount: '1' }), '<0.01M/8000M')
+  assert.equal(stepPlanCounts({ ...w, amount: '999999', total: '1000000' }), '1M/1M')
+  assert.equal(stepPlanCounts({ ...w, amount: '90071992547409999999', total: '90071992547410000000' }), '90071992547410M/90071992547410M')
+  assert.equal(stepPlanCounts({ ...w, amount: '1', total: '100' }), undefined)
+  assert.equal(stepPlanCounts({ ...w, unit: 'requests' }), undefined)
+  assert.equal(w.amount, '7513088983')
+  assert.equal(w.remaining, 93.91)
+})
 
 const spec: UsageSpec = { providerId: 'minimax-cn', protocol: 'minimax.v1', path: '/v1/token_plan/remains',
   card: 'windows', bar: 'model', bucket: 'general', refreshSeconds: 300 }
@@ -55,6 +69,7 @@ test('Go windows use microcents and Kimi supports nested and inline counters', (
     fiveHour: meter, week: { ...meter, usedMicroCents: '160000000' }, month: meter,
   } } }))
   assert.equal(go.windows.find(w => w.seconds === 18000)?.amount, '0.49999999')
+  assert.equal(go.plan, 'OpenCode Go Plus')
   assert.equal(go.windows.find(w => w.slot === 'weekly')?.amount, '0')
   assert.equal(parseQuota('go.v1', 'null').available, false)
   const kimi = parseQuota('kimi.v1', JSON.stringify({ user: { membership: { level: 'LEVEL_BASIC' } },
@@ -113,9 +128,9 @@ test('DSH account wallets keep precision, currency and the signed-in identity wi
   assert(quota)
   assert.equal(quota.accountName, 'Jane')
   assert.equal(JSON.stringify(quota).includes('hidden-'), false)
-  assert.equal(walletLabel(quota.balances), '¥30.62 · $0.00')
-  assert.equal(walletLabel(quota.bonusWallets), '<$0.01')
-  assert.equal(walletLabel([{ currency: 'CNY', amount: '-1.235' }]), '-¥1.24')
+  assert.equal(walletLabel(quota.balances), '30.62 CNY · 0.00 USD')
+  assert.equal(walletLabel(quota.bonusWallets), '<0.01 USD')
+  assert.equal(walletLabel([{ currency: 'CNY', amount: '-1.235' }]), '-1.24 CNY')
   const withoutProfile = await platformQuota({ getBalance, getProfile: async () => ({ status: 'failed' }) })
   assert.equal(withoutProfile?.accountName, undefined)
   assert.deepEqual(withoutProfile?.balances, quota.balances)

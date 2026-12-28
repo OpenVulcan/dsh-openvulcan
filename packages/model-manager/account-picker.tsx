@@ -17,6 +17,8 @@ import { pickerInputs, PickerModelLabel, type LabelOwner } from './model-label.t
 import scaleStyles from './vulcan-picker.css'
 import { statStyles } from 'openvulcan:stat-pill'
 import dockStyles from './dock.css'
+import cards from './vulcan-cards.css'
+import usageStyles from './usage.css'
 import pickerStyles from './picker.css'
 
 const key = 'openvulcan-accounts'
@@ -197,7 +199,7 @@ function UsageLabel(props: Props) {
     (service === planId ? 'ChatGPT' : service === codexId ? 'Codex' : brand(service, name).name)
   return <UsageButton key={JSON.stringify([props.session, id, current.model])} id={account} store={store}
     model={current.model} spec={spec?.bar === 'off' ? undefined : spec} namespace={source?.usageNamespace}
-    name={name} label={label} service={service} t={t} />
+    name={name} label={label} service={service} source={source} t={t} openModels={() => workspace.open(service, current)} />
 }
 
 export function installPicker(scope: Scope, translate: Translate, workspace: ModelWorkspace) {
@@ -212,7 +214,7 @@ export function installPicker(scope: Scope, translate: Translate, workspace: Mod
   // 选模菜单在独立弹层中，未挂载用量条或关闭主题时也需要自己的样式。
   scope.effect(() => {
     const sheet = document.createElement('style')
-    sheet.textContent = [statStyles, dockStyles, scaleStyles, pickerStyles].join('\n')
+    sheet.textContent = [statStyles, cards, usageStyles, dockStyles, scaleStyles, pickerStyles].join('\n')
     document.head.appendChild(sheet)
     return () => sheet.remove()
   }, 'OpenVulcan model picker styles')
