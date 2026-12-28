@@ -46,11 +46,15 @@ Choose **Settings → Project groups → Group by project**. Select several work
 
 In the Vulcan layout, project and session search stays open below **New Session**. The buttons next to it change the view and add a workspace. Pick a theme in **Settings → General** and adjust text size, reading width and language from the top bar. You can also keep the native DSH interface and use the other components.
 
+Use the icon above Settings to open the model library. The chat footer shows account usage, turns and context. Click the GitHub icon to open this repository.
+
 ## Providers and accounts
 
 The model library keeps the full catalog. **Only enabled chat models appear in DSH and in native plugins that use its model list.** Use **Entry models** to control a service across all its accounts, then narrow the selection for each account.
 
 Manage ChatGPT plans, OpenAI API access and Codex subscriptions separately. Switch between compatible accounts in chat and check remaining quota where available. Hiding a service preserves each account’s model choices.
+
+The model catalog is read-only. New compatible chat models on OpenVulcan-managed services are enabled automatically. In **Entry models**, turn off a model or add one by ID without replacing the built-in list. Your choices survive catalog updates. OpenDesign accounts appear after sign-in succeeds.
 
 ![OpenAI API and Codex subscription entries with sample quota and reset times](docs/screenshots/accounts.png)
 
@@ -71,6 +75,12 @@ Choose providers separately for image generation, speech and web search. Your ch
 Browse **Multimodal models → Supported**. For transcription, allow a model on its service entry, then enable it for transcription under **Configured**. Tavily Search and Extract are available through DSH’s built-in web search and fetch settings.
 
 ![Web search providers including MiniMax and Tavily in the multimodal settings](docs/screenshots/multimodal.png)
+
+### Qwen Token Plan
+
+In **Media and tools**, allow the models you need, then enable them under **Multimodal models**. Choose HappyWan or Wan 3.0 for video, Qwen Image 3.0 Pro or Wan 2.7 for images, and Qwen Audio for transcription or speech synthesis.
+
+![HappyWan enabled for video generation alongside Wan 3.0 Video on Qwen Token Plan](docs/screenshots/token-plan.png)
 
 ## Context compaction
 

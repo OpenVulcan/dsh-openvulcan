@@ -46,11 +46,15 @@ Wähle in den Einstellungen **Projektgruppen → Gruppiert**. Markiere mehrere A
 
 Im Vulcan-Layout ist das Suchfeld für Projekte und Sitzungen unter der Schaltfläche für neue Sitzungen immer sichtbar. Mit den Schaltflächen daneben änderst du die Ansicht und fügst Arbeitsbereiche hinzu. Wähle in den allgemeinen Einstellungen ein Design aus. Über die obere Leiste änderst du Schriftgröße, Lesebreite und Sprache. Die anderen Komponenten funktionieren auch mit der ursprünglichen DSH-Oberfläche.
 
+Das Symbol über den Einstellungen öffnet die Modellverwaltung. Die Fußleiste zeigt Kontonutzung, Gesprächsrunden und Kontextbelegung. Das GitHub-Symbol führt zu diesem Repository.
+
 ## Anbieter und Konten
 
 Die Modellbibliothek enthält den ganzen Katalog. **DSH und native Plugins, die seine Modellliste abfragen, sehen nur aktivierte Chatmodelle.** Lege die Auswahl für einen Zugang fest und schränke sie dann pro Konto ein.
 
 Verwalte ChatGPT-Tarife, OpenAI-API-Zugänge und Codex-Abos getrennt. Wechsle im Chat zwischen kompatiblen Konten und prüfe das Restkontingent, sofern der Anbieter es meldet. Beim Ausblenden eines Dienstes bleibt die Modellauswahl der einzelnen Konten erhalten.
+
+Der Modellkatalog ist schreibgeschützt. Bei von OpenVulcan gepflegten Diensten werden neue kompatible Chatmodelle automatisch aktiviert. In den Einstellungen des Eintrags können Sie Modelle deaktivieren oder per ID hinzufügen. Vorhandene Einstellungen und deaktivierte Modelle bleiben bei Updates erhalten. OpenDesign-Konten erscheinen erst nach erfolgreicher Anmeldung.
 
 ![Getrennte Zugänge für OpenAI API und Codex mit Beispielkontingenten](docs/screenshots/accounts.png)
 
@@ -71,6 +75,12 @@ Für Bilderzeugung, Transkription und Websuche kannst du jeweils einen eigenen A
 Unter **Multimodale Modelle → Unterstützte Modelle** findest du die verfügbaren Optionen. Gib für die Transkription ein Modell beim jeweiligen Zugang frei und aktiviere die Transkription anschließend in der Liste der konfigurierten Modelle. In den DSH-Einstellungen für Websuche und Seitenabruf kannst du Tavily auswählen.
 
 ![MiniMax und Tavily in der Anbieterliste für die Websuche](docs/screenshots/multimodal.png)
+
+### Qwen Token Plan
+
+Geben Sie die gewünschten Modelle zuerst beim Dienst frei und aktivieren Sie sie anschließend in den multimodalen Einstellungen. Für Videos stehen HappyWan und Wan 3.0 bereit, für Bilder Qwen Image 3.0 Pro und Wan 2.7. Qwen Audio unterstützt Transkription und Sprachsynthese.
+
+![Videoauswahl im Qwen Token Plan mit aktiviertem HappyWan und Wan 3.0 Video](docs/screenshots/token-plan.png)
 
 ## Kontextkomprimierung
 

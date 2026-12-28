@@ -46,11 +46,15 @@ Dans les paramètres, choisissez **Groupes de projets → Par groupe**. Sélecti
 
 Avec Vulcan, le champ de recherche de projets et de sessions reste visible sous le bouton de nouvelle session. Les boutons voisins permettent de changer de vue et d’ajouter un espace de travail. Choisissez un thème dans les paramètres généraux. La barre supérieure permet de régler la taille du texte, la largeur de lecture et la langue. Vous pouvez aussi conserver l’interface de DSH et utiliser les autres composants.
 
+L’icône au-dessus des paramètres ouvre la gestion des modèles. La barre inférieure affiche la consommation du compte, le nombre de tours et le contexte utilisé. L’icône GitHub ouvre ce dépôt.
+
 ## Fournisseurs et comptes
 
 La bibliothèque conserve le catalogue complet. **Seuls les modèles de conversation activés apparaissent dans DSH et dans les extensions natives qui consultent sa liste de modèles.** Sélectionnez les modèles pour un accès, puis affinez le choix par compte.
 
 Gérez séparément les forfaits ChatGPT, l’API OpenAI et les abonnements Codex. Dans le chat, passez d’un compte compatible à l’autre et consultez le quota restant si le fournisseur le communique. Masquer un service conserve les choix de modèles de chaque compte.
+
+Le catalogue est en lecture seule. Les services gérés par OpenVulcan activent automatiquement les nouveaux modèles de conversation compatibles. Dans les paramètres du service, vous pouvez désactiver des modèles ou en ajouter par identifiant. Les mises à jour préservent les réglages existants et vos désactivations. Les comptes OpenDesign apparaissent après une connexion réussie.
 
 ![Accès OpenAI API et abonnement Codex avec exemples de quotas](docs/screenshots/accounts.png)
 
@@ -71,6 +75,12 @@ Choisissez des fournisseurs différents pour la création d’images, la transcr
 Consultez **Modèles multimodaux → Modèles compatibles**. Pour transcrire un enregistrement, autorisez le modèle dans les paramètres du service, puis activez la transcription dans la liste des modèles configurés. Les réglages de recherche et d’extraction web de DSH permettent de choisir Tavily.
 
 ![MiniMax et Tavily dans la liste des fournisseurs de recherche Web](docs/screenshots/multimodal.png)
+
+### Qwen Token Plan
+
+Autorisez les modèles dans le service, puis activez-les dans les paramètres multimodaux. Choisissez HappyWan ou Wan 3.0 pour la vidéo, Qwen Image 3.0 Pro ou Wan 2.7 pour les images et Qwen Audio pour la transcription ou la synthèse vocale.
+
+![Génération vidéo dans Qwen Token Plan avec HappyWan activé et Wan 3.0 Video disponible](docs/screenshots/token-plan.png)
 
 ## Compression du contexte
 

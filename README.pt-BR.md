@@ -46,11 +46,15 @@ Nas configurações, escolha **Grupos de projetos → Por grupo**. Selecione vá
 
 No layout Vulcan, o campo de busca de projetos e sessões fica sempre visível abaixo do botão de nova sessão. Os botões ao lado permitem alterar a visualização e adicionar um espaço de trabalho. Escolha um tema nas configurações gerais e ajuste o tamanho da fonte, a largura de leitura e o idioma na barra superior. Também é possível manter a interface nativa do DSH e usar os outros componentes.
 
+O ícone acima de Configurações abre o gerenciador de modelos. A barra inferior mostra o consumo da conta, os turnos da conversa e o uso do contexto. O ícone do GitHub abre este repositório.
+
 ## Provedores e contas
 
 A biblioteca mantém o catálogo completo. **Apenas os modelos de chat ativados aparecem no DSH e nos plugins nativos que consultam a lista de modelos do DSH.** Selecione os modelos para o serviço e ajuste a seleção por conta.
 
 Gerencie separadamente os planos do ChatGPT, o acesso à API da OpenAI e as assinaturas do Codex. Troque de conta no chat e consulte a cota restante quando o provedor disponibilizar os dados. Ocultar um serviço preserva a seleção de modelos de cada conta.
+
+O catálogo é somente para consulta. Os serviços mantidos pelo OpenVulcan ativam automaticamente novos modelos de conversa compatíveis. Nas configurações da entrada, desative modelos ou adicione outros pelo ID. As atualizações preservam a configuração original e os modelos desativados. As contas do OpenDesign aparecem após o login bem-sucedido.
 
 ![Acessos à API da OpenAI e à assinatura do Codex com cotas de exemplo](docs/screenshots/accounts.png)
 
@@ -71,6 +75,12 @@ Escolha provedores diferentes para gerar imagens, transcrever áudio e pesquisar
 Consulte **Modelos multimodais → Compatíveis**. Para transcrever áudio, permita o modelo no acesso ao serviço e ative a transcrição na lista de modelos configurados. Você pode escolher o Tavily nas configurações nativas de pesquisa e extração de páginas da web do DSH.
 
 ![MiniMax e Tavily na lista de provedores de busca na web](docs/screenshots/multimodal.png)
+
+### Qwen Token Plan
+
+Primeiro permita os modelos na entrada do serviço e depois ative-os nas configurações multimodais. Escolha HappyWan ou Wan 3.0 para vídeos, Qwen Image 3.0 Pro ou Wan 2.7 para imagens e Qwen Audio para transcrição e síntese de voz.
+
+![Geração de vídeo no Qwen Token Plan com HappyWan ativo e Wan 3.0 Video disponível](docs/screenshots/token-plan.png)
 
 ## Compactação de contexto
 
