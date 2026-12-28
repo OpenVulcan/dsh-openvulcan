@@ -10,6 +10,9 @@ import { envLocales, type EnvText } from '../../environment/locales.ts'
 import { SkillsPage } from '../../skills/page.tsx'
 import { skillLocales, type SkillText } from '../../skills/locales.ts'
 import { EnvironmentIcon, SkillsIcon } from '../../settings/page.tsx'
+import environmentLogo from '../icons/environment.png'
+import skillsLogo from '../icons/skills.png'
+import groupsLogo from '../icons/project-groups.png'
 import { environmentSlot, installSettings, modelsSlot, projectGroupsSlot, skillsSlot, type SettingsContext } from '../../settings/navigation.ts'
 import { projectSection } from '../../project-groups/layout.ts'
 import { groupLocales, type GroupText } from '../../project-groups/locales.ts'
@@ -79,6 +82,18 @@ function shortcut(scope: Client, id: string, order: number, label: () => string,
 
 export function apply(ctx: Client) {
   ctx.effect(() => ctx.locale.register(section, languages), 'OpenVulcan locales')
+  // A running DSH host can keep the previous package's icon exports after an upgrade.
+  // 热更新后宿主可能仍按旧路径返回主包图标。只修正本包组件行，不影响导航或其他插件。
+  ctx.effect(() => {
+    const sheet = document.createElement('style')
+    sheet.textContent = [
+      ['openvulcan-environment', environmentLogo],
+      ['openvulcan-skills', skillsLogo],
+      [projectSection, groupsLogo],
+    ].map(([id, logo]) => `[data-plugin-row$=":${id}"] span[aria-hidden="true"] > img[alt=""] { content: url("${logo}"); }`).join('\n')
+    document.head.appendChild(sheet)
+    return () => sheet.remove()
+  }, 'OpenVulcan component artwork')
   const t = ctx.locale.bind(section)
   // DSH loads one client per package. Each subplugin has its own Cordis
   // lifetime, tied to its host registration rather than a second UI switch.

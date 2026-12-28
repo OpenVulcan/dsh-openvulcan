@@ -2,9 +2,6 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } fro
 import type { Translate } from '../model-manager/locales.ts'
 import type { settingsNavigation } from './navigation.ts'
 import styles from './page.css'
-import skillsIcon from '../openvulcan/icons/skills.png'
-import environmentIcon from '../openvulcan/icons/environment.png'
-import projectGroupsIcon from '../openvulcan/icons/project-groups.svg'
 
 interface Props {
   t: Translate
@@ -19,6 +16,9 @@ const paths: Record<string, string> = {
   search: 'M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0Zm-2 5.5 5 5',
   account: 'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1',
   models: 'm12 3 10 5-10 5L2 8l10-5ZM2 12l10 5 10-5M2 16l10 5 10-5',
+  'openvulcan-environment': 'M7 3H6a2 2 0 0 0-2 2v4q0 3-2 3 2 0 2 3v4a2 2 0 0 0 2 2h1M17 3h1a2 2 0 0 1 2 2v4q0 3 2 3-2 0-2 3v4a2 2 0 0 1-2 2h-1M12 5.5v13M15 8h-4a2 2 0 0 0 0 4h2a2 2 0 0 1 0 4H9',
+  'openvulcan-skills': 'M12 6Q7 3 2 4v15q5-1 10 2 5-3 10-2V4Q17 3 12 6Zm0 0v15M6 9l2.5 2.5L6 14',
+  'openvulcan-project-groups': 'M3 3v13a2 2 0 0 0 2 2h4M3 7h6M9 3h5l2 2h5v6H9zM9 14h5l2 2h5v5H9z',
   'agent-presets': 'm5 16 6-11a1.2 1.2 0 0 1 2 0l6 11M7 18h10M7 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Zm15 0a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z',
   'remote-connection': 'M3 4h18v12H3zM12 16v4m-5 0h10M6 8l2.5 2L6 12m5 0h4',
   general: 'M3 6h5m4 0h9M3 12h11m4 0h3M3 18h4m4 0h10M12 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm6 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm-7 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z',
@@ -33,10 +33,6 @@ export function SkillsIcon({ size }: { size: number }) {
 }
 
 function Icon({ name, size = 17 }: { name: string; size?: number }) {
-  if (name === 'openvulcan-project-groups') return <img aria-hidden="true" alt="" width={size} height={size} src={projectGroupsIcon} />
-  if (name === 'openvulcan-skills' || name === 'openvulcan-environment') {
-    return <img aria-hidden="true" alt="" width={size} height={size} src={name === 'openvulcan-skills' ? skillsIcon : environmentIcon} />
-  }
   return <svg className="lucide" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
     strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d={paths[name] ?? paths.general} />

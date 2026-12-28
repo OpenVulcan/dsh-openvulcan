@@ -10,6 +10,7 @@ import { login, enable, chat, disconnect, checkPicker, checkDisabled } from './p
 import { accountSwitch, createNativeProvider, checkNativeProvider, checkRestoredWindow, mediaSelection } from './library-check.mjs'
 import { fixtureKey } from '../tests/images-upstream.mjs'
 import { checkSkills } from './skills-check.mjs'
+import { checkComponentIcons } from './component-icons-check.mjs'
 import { checkEnvironment } from './environment-check.mjs'
 import { versions } from './versions.mjs'
 import { dynamic } from './dynamic-check.mjs'
@@ -18,7 +19,8 @@ import { checkMacWorkspace, checkTheme, restoreTheme } from './theme-check.mjs'
 
 const environmentOnly = process.argv.includes('--environment')
 const skillsOnly = process.argv.includes('--skills')
-const selected = process.argv.slice(2).filter(arg => !['--environment', '--skills'].includes(arg))
+const iconsOnly = process.argv.includes('--icons')
+const selected = process.argv.slice(2).filter(arg => !['--environment', '--skills', '--icons'].includes(arg))
 const targets = selected.length ? selected : versions
 assert(targets.every(v => versions.includes(v)), 'Unsupported matrix version')
 const manifest = JSON.parse(readFileSync('packages/openvulcan/package.json'))
@@ -841,7 +843,7 @@ async function checkDock(page, home) {
 async function check(version, browser) {
   assert.equal(createHash('sha256').update(readFileSync(archive)).digest('hex'), sha256)
   const { cli, web, home } = harness(version)
-  if (!environmentOnly && !skillsOnly) await dynamic(path.join(base, version), path.join(home, 'test-catalog'), node)
+  if (!environmentOnly && !skillsOnly && !iconsOnly) await dynamic(path.join(base, version), path.join(home, 'test-catalog'), node)
   const config = () => cli('web', '--dump-config')
   assert(!config().includes(manifest.name))
   cli('plugin', '--profile', 'web', 'add', 'file:' + archive.replaceAll('\\', '/'))
@@ -852,6 +854,7 @@ async function check(version, browser) {
     assert.deepEqual(readFileSync(path.join(home, 'profiles/web/node_modules', manifest.name, file)),
       readFileSync(path.join('packages/openvulcan', file)))
   }
+  if (iconsOnly) return web(browser, page => checkComponentIcons({ page, home, button, modelButton, closeSettings }))
   if (skillsOnly) return checkSkills({ browser, home, web, button, modelButton, closeSettings, cli })
   if (environmentOnly) {
     await checkEnvironment({ browser, home, web, button, modelButton, settings, closeSettings })
