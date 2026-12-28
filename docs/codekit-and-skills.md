@@ -9,6 +9,8 @@ DSH 只需安装 `@openvulcan/dsh-openvulcan` 主包。VulcanSkills 是主包内
 3. 「下载源」默认跟随 DSH 插件管理器的首选公共源，也可选择 npm 官方或 npmmirror。当前客户端记住选择。使用私有源时请显式选择公共源。镜像可能晚于 npm 同步，缺版本时可手动切换。点击已安装技能右侧的刷新图标检查更新，确认后再更新。更新保留开关、指引和同名工具的设置。
 4. 「已安装」包含「已启用」和「未启用」。未安装的技能不会出现在上述三项中。展开一行可管理指引、工具与卸载。首次启用 CodeKit 时提供七个显式工具。用户可输入 `/codekit` 加载完整指引。整包设置与单工具覆盖都可恢复为包默认值。停用后撤销工具和指引，卸载还会清除安装记录。正在运行的任务可能依赖旧文件，所以版本目录会保留。
 
+安装和更新时，技能行或「添加技能」表单显示当前阶段和耗时。下载源提供可靠的总大小时，进度条显示下载百分比，否则显示已下载量和动态进度条。下载完成后还会显示校验、解压、保存及刷新工具的进度。
+
 ## 添加其他技能
 
 「添加技能」接受 DSH 主机上的技能目录或 npm 格式 `.tgz` 绝对路径，也可输入 `npm:包名@精确版本`。包需含 `vulcan-skill.json`。只安装可信的包。普通 Node.js 和 Python 包在首次调用时按需准备运行环境，可用 [Echo 示例](../tests/fixtures/echo) 的绝对路径试用。已安装目录沿用 `VULCANSKILLS_HOME` 或 DSH 数据目录中的 `vulcan-skills`。
@@ -72,6 +74,8 @@ DSH 只需安装 `@openvulcan/dsh-openvulcan` 主包。VulcanSkills 是主包内
 
 在本仓库运行以下命令即可构建。pnpm 从 npm 获取 [VulcanSkills](https://www.npmjs.com/package/@openvulcan/vulcanskills)，版本由根目录的 `package.json` 固定，`pnpm-lock.yaml` 记录完整性摘要。构建从 `@openvulcan/vulcanskills/core` 引入运行时和官方技能清单，将它们编入主包，并附带 Node.js 和 Python 的 worker。开发者无需克隆核心仓库，用户无需另装运行器。
 
+自 VulcanSkills 0.1.1 起，普通技能和官方技能的安装与更新都通过 `onProgress` 报告进度。OpenVulcan 将进度转发给当前请求，并在刷新工具和指引后返回最新目录。
+
 ```powershell
 pnpm install --frozen-lockfile
 pnpm test
@@ -79,6 +83,8 @@ pnpm pack:dsh
 node scripts/matrix.mjs --skills
 node scripts/check-codekit.mjs
 ```
+
+要验证在线安装和更新进度，运行页面测试前将 `OV_CODEKIT_UPDATE_FROM` 设为 npm 上可用的旧版 CodeKit 版本号。测试会先安装指定版本，再更新到当前版，卸载后从首页重新安装。
 
 常规主包不含 CodeKit 原生归档。仅在离线测试时，按照 [CodeKit 构建指南](https://github.com/OpenVulcan/vulcanskills-codekit/blob/main/docs/build.md) 准备归档和 `openvulcan.codekit.json`，将 `OV_SKILLS_DIR` 指向它们所在目录，执行 `node scripts/pack.mjs --local`。设置 `OV_OFFLINE_SKILLS=1` 后执行页面测试即可使用 `dist/local/embedded/` 下的测试包。
 

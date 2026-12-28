@@ -16,6 +16,17 @@ export async function checkSkills({ browser, home, web, button, modelButton, clo
     await modelButton(page).waitFor({ timeout: 35000 })
     await shortcut(page).click()
     const panel = page.locator('[data-ov-skills]')
+    const transfer = async (container, name) => {
+      const bar = container.locator('[data-phase=download] [role=progressbar]')
+      await bar.waitFor({ timeout: 40000 })
+      await page.waitForFunction(() => {
+        const current = document.querySelector('[data-ov-skills] [data-phase=download] [role=progressbar]')
+        return !current?.hasAttribute('aria-valuenow') || Number(current.getAttribute('aria-valuenow')) >= 20
+      }, undefined, { timeout: 210000 })
+      await page.screenshot({ path: path.join(home, name + '.png'), animations: 'disabled' })
+      await panel.locator('[role=progressbar]').waitFor({ state: 'detached', timeout: 210000 })
+      assert.equal(await panel.getByRole('alert').count(), 0, (await panel.getByRole('alert').allTextContents()).join(' '))
+    }
     await panel.locator(offer).waitFor()
     assert.equal(await panel.locator('[data-id]').count(), 0)
     const registry = panel.locator('.ov-sk-registry select')
@@ -33,6 +44,27 @@ export async function checkSkills({ browser, home, web, button, modelButton, clo
     await source.fill('npm:invalid@latest')
     await button(panel, 'Install').click()
     await panel.getByRole('alert').waitFor()
+    await panel.getByRole('progressbar').waitFor({ state: 'detached' })
+    // Opt in to a real upgrade with a known older release, without pinning the latest release in tests.
+    // 指定旧版时验证实际升级，不在测试中写死最新版本。
+    if (process.env.OV_CODEKIT_UPDATE_FROM) {
+      const previous = process.env.OV_CODEKIT_UPDATE_FROM
+      const codekit = panel.locator('[data-id="openvulcan.codekit"]')
+      await source.fill('npm:@openvulcan/vulcanskills-codekit@' + previous)
+      await button(panel, 'Install').click()
+      await transfer(panel.locator('form'), 'skills-package-progress')
+      await codekit.waitFor()
+      assert.equal(state()['openvulcan.codekit'].version, previous)
+      await button(codekit, 'Check for updates').click()
+      await button(codekit, /^Update ·/).click({ timeout: 35000 })
+      await transfer(codekit, 'skills-update-progress')
+      assert.notEqual(state()['openvulcan.codekit'].version, previous)
+      await expand(codekit)
+      await button(codekit, 'Remove').click()
+      await button(codekit.locator('.ov-sk-confirm'), 'Remove').click()
+      await codekit.waitFor({ state: 'detached' })
+      await button(panel.locator('nav'), 'Add skill').click()
+    }
     await source.fill(path.resolve('tests/fixtures/echo'))
     await button(panel, 'Install').click()
     const row = panel.locator('[data-id="openvulcan.echo"]')
@@ -89,6 +121,7 @@ export async function checkSkills({ browser, home, web, button, modelButton, clo
     await item.waitFor()
     await page.screenshot({ path: path.join(home, 'skills-official.png'), animations: 'disabled' })
     await button(item, 'Install').click()
+    if (process.env.OV_CODEKIT_UPDATE_FROM) await transfer(item, 'skills-official-progress')
     const codekit = panel.locator('[data-id="openvulcan.codekit"]')
     await codekit.or(panel.getByRole('alert')).first().waitFor({ timeout: 210000 })
     assert.equal(await panel.getByRole('alert').count(), 0, await panel.getByRole('alert').allTextContents().then(items => items.join(' ')))

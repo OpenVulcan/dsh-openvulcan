@@ -112,7 +112,30 @@
   }
   .ov-sk-details select { max-width: 100%; }
   .ov-sk-confirm { margin-block: 10px; }
+  .ov-sk-progress {
+    margin-top: 10px;
+    font-size: var(--ov-ui-caption, 12px);
+    font-variant-numeric: tabular-nums;
+    color: var(--dsw-alias-label-secondary);
+  }
+  article > .ov-sk-progress { margin-inline-start: 50px; }
+  .ov-sk-progress-info {
+    display: flex; justify-content: space-between; flex-wrap: wrap; gap: 2px 12px;
+    margin-bottom: 5px;
+    b { color: var(--sk-accent); margin-inline-start: 10px; }
+    time { margin-inline-start: 12px; }
+  }
+  .ov-sk-progress [role=progressbar] {
+    height: 5px; overflow: hidden; border-radius: var(--ov-ui-radius, 8px);
+    background: color-mix(in srgb, var(--sk-accent) 12%, var(--sk-card));
+    > div { height: 100%; background: var(--sk-accent); border-radius: inherit; }
+    &:not([aria-valuenow]) > div { width: 33.333%; animation: ov-skill-transfer 1.35s ease-in-out infinite alternate; }
+    @media (prefers-reduced-motion: reduce) {
+      &:not([aria-valuenow]) > div { animation: none; width: 100%; opacity: .45; }
+    }
+  }
 }
+@keyframes ov-skill-transfer { from { transform: translateX(0); } to { transform: translateX(200%); } }
 html[data-ov-skin] [data-ov-skills] {
   .ov-sk-meta small, .ov-sk-list, form, .ov-sk-empty,
   :is(input, select, button:not(.vk-dir-row, .vk-switch)) { border-radius: var(--ov-ui-radius, 0px); }
@@ -131,6 +154,6 @@ html[data-ov-skin] [data-ov-skills] {
     article > header { align-items: flex-start; gap: 10px; }
     article > header > .ov-sk-actions { flex-basis: 100%; }
     .ov-sk-info { flex-basis: calc(100% - 46px); }
-    .ov-sk-details { margin-inline-start: 0; }
+    .ov-sk-details, article > .ov-sk-progress { margin-inline-start: 0; }
   }
 }

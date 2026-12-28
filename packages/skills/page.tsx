@@ -5,6 +5,7 @@ import type { SkillText } from './locales.ts'
 import genericIcon from '@openvulcan/vulcanskills/assets/default.png'
 import codekitIcon from '@openvulcan/vulcanskills/assets/codekit.png'
 import { hasStatus, library, states, type Origin, type Row, type Status } from './library.ts'
+import { progressType, readSkillResponse, type InstallProgress } from './progress.ts'
 import styles from './page.css'
 
 type Request = { action: 'list' } | { action: 'install'; source: string }
@@ -39,8 +40,42 @@ function SkillIcon({ row }: { row: Row }) {
     onError={e => { if (e.currentTarget.src !== genericIcon) e.currentTarget.src = genericIcon }} />
 }
 
-function Entry({ row, t, submit, disabled, pending }: {
-  row: Row; t: SkillText; submit: Submit; disabled: boolean; pending: boolean
+function bytes(n: number) {
+  if (n < 1024) return n + ' B'
+  if (n < 1024 ** 2) return (n / 1024).toFixed(1) + ' KiB'
+  return (n / 1024 ** 2).toFixed(1) + ' MiB'
+}
+
+function InstallBar({ progress, t }: { progress: InstallProgress; t: SkillText }) {
+  const label = t(`phase_${progress.phase}`)
+  const download = progress.phase === 'download' ? progress : undefined
+  const total = download?.totalBytes ?? 0
+  const percent = download && total > 0 && download.receivedBytes <= total
+    ? 100 * download.receivedBytes / total : undefined
+  const size = download && (bytes(download.receivedBytes) + (percent !== undefined ? ' / ' + bytes(total) : ''))
+  const percentage = percent === undefined ? '' : (percent > 0 && percent < 1 ? '<1' : Math.floor(percent)) + '%'
+  const [started] = useState(() => performance.now())
+  const [seconds, setSeconds] = useState(0)
+  useEffect(() => {
+    const timer = setInterval(() => setSeconds(Math.floor((performance.now() - started) / 1000)), 1000)
+    return () => clearInterval(timer)
+  }, [started])
+  return <div className="ov-sk-progress" data-phase={progress.phase}>
+    <div className="ov-sk-progress-info">
+      <span role="status">{label}</span>
+      <span>{size}{percentage && <b>{percentage}</b>}
+        {seconds > 0 && <time>{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</time>}
+      </span>
+    </div>
+    <div role="progressbar" aria-label={label} aria-valuenow={percent} aria-valuetext={percentage ? percentage + ' · ' + size : size}
+      aria-valuemin={0} aria-valuemax={100}>
+      <div style={percent === undefined ? undefined : { width: percent + '%' }} />
+    </div>
+  </div>
+}
+
+function Entry({ row, t, submit, disabled, progress }: {
+  row: Row; t: SkillText; submit: Submit; disabled: boolean; progress?: InstallProgress
 }) {
   const [confirm, setConfirm] = useState(false)
   const [expanded, expand] = useState(false)
@@ -74,7 +109,7 @@ function Entry({ row, t, submit, disabled, pending }: {
         {installable && (!skill || item.update) &&
           <button className="ov-sk-primary" type="button" disabled={disabled}
             onClick={() => submit({ action: 'installOfficial', id, version: item.version })}>
-            {pending ? t('working') : skill ? t('update') + ' · v' + item.version : t('install')}
+            {progress ? t(skill ? 'updating' : 'installing') : skill ? t('update') + ' · v' + item.version : t('install')}
           </button>}
         {skill && <>
           <button type="button" role="switch" className="vk-switch" data-state={enabled ? 'checked' : 'unchecked'}
@@ -92,6 +127,7 @@ function Entry({ row, t, submit, disabled, pending }: {
         </>}
       </div>
     </header>
+    {progress && <InstallBar progress={progress} t={t} />}
     {item?.legacy && <p role="alert">{t('legacyKit')} <code>{item.legacy}</code></p>}
     {item && !item.supported && <p role="alert">{t('unsupported')}</p>}
     {(skill?.error || item?.error) && <p role="alert">{skill?.error || item?.error}</p>}
@@ -147,29 +183,35 @@ export function SkillsPage({ t }: { t: SkillText }) {
   const [status, filter] = useState<Status>('allStates')
   const [origin, setOrigin] = useState<Origin>('origins')
   const [registry, setRegistry] = useState<Registry>(preferredRegistry)
-  const [pending, setPending] = useState('')
+  const [pending, setPending] = useState<{ id?: string; progress: InstallProgress }>()
   function resetFilters() { search(''); filter('allStates'); setOrigin('origins') }
   const current = useRef<AbortController | null>(null)
   const submit: Submit = async (body, choice = registry) => {
     if (current.current) return
     const controller = current.current = new AbortController()
-    setPending(body.action === 'installOfficial' ? body.id : '')
+    const installing = body.action === 'installOfficial' || body.action === 'install'
+    const notify = (progress: InstallProgress) => {
+      if (controller === current.current) setPending({ id: body.action === 'installOfficial' ? body.id : undefined, progress })
+    }
+    if (installing) notify({ phase: 'resolve' })
     setBusy(true)
     setError('')
     try {
       const response = await fetch(endpoint, {
-        method: 'POST', headers: { 'X-OpenVulcan': '1', 'Content-Type': 'application/json' },
+        method: 'POST', headers: { 'X-OpenVulcan': '1', 'Content-Type': 'application/json',
+          Accept: installing ? progressType : 'application/json' },
         body: JSON.stringify({ ...body, registry: choice }), signal: controller.signal, cache: 'no-store', redirect: 'error',
       })
-      const result = await response.json()
-      if (!response.ok) throw new Error(result.missingMirror ? t('missingMirror') : result.error)
+      const result = await readSkillResponse(response, notify)
+      if ('error' in result) throw new Error(result.missingMirror ? t('missingMirror') : result.error)
+      if (!response.ok) throw new Error('HTTP ' + response.status)
       if (controller.signal.aborted) return
       setData(result)
       if (choice !== registry) {
         setRegistry(choice)
         localStorage.setItem(preference, choice)
       }
-      if (body.action === 'install' || body.action === 'installOfficial') {
+      if (installing) {
         setTab('overview')
         setSource('')
         resetFilters()
@@ -180,7 +222,7 @@ export function SkillsPage({ t }: { t: SkillText }) {
       if (controller === current.current) {
         current.current = null
         setBusy(false)
-        setPending('')
+        setPending(undefined)
       }
     }
   }
@@ -202,7 +244,7 @@ export function SkillsPage({ t }: { t: SkillText }) {
       {(['host', 'npm', 'mirror'] as const).map(key => <option key={key} value={key}>{t(key)}</option>)}
     </select>
   </label>
-  return <section data-ov-skills="" aria-busy={busy}>
+  return <section data-ov-skills="" aria-busy={busy && !pending}>
     <style>{styles}</style>
     <SettingsTabs label={t('title')} actions={tab !== 'add' && !data?.legacy && <div className="ov-sk-download">
       {registryPicker}
@@ -224,15 +266,16 @@ export function SkillsPage({ t }: { t: SkillText }) {
         placeholder="npm:@scope/package@1.0.0" onChange={e => setSource(e.target.value)} />
       {registryPicker}
       <p>{t('trust')}</p>
-      <button className="ov-sk-primary" type="submit" disabled={disabled || !source.trim()}>{t(busy ? 'working' : 'install')}</button>
+      <button className="ov-sk-primary" type="submit" disabled={disabled || !source.trim()}>{t(pending ? 'installing' : 'install')}</button>
+      {pending && <InstallBar progress={pending.progress} t={t} />}
     </form> : <>
       <div className="ov-sk-search">
-        <input type="search" aria-label={t('search')} placeholder={t('search')} value={query} onChange={e => search(e.target.value)} />
+        <input type="search" aria-label={t('search')} placeholder={t('search')} disabled={!!pending} value={query} onChange={e => search(e.target.value)} />
         <div className="ov-sk-filters">
-          {states.map(key => <button type="button" key={key} data-filter={key} onClick={() => filter(key)}
+          {states.map(key => <button type="button" key={key} data-filter={key} disabled={!!pending} onClick={() => filter(key)}
             aria-pressed={key === status}>{t(key)} <small>{filtered.filter(row => hasStatus(row, key)).length}</small></button>)}
         </div>
-        {tab === 'overview' && <select aria-label={t('origins')} value={origin} onChange={e => setOrigin(e.target.value as Origin)}>
+        {tab === 'overview' && <select aria-label={t('origins')} disabled={!!pending} value={origin} onChange={e => setOrigin(e.target.value as Origin)}>
           <option value="origins">{t('origins')}</option>
           <option value="official">{t('official')}</option>
           <option value="npm">npm</option>
@@ -240,7 +283,7 @@ export function SkillsPage({ t }: { t: SkillText }) {
         </select>}
       </div>
       {visible.length ? <div className="ov-sk-list">
-        {visible.map(row => <Entry key={row.id} {...{ row, t, submit, disabled }} pending={pending === row.id} />)}
+        {visible.map(row => <Entry key={row.id} {...{ row, t, submit, disabled }} progress={pending?.id === row.id ? pending.progress : undefined} />)}
       </div> : <div className="ov-sk-empty">{busy ? t('working') : t('noMatch')}</div>}
       {visible.some(row => !row.skill) && <p>{t('trust')}</p>}
     </>}

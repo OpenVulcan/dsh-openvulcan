@@ -1,5 +1,6 @@
 import { registries, sourceOf, setPackageMode } from '@openvulcan/vulcanskills/core'
 import { endpoint } from './contracts.ts'
+import { installResponse, progressType } from './progress.ts'
 
 // Only the host can supply a registry. Requests select a known name, never a URL.
 // 只接受宿主提供的源和预定义名称，客户端不能指定下载网址。
@@ -28,6 +29,10 @@ export function manage(ctx, store, refresh, standalone) {
         if (request.headers.get('x-openvulcan') !== '1') return new Response(null, { status: 403 })
         const headers = { 'Cache-Control': 'no-store' }
         let usingMirror = false
+        const failure = error => ({
+          error: String(error.message).slice(0, 500),
+          missingMirror: usingMirror && error.code === 'download_failed' && error.status === 404,
+        })
         try {
           const input = await request.json()
           const writable = host.settings.writable && !legacy
@@ -44,17 +49,29 @@ export function manage(ctx, store, refresh, standalone) {
             if (stores.get(choice)?.source !== resolved) stores.set(choice, { source: resolved, store: store.forRegistry(resolved) })
           }
           const selected = stores.get(choice)?.store ?? store
+          const catalog = async () => ({
+            legacy, standalone, writable, skills: await refresh(), official: legacy ? [] : await selected.official(),
+          })
+          if (input.action === 'installOfficial' || input.action === 'install') {
+            const install = async (signal, onProgress) => {
+              const options = { signal, onProgress }
+              if (input.action === 'install') {
+                await selected.install(await sourceOf(input.source, store.home), selected.registry.href, options)
+              } else if (input.version === undefined) {
+                await selected.installLatest(input.id, options)
+              } else {
+                await selected.installOfficial(input.id, input.version, options)
+              }
+              onProgress?.({ phase: 'refresh' })
+              return catalog()
+            }
+            if (request.headers.get('accept') === progressType) return installResponse(signal, install, failure)
+            return Response.json(await install(signal), { headers })
+          }
           switch (input.action) {
             case 'list': break
             case 'checkRelease':
               await selected.checkRelease(input.id, signal)
-              break
-            case 'installOfficial':
-              if (input.version === undefined) await selected.installLatest(input.id, signal)
-              else await selected.installOfficial(input.id, input.version, signal)
-              break
-            case 'install':
-              await selected.install(await sourceOf(input.source, store.home), selected.registry.href, { signal })
               break
             case 'enabled':
               if (typeof input.enabled !== 'boolean') throw new Error('Expected a boolean.')
@@ -74,10 +91,9 @@ export function manage(ctx, store, refresh, standalone) {
               break
             default: throw new Error('Unknown skill operation.')
           }
-          return Response.json({ legacy, standalone, writable, skills: await refresh(), official: legacy ? [] : await selected.official() }, { headers })
+          return Response.json(await catalog(), { headers })
         } catch (error) {
-          const missingMirror = usingMirror && error.code === 'download_failed' && error.status === 404
-          return Response.json({ error: String(error.message).slice(0, 500), missingMirror }, { status: 409, headers })
+          return Response.json(failure(error), { status: 409, headers })
         }
       },
     }))

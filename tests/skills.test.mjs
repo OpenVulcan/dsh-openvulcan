@@ -1,4 +1,4 @@
-import { ManagedSkills } from '@openvulcan/vulcanskills/core'
+import { ManagedSkills, target } from '@openvulcan/vulcanskills/core'
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readFile, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -8,6 +8,7 @@ import { createRequire } from 'node:module'
 import { apply } from '../packages/openvulcan/src/skills.js'
 import { inlineBytes, skillResults } from '../packages/skills/results.mjs'
 import { manage, resolveSource } from '../packages/skills/management.mjs'
+import { installResponse, progressType, readSkillResponse } from '../packages/skills/progress.ts'
 import { executeNative } from '../packages/skills/native-execution.mjs'
 
 const { create } = createRequire(new URL('../packages/openvulcan/package.json', import.meta.url))('tar')
@@ -65,11 +66,97 @@ function managementHost(t) {
     connection: { fetch: { register(route) { fetch = route.fetch; return () => {} } } },
     settings: { writable: true, configure: () => () => {} },
   }
-  const submit = (body, tag = '1') => fetch(new Request('http://localhost', {
-    method: 'POST', headers: { 'x-openvulcan': tag }, body: JSON.stringify(body),
+  const submit = (body, tag = '1', accept = 'application/json') => fetch(new Request('http://localhost', {
+    method: 'POST', headers: { 'x-openvulcan': tag, accept }, body: JSON.stringify(body),
   }))
   return { ctx, submit }
 }
+
+test('official installs and pinned updates stream real bytes before the archive finishes', { timeout: 5000 }, async t => {
+  const { ctx, submit } = managementHost(t)
+  const store = new ManagedSkills([], await temporary(t))
+  manage(ctx, store, async () => [])
+  const id = 'openvulcan.codekit'
+  const name = '@openvulcan/vulcanskills-codekit'
+  const version = '0.1.0'
+  const tarball = 'https://registry.npmjs.org/' + name + '/-/vulcanskills-codekit-' + version + '.tgz'
+  let stream, headers
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (url.href !== tarball) return Response.json({
+      name, version, dist: { tarball, integrity: 'sha512-' + Buffer.alloc(64).toString('base64') },
+      vulcanSkills: { id, format: 'openvulcan.native', manifestVersion: '0.1.0', protocol: 1, driver: 'codekit-v1',
+        engines: { vulcanSkills: '>=0.1.0' }, requires: [], platforms: [target] },
+    })
+    return new Response(new ReadableStream({ start(controller) {
+      stream = controller
+      controller.enqueue(Uint8Array.of(1, 2, 3))
+    } }), { headers })
+  })
+  for (const totalBytes of [6, null]) {
+    headers = totalBytes ? { 'Content-Length': String(totalBytes) } : {}
+    const response = await submit({ action: 'installOfficial', id, version: totalBytes ? undefined : version }, '1', progressType)
+    const partial = Promise.withResolvers()
+    const events = []
+    const result = readSkillResponse(response, event => {
+      events.push(event)
+      if (event.receivedBytes === 3) partial.resolve(event)
+    })
+    assert.deepEqual(await Promise.race([partial.promise, result]), { phase: 'download', receivedBytes: 3, totalBytes })
+    stream.enqueue(Uint8Array.of(4, 5, 6))
+    stream.close()
+    assert.match((await result).error, /SHA-512/)
+    assert.deepEqual(events.filter(event => event.phase !== 'download').map(event => event.phase), ['resolve', 'verify'])
+    assert(events.some(event => event.receivedBytes === 6 && event.totalBytes === totalBytes))
+    assert.deepEqual((await store.state()).skills, {})
+  }
+})
+
+test('local installs keep progress active until the refreshed catalog arrives', async t => {
+  const { ctx, submit } = managementHost(t)
+  const store = new ManagedSkills([], await temporary(t))
+  manage(ctx, store, async () => Object.values((await store.state()).skills))
+  const source = path.join(import.meta.dirname, 'fixtures/echo')
+  const response = await submit({ action: 'install', source }, '1', progressType)
+  const phases = []
+  const result = await readSkillResponse(response, event => phases.push(event.phase))
+  assert.deepEqual(phases, ['resolve', 'copy', 'validate', 'publish', 'refresh'])
+  assert(result.skills.some(skill => skill.enabled))
+  const legacy = await submit({ action: 'install', source })
+  assert.deepEqual((await legacy.json()).skills.map(skill => skill.version), result.skills.map(skill => skill.version))
+})
+
+test('streamed registry failures preserve the mirror hint only for a missing mirror version', async t => {
+  const { ctx, submit } = managementHost(t)
+  manage(ctx, new ManagedSkills([], await temporary(t)), async () => [])
+  const request = { action: 'installOfficial', id: 'openvulcan.codekit' }
+  t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 404 }))
+  for (const registry of ['mirror', 'npm']) {
+    const response = await submit({ ...request, registry }, '1', progressType)
+    const failure = await readSkillResponse(response, () => {})
+    assert.match(failure.error, /404/)
+    assert.equal(failure.missingMirror, registry === 'mirror')
+  }
+})
+
+test('progress reader decodes split UTF-8, rejects missing results and cancels unfinished installs', async () => {
+  const headers = { 'Content-Type': progressType }
+  const bytes = Buffer.from('{"progress":{"phase":"refresh"}}\n{"error":"错误"}\n')
+  const split = bytes.indexOf('错') + 1
+  const response = new Response(new ReadableStream({ start(controller) {
+    controller.enqueue(bytes.subarray(0, split))
+    controller.enqueue(bytes.subarray(split))
+    controller.close()
+  } }), { headers })
+  assert.equal((await readSkillResponse(response, event => assert.equal(event.phase, 'refresh'))).error, '错误')
+  await assert.rejects(readSkillResponse(new Response('{"progress":{"phase":"publish"}}\n', { headers }), () => {}))
+  let signal
+  const pending = installResponse(new AbortController().signal, async current => {
+    signal = current
+    await new Promise(resolve => current.addEventListener('abort', resolve, { once: true }))
+  }, assert.fail)
+  await pending.body.cancel()
+  assert(signal.aborted)
+})
 
 test('OpenVulcan avoids duplicate tools and identifies the mounted standalone runner', async t => {
   for (const standalone of ['@openvulcan/vulcanskills', '@openvulcan/vulcan-skills']) {
