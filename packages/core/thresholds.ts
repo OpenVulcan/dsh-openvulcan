@@ -38,12 +38,8 @@ export function nodesFor(config: Thresholds, window?: number, ...selected: numbe
     .filter(n => fits(n, window)).sort((a, b) => a - b)
 }
 
-// Keep the old quick-menu filter for users who saved the previous preset list.
-// 已保存旧节点列表的用户继续沿用原来的快捷菜单筛选规则。
-const legacySmallNodes = [32_000, 64_000, 96_000, 128_000]
 export function quickNodes(config: Thresholds, window: number, base: number) {
   return nodesFor(config, window, base)
-    .filter(n => window < standardNodes[0]! || n === base || !legacySmallNodes.includes(n))
 }
 
 export function parseNode(raw: string) {

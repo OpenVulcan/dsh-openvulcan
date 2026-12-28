@@ -14,6 +14,9 @@ test('new profiles start at 200K and saved presets stay independent of model lim
   const saved = { thresholdNodes: [64_000, 300_000] }
   assert.deepEqual(nodesFor(saved, 500_000), saved.thresholdNodes)
   assert.deepEqual(quickNodes(saved, 131_072, 0), [64_000])
+  const custom = { thresholdNodes: [32_000, 64_000, 96_000, 128_000, 129_000, 500_000] }
+  assert.deepEqual(quickNodes(custom, 500_000, 0), custom.thresholdNodes)
+  assert.deepEqual(quickNodes(custom, 200_000, 128_000), nodesFor(custom, 200_000))
   assert.deepEqual(quickNodes({}, 131_072, 96_000), [96_000])
 })
 
