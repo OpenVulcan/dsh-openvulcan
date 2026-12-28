@@ -13,7 +13,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | **Deutsch** | [Русский](README.ru.md) | [Português](README.pt-BR.md)
 
-[Installation und Updates](#installation-und-updates) · [Projektgruppen und Design](#projektgruppen-und-design) · [Anbieter und Konten](#anbieter-und-konten) · [VulcanSkills](#vulcanskills) · [Kommandozeile](#kommandozeile)
+[Installation und Updates](#installation-und-updates) · [Projektgruppen und Design](#projektgruppen-und-design) · [Anbieter und Konten](#anbieter-und-konten) · [Nutzungsstatistik](#nutzungsstatistik) · [VulcanSkills](#vulcanskills) · [Kommandozeile](#kommandozeile)
 
 </div>
 
@@ -40,7 +40,7 @@ OpenVulcan ist ein quelloffenes Plugin. Du kannst deine vorhandenen Anbieterkont
 1. Öffne in den Einstellungen **Modellbibliothek → Anbieter hinzufügen**. Bei einem vorhandenen Anbieter wählst du **Zugang hinzufügen** für einen weiteren Dienst oder **Konto hinzufügen** für ein weiteres Konto beim selben Dienst.
 2. Melde dich an oder gib einen API-Schlüssel ein. Aktiviere ein Modell und wähle anschließend Modell und Konto im Modellmenü des Chat-Eingabefelds aus.
 
-Lass in der Plugin-Liste unter OpenVulcan die Hauptkomponente aktiviert. Modellverwaltung, Projektgruppen, VulcanSkills, Umgebungsvariablen und Vulcan-Design lassen sich einzeln ein- und ausschalten.
+Lass in der Plugin-Liste unter OpenVulcan die Hauptkomponente aktiviert. Modellverwaltung, Projektgruppen, Nutzungsstatistik, VulcanSkills, Umgebungsvariablen und Vulcan-Design lassen sich einzeln ein- und ausschalten.
 
 ## Projektgruppen und Design
 
@@ -59,6 +59,12 @@ Verwalte ChatGPT-Tarife, OpenAI-API-Zugänge und Codex-Abos getrennt. Wechsle im
 Der Modellkatalog ist schreibgeschützt. Bei von OpenVulcan gepflegten Diensten werden neue kompatible Chatmodelle automatisch aktiviert. In den Einstellungen des Eintrags können Sie Modelle deaktivieren oder per ID hinzufügen. Vorhandene Einstellungen und deaktivierte Modelle bleiben bei Updates erhalten. OpenDesign-Konten erscheinen erst nach erfolgreicher Anmeldung.
 
 ![Getrennte Zugänge für OpenAI API und Codex mit Beispielkontingenten](docs/screenshots/accounts.png)
+
+## Nutzungsstatistik
+
+Wähle in den Einstellungen einen Tag in der Jahresansicht aus, um die Anfragen dieses Tages zu prüfen. Gruppiere die Daten nach Modell, Anbieter oder Konto und fasse bei Bedarf Konten desselben Dienstes zusammen. Die Schätzung nutzt täglich aktualisierte Preise und berücksichtigt Kontextlänge, Tageszeit und Cache-Nutzung. Für Modellaliasnamen kannst du ein Referenzmodell oder eigene Preise festlegen. Anfragen ohne Preis bleiben in der Kostensumme unberücksichtigt.
+
+![Token-Verlauf, Jahresansicht und letzte Anfragen](docs/screenshots/usage.png)
 
 ## VulcanSkills
 

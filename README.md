@@ -4,7 +4,7 @@
 
 # OpenVulcan for DeepSeek Harness
 
-**Organize projects, switch models and accounts, and add coding tools to DSH on desktop and web.**
+**Organize projects, switch models and accounts, track token costs, and add coding tools to DSH on desktop and web.**
 
 [![npm](https://img.shields.io/npm/v/dsh-openvulcan)](https://www.npmjs.com/package/dsh-openvulcan)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -13,7 +13,7 @@
 
 **English** | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Русский](README.ru.md) | [Português](README.pt-BR.md)
 
-[Install or update](#install-or-update) · [Project groups and themes](#project-groups-and-themes) · [Providers and accounts](#providers-and-accounts) · [VulcanSkills](#vulcanskills) · [Command line](#command-line)
+[Install or update](#install-or-update) · [Project groups and themes](#project-groups-and-themes) · [Providers and accounts](#providers-and-accounts) · [Usage statistics](#usage-statistics) · [VulcanSkills](#vulcanskills) · [Command line](#command-line)
 
 </div>
 
@@ -40,7 +40,7 @@ OpenVulcan is an open-source plugin that works with your existing provider accou
 1. Open **Settings → Models → Model library → Add provider**. For an existing provider, use **Add entry** for a different service or **Add account** for another login on the same service.
 2. Sign in or enter an API key. Enable a model, then choose it and the account from the model menu in the chat composer.
 
-Under **Plugins → OpenVulcan → Settings**, leave the controller on. You can enable model management, project groups, VulcanSkills, environment variables and the Vulcan theme independently.
+Under **Plugins → OpenVulcan → Settings**, leave the controller on. You can enable model management, project groups, usage statistics, VulcanSkills, environment variables and the Vulcan theme independently.
 
 ## Project groups and themes
 
@@ -59,6 +59,14 @@ Manage ChatGPT plans, OpenAI API access and Codex subscriptions separately. Swit
 The model catalog is read-only. New compatible chat models on OpenVulcan-managed services are enabled automatically. In **Entry models**, turn off a model or add one by ID without replacing the built-in list. Your choices survive catalog updates. OpenDesign accounts appear after sign-in succeeds.
 
 ![OpenAI API and Codex subscription entries with sample quota and reset times](docs/screenshots/accounts.png)
+
+## Usage statistics
+
+Open **Settings → Usage statistics** to see how many tokens each model used and how much each request would cost at current reference rates. Select a day on the heatmap to inspect its requests. Compare providers and accounts, or combine accounts for the same service.
+
+**Model pricing** updates daily from [OpenCode Zen](https://opencode.ai/docs/console/models/) and [DeepSeek](https://api-docs.deepseek.com/quick_start/pricing/). Select a request to see its context tier, peak or off-peak window and cache costs. Use **Price matching** for model aliases or custom rates. Unpriced requests stay visible and are excluded from cost totals. Estimates can differ from your bill.
+
+![Token trend, annual heatmap and recent requests in DSH](docs/screenshots/usage.png)
 
 ## VulcanSkills
 

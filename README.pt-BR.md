@@ -13,7 +13,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Русский](README.ru.md) | **Português**
 
-[Instalação e atualização](#instalação-e-atualização) · [Grupos de projetos e temas](#grupos-de-projetos-e-temas) · [Provedores e contas](#provedores-e-contas) · [VulcanSkills](#vulcanskills) · [Linha de comando](#linha-de-comando)
+[Instalação e atualização](#instalação-e-atualização) · [Grupos de projetos e temas](#grupos-de-projetos-e-temas) · [Provedores e contas](#provedores-e-contas) · [Estatísticas de uso](#estatísticas-de-uso) · [VulcanSkills](#vulcanskills) · [Linha de comando](#linha-de-comando)
 
 </div>
 
@@ -40,7 +40,7 @@ O OpenVulcan é um plugin de código aberto. Use suas contas de provedor sem cri
 1. Nas configurações, abra **Biblioteca de modelos → Adicionar provedor**. Se o provedor já estiver cadastrado, escolha **Adicionar acesso** para outro serviço ou **Adicionar conta** para outra conta do mesmo serviço.
 2. Entre na conta ou informe uma chave de API. Ative um modelo e selecione o modelo e a conta no menu da caixa de mensagem do chat.
 
-Na lista de plugins, abra as configurações do OpenVulcan e mantenha o componente principal ativo. Você pode ativar separadamente o gerenciamento de modelos, os grupos de projetos, o VulcanSkills, as variáveis de ambiente e o tema Vulcan.
+Na lista de plugins, abra as configurações do OpenVulcan e mantenha o componente principal ativo. Você pode ativar separadamente o gerenciamento de modelos, os grupos de projetos, as estatísticas de uso, o VulcanSkills, as variáveis de ambiente e o tema Vulcan.
 
 ## Grupos de projetos e temas
 
@@ -59,6 +59,12 @@ Gerencie separadamente os planos do ChatGPT, o acesso à API da OpenAI e as assi
 O catálogo é somente para consulta. Os serviços mantidos pelo OpenVulcan ativam automaticamente novos modelos de conversa compatíveis. Nas configurações da entrada, desative modelos ou adicione outros pelo ID. As atualizações preservam a configuração original e os modelos desativados. As contas do OpenDesign aparecem após o login bem-sucedido.
 
 ![Acessos à API da OpenAI e à assinatura do Codex com cotas de exemplo](docs/screenshots/accounts.png)
+
+## Estatísticas de uso
+
+Nas configurações, selecione um dia no mapa de calor anual para ver as solicitações dessa data. Agrupe por modelo, provedor ou conta ou combine contas do mesmo serviço. A estimativa considera os preços atualizados diariamente, o tamanho do contexto, o horário e o uso do cache. Para um modelo com outro nome, escolha um modelo de referência ou defina preços próprios. As solicitações sem preço ficam fora do custo total.
+
+![Uso de tokens, mapa de calor anual e solicitações recentes](docs/screenshots/usage.png)
 
 ## VulcanSkills
 

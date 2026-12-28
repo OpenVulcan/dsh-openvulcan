@@ -4,7 +4,7 @@
 
 # OpenVulcan for DeepSeek Harness
 
-**在 DSH 桌面端和网页端整理项目、切换模型与账号，按需安装代码工具。**
+**在 DSH 桌面端和网页端整理项目、切换模型与账号、查看用量和参考费用，按需安装代码工具。**
 
 [![npm](https://img.shields.io/npm/v/dsh-openvulcan)](https://www.npmjs.com/package/dsh-openvulcan)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -13,7 +13,7 @@
 
 [English](README.md) | **简体中文** | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Русский](README.ru.md) | [Português](README.pt-BR.md)
 
-[安装与更新](#安装与更新) · [项目分组与主题](#项目分组与主题) · [供应商与账号](#供应商与账号) · [VulcanSkills](#vulcanskills) · [命令行安装与更新](#命令行安装与更新)
+[安装与更新](#安装与更新) · [项目分组与主题](#项目分组与主题) · [供应商与账号](#供应商与账号) · [用量统计](#用量统计) · [VulcanSkills](#vulcanskills) · [命令行安装与更新](#命令行安装与更新)
 
 </div>
 
@@ -40,7 +40,7 @@ OpenVulcan 是开源插件。你可以直接使用已有的供应商账号，无
 1. 打开「设置 → 模型服务 → 供应商与模型」，点击「添加供应商」。已有供应商可用「添加入口」接入另一种服务，同一入口下用「添加账号」。
 2. 按提示登录或填写 API Key，开启要使用的模型。回到会话，在输入框的模型菜单中选择模型和账号。
 
-在「插件 → OpenVulcan → 设置」里保持主控开启。模型管理、项目分组、VulcanSkills、环境变量和 Vulcan 主题都可以单独开关。
+在「插件 → OpenVulcan → 设置」里保持主控开启。模型管理、项目分组、用量统计、VulcanSkills、环境变量和 Vulcan 主题都可以单独开关。
 
 ## 项目分组与主题
 
@@ -59,6 +59,14 @@ ChatGPT 套餐、OpenAI API 和 Codex 订阅分别管理。会话里可以切换
 模型目录仅供查看。OpenVulcan 维护的入口会自动加入并启用新增的兼容对话模型。在「入口模型设置」可以关闭不需要的模型，也能按 ID 补充模型，保留原生配置。清单更新会保留手动关闭的选择。OpenDesign 登录成功后才会显示账号卡。
 
 ![OpenAI API 与 Codex 订阅分开管理，账号卡显示演示额度和重置时间](docs/screenshots/accounts.png)
+
+## 用量统计
+
+打开「设置 → 用量统计」，在趋势图和年度热力图之间对照 Token、请求次数与参考费用。点击有记录的日期即可查看当天的请求。明细可按模型、供应商或账号汇总，也可以合并同一服务入口的账号。
+
+「模型定价」每天从 [OpenCode Zen](https://opencode.ai/docs/console/models/) 和 [DeepSeek](https://api-docs.deepseek.com/quick_start/pricing/) 更新。点击请求时间可核对上下文档位、峰谷时段和缓存费用。模型别名可以在「定价匹配」里手动指定参考模型或自定义单价。未计价请求单独标出，费用按当前参考价估算，实际扣费以供应商账单为准。[统计与定价说明](docs/guide.zh-CN.md#用量统计)
+
+![DSH 用量概览中的 Token 趋势、年度热力图和最近请求](docs/screenshots/usage-zh.png)
 
 ## VulcanSkills
 
