@@ -1,3 +1,29 @@
+# 宿主变更影响检查
+
+从上次审查过的 DSH 提交直接比较到目标提交。中间标签只有在引入独有接口、随后又撤回，或有单独的兼容性报告时才需要单独验证。最低支持版本与审查进度分别维护。
+
+1. 运行 `node scripts/dsh-impact.mjs <DSH仓库路径> <上次审查的提交或标签> HEAD`。省略起点时使用开发基线。脚本只读本地 Git，列出升级指南、受影响的宿主包和本地调用文件，并提示界面、工具、存储和插件生命周期等间接影响。
+2. 查看实际差异，核实调用参数、返回值、默认行为和构建期内嵌的源码。再检查新增、删除或未归类的模块。脚本只提供线索，未命中也要留意宿主默认设置与 DOM 变化。仅有版本号、文档或未使用路径的变动可记录后跳过运行验证。
+3. SDK 变化时用目标宿主做一次类型检查，可追加受影响的测试文件。涉及交互或插件装载时，先用 `pnpm pack:dsh` 构建本地包，再选对应的 Web 检查。按宿主实际能力选择实现，保留旧接口时只补测差异路径。
+4. 记录已审查的提交、实际影响、验证范围及未验证项。下一次从该提交继续。
+
+示例（按影响选用）
+
+```sh
+node scripts/dsh-impact.mjs D:/dsh/deepseek-harness dsh-v0.4.0-rc.1 HEAD
+node scripts/matrix.mjs 0.4.1-alpha.1 --contracts tests/accounts.test.ts tests/media-access.test.ts
+node scripts/matrix.mjs 0.4.1-alpha.1 --theme
+node scripts/matrix.mjs 0.4.1-alpha.1 --environment
+node scripts/matrix.mjs 0.4.1-alpha.1 --usage
+```
+
+## 已审查至 dsh-v0.4.1-alpha.1（c66d095128）
+
+- 从 `dsh-v0.4.0-rc.1` 累计检查，包含 `dsh-v0.4.0-rc.2`。rc.2 的窗口、侧栏和文本文件权限变化未要求单独适配。最低支持版本仍为 rc.1。
+- 附加 DeepSeek 账号用隔离的 `deepseekAuth.authorize` 请求账号授权。媒体写入按宿主文件 API 传递新建权限和原子防覆盖条件。新增的 Markdown 引用线使用 Vulcan 主题色。
+- 新宿主默认通过 `run_code` 调用工具，环境变量回归按实际暴露的工具入口执行。原生模型列表跟随宿主，用户手动固定的已下线模型需自行检查。
+- 在目标 SDK 上完成类型检查及账号、媒体、脱敏和原生供应商定向测试，验证了模拟供应商请求、隔离 Web 环境变量流程、用量统计和主题恢复。Windows 与 macOS 布局使用 Chromium 模拟，未验证原生窗口拖动和真实账号登录。
+
 # 开发版 · 清单接口 11
 
 - 百炼 Model Studio 使用北京地域的业务空间和独立 API Key。每个账号使用自己的业务空间域名，Token Plan 保留原有入口。接口 11 的快照与旧缓存隔离。

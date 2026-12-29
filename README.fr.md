@@ -25,6 +25,8 @@
 
 Utilisez **DSH 0.4.0-rc.1 ou une version ultérieure**.
 
+Nous avons examiné les changements de DSH `0.4.0-rc.2` et `0.4.1-alpha.1`. La version de développement utilise les nouvelles API pour autoriser les comptes DeepSeek supplémentaires et enregistrer les médias générés. Le [suivi de compatibilité](docs/compatibility.md) (en chinois) explique comment nous choisissons les tests en fonction des changements de DSH.
+
 Dans la liste des plugins de DSH, choisissez **Ajouter un plugin** et collez le nom du paquet ci-dessous. Vérifiez l’éditeur et la version avant de confirmer l’installation.
 
 ~~~text

@@ -25,6 +25,8 @@
 
 Necesitas **DSH 0.4.0-rc.1 o posterior**.
 
+Revisamos los cambios de DSH `0.4.0-rc.2` y `0.4.1-alpha.1`. La versión de desarrollo usa las nuevas API para autorizar cuentas adicionales de DeepSeek y guardar los archivos multimedia generados. El [registro de compatibilidad](docs/compatibility.md) (en chino) explica cómo elegimos las pruebas según los cambios de DSH.
+
 En la sección de complementos de DSH, selecciona **Agregar complemento** y pega el nombre del paquete. Comprueba el autor y la versión antes de confirmar la instalación.
 
 ~~~text

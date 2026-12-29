@@ -25,6 +25,8 @@
 
 Benötigt wird **DSH 0.4.0-rc.1 oder neuer**.
 
+Wir haben die Änderungen in DSH `0.4.0-rc.2` und `0.4.1-alpha.1` geprüft. Die Entwicklungsversion nutzt die neuen Schnittstellen für die Autorisierung weiterer DeepSeek-Konten und das Speichern generierter Medien. Die [Kompatibilitätsübersicht](docs/compatibility.md) (auf Chinesisch) erklärt, wie wir anhand der Änderungen die Tests auswählen.
+
 Wähle in der Plugin-Liste von DSH **Plugin hinzufügen** und füge den Paketnamen ein. Prüfe vor der Installation Herausgeber und Version.
 
 ~~~text

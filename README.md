@@ -25,6 +25,8 @@
 
 Requires **DSH 0.4.0-rc.1 or later**.
 
+We reviewed the changes in DSH `0.4.0-rc.2` and `0.4.1-alpha.1`. The development build uses the updated APIs to authorize additional DeepSeek accounts and save generated media. See [how we select tests based on DSH changes](docs/compatibility.md) (in Chinese).
+
 In DSH, open **Plugins → Add plugin**. Paste the package name below, check the publisher and version, then confirm the installation.
 
 ~~~text
