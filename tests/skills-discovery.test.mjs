@@ -15,6 +15,7 @@ test('one, ordered batch and prefix discovery use exactly the supplied visible s
   const requested = ['sheet_read', 'doc_read']
   assert.deepEqual(describe({ actions: requested }).actions.map(item => item.action), requested)
   assert.deepEqual(describe({ group: 'sheet' }).actions.map(item => item.action), ['sheet_write', 'sheet_read'])
+  assert.throws(() => describe({ action: 'sheet_.*' }), { code: 'invalid_arguments', message: /"group"/ })
   visible.delete('doc_read')
   for (const query of [{ actions: requested }, { action: 'doc_read' }, { group: 'doc' }]) {
     assert.throws(() => describe(query), { code: 'tool_not_found' })
@@ -32,6 +33,14 @@ test('only describe accepts multiple actions and execution remains singular', ()
     { ...describe, actions: [] }, { ...describe, actions: ['demo_read', 'demo_read'] },
     { ...describe, actions: ['demo_read'], arguments: {} }, { ...call, arguments: null }]) {
     assert.throws(() => validateOperation(args), { code: 'invalid_arguments' })
+  }
+})
+
+test('discovery identifies an omitted skill before resolving any action', () => {
+  for (const request of [{ operation: 'describe', actions: ['sheet_read'] },
+    { operation: 'describe', skill: ' ', group: 'sheet' }, { action: 'sheet_read', arguments: {} }]) {
+    assert.throws(() => validateOperation(request), { code: 'invalid_arguments', message: /"skill"/ })
+    assert.equal(validateOperation({ ...request, skill: 'test' }), request.operation ?? 'call')
   }
 })
 

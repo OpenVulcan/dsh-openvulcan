@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import test from 'node:test'
-import { attachOffice, hostRuntime } from '../packages/skills/host-runtime.mjs'
+import { acceptWorkResult, attachOffice, hostRuntime } from '../packages/skills/host-runtime.mjs'
 
 function session({ remote = false, office = 'dsh-office', declared = true } = {}) {
   const tools = new Set(['skill'])
@@ -27,6 +27,25 @@ function session({ remote = false, office = 'dsh-office', declared = true } = {}
   }
   return { tools, calls, run, resolve: () => adapter.resolveHostRuntime({ host: 'dsh', language: 'python' }) }
 }
+
+test('stage identity stays private and belongs to the producing agent, digest, action and path', async () => {
+  const agent = {}
+  const record = { id: 'openvulcan.work', source: { kind: 'official' }, digest: 'one' }
+  const args = { path: path.resolve('.vulcan-work-form.pdf') }
+  const receipt = { intermediate: true, output_path: args.path, stage_identity: 'original' }
+  const pending = (owner, skill = record, input = args, id = 'pdf_fill_form') =>
+    hostRuntime({}, { agent: owner }, '.').hostContext({ record: skill, tool: { id }, args: input })
+  const visible = acceptWorkResult(agent, record, 'pdf_compose', { intermediate: true }, receipt)
+  assert.deepEqual(visible, { intermediate: true, output_path: args.path })
+  assert.equal(await pending({}), undefined)
+  assert.equal(await pending(agent, { ...record, digest: 'two' }), undefined)
+  assert.equal(await pending(agent, { ...record, source: { kind: 'local' } }), undefined)
+  assert.equal(await pending(agent, record, { path: args.path + '.pdf' }), undefined)
+  assert.equal(await pending(agent, record, args, 'pdf_inspect'), undefined)
+  assert.deepEqual(await pending(agent), { stage_identity: receipt.stage_identity })
+  acceptWorkResult(agent, record, 'pdf_fill_form', args, { intermediate_removed: true })
+  assert.equal(await pending(agent), undefined)
+})
 
 test('only a local DSH session with workspace dependencies can supply Python', async () => {
   const remote = session({ remote: true })

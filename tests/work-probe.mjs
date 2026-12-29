@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { existsSync, readFileSync } from 'node:fs'
+import { copyFileSync, existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
@@ -70,6 +70,7 @@ export function apply(ctx, { noOffice }) {
       const group = await describe({ group: 'document' })
       assert(group.actions.every(item => item.action.startsWith('document_')))
       assert(group.actions.some(item => item.action === 'document_render'))
+      assert(group.actions.some(item => item.action === 'document_readback'))
       if (!ptc) {
         const scenario = ['docx_read_blocks', 'docx_list_comments', 'xlsx_list_sheets', 'xlsx_read_range',
           'pptx_extract_text', 'pdf_inspect', 'pdf_extract_text', 'pdf_ocr_pages', 'docx_replace_text',
@@ -81,6 +82,7 @@ export function apply(ctx, { noOffice }) {
         await assert.rejects(describe({ actions: ['docx_edit', 'unknown'] }), /not available/)
         await assert.rejects(describe({ action: 'docx_edit', group: 'docx' }))
         await assert.rejects(describe({ actions: ['xlsx_edit', 'xlsx_edit'] }))
+        await assert.rejects(call('vulcan_skills_call', { operation: 'describe', actions: ['xlsx_edit'] }), /"skill"/)
       }
       if (!ptc && !noOffice) {
         const first = await create()
@@ -99,6 +101,15 @@ export function apply(ctx, { noOffice }) {
       }
       const inventory = await action('document_inspect', { path })
       assert(inventory.sheets.some(sheet => sheet.visibility === 'hidden'))
+      const inventoryCopy = at(preset + '-inventory.xlsx')
+      copyFileSync(path, inventoryCopy)
+      const paths = [path, inventoryCopy]
+      const mapped = await action('xlsx_list_sheets', { paths })
+      assert.deepEqual(mapped.workbooks.map(book => book.path), paths)
+      for (const book of mapped.workbooks) {
+        assert.deepEqual(book.sheets.map(sheet => sheet.name), inventory.sheets.map(sheet => sheet.name))
+      }
+      if (!ptc) await assert.rejects(action('xlsx_list_sheets', { paths, path }))
       const edited = at(preset + '-edited.docx')
       await action('docx_edit', { path: at('office.docx'), output_path: edited,
         replacements: [{ block: 2, find: 'Review', replacement: 'Approved', expected_matches: 1 }],
@@ -109,10 +120,46 @@ export function apply(ctx, { noOffice }) {
       const read = input => action('xlsx_read_range', { path: input, sheet: 'Data', range: 'C1:D1' })
       assert.equal((await read(path)).cells.find(cell => cell.address === 'C1').cached_value, 42)
       const selected = await action('xlsx_read_ranges', { path, ranges: [
-        { sheet: 'Data', range: 'C1:D1' }, { sheet: 'Hidden', range: 'A1' },
+        { sheet: 'Data', range: 'C1:D1' }, { sheet: 'Hidden', range: 'A1' }, { sheet: 'Data', range: 'C1' },
       ] })
-      assert.deepEqual(selected.ranges.map(item => item.sheet), ['Data', 'Hidden'])
+      assert.deepEqual(selected.ranges.map(item => item.sheet), ['Data', 'Hidden', 'Data'])
+      assert.deepEqual(selected.ranges.at(-1).cells, selected.ranges[0].cells.filter(cell => cell.address === 'C1'))
       assert.equal(selected.ranges[0].cells.find(cell => cell.address === 'C1').cached_value, 42)
+      const wide = await action('xlsx_read_ranges', { path, ranges: [
+        { sheet: 'Data', range: 'A1:F20' }, { sheet: 'Hidden', range: 'A1:F10' },
+      ] })
+      assert.deepEqual(wide.ranges.map(r => r.cells.length), [120, 60])
+      assert.equal(wide.ranges[0].cells.at(-1).address, 'F20')
+      const merge = { sources: [{ path: at('office.pdf') }], intermediate: true }
+      if (!ptc) {
+        await assert.rejects(action('pdf_compose', { ...merge, output_path: at('conflict.pdf') }))
+        assert(!existsSync(at('conflict.pdf')))
+      }
+      const staged = await action('pdf_compose', merge)
+      assert.equal(staged.intermediate, true)
+      assert(!Object.hasOwn(staged, 'stage_identity'))
+      assert(existsSync(staged.output_path))
+      const fill = { path: staged.output_path, fields: [{ name: 'Department', value: 'Finance' }] }
+      if (!ptc) {
+        await assert.rejects(action('pdf_fill_form', { ...fill, output_path: at('office.pdf') }), /already exists/)
+        assert(existsSync(staged.output_path))
+      }
+      const saved = await action('pdf_fill_form', { ...fill, output_path: at(preset + '-stage-final.pdf') })
+      assert.equal(saved.intermediate_removed, true)
+      assert(!existsSync(staged.output_path))
+      assert(existsSync(saved.output_path))
+      const mixed = await action('document_readback', { files: [
+        { path: edited }, { path, ranges: [{ sheet: 'Data', range: 'C1' }] },
+        { path: at('office.pdf') }, { path: at('unavailable.docx') },
+      ] })
+      assert.equal(mixed.failed, 1)
+      const blocks = mixed.results.find(item => item.path === edited).data.blocks
+      assert(blocks.some(block => block.text.includes('Approved')))
+      const table = blocks.find(block => block.kind === 'table')
+      assert(table.row_count > 0 && table.cells_per_row > 0)
+      assert.equal(mixed.results.find(item => item.path === path).data.ranges[0].cells[0].cached_value, 42)
+      assert(!Object.hasOwn(mixed.results.find(item => item.path === at('office.pdf')).data.fields[0], 'value'))
+      assert(mixed.results.find(item => item.path === at('unavailable.docx')).error)
       assert(!ctx.tools.getRegistration('document_convert', agent))
       await call('skill', { name: 'vulcan-work' })
       if (noOffice) {
@@ -130,14 +177,20 @@ export function apply(ctx, { noOffice }) {
       }
       assert(ctx.tools.getRegistration('document_recalculate', agent), 'Office was not activated')
       const output = at(preset + '.xlsx')
-      await action('xlsx_recalculate', { path, output_path: output })
-      const changes = at(preset + '-batch.xlsx')
-      await action('xlsx_edit', { path, output_path: changes, sheets: [
+      const receipt = await action('xlsx_recalculate', { path, output_path: output })
+      assert.equal(receipt.recalculated_by, 'document_recalculate')
+      const change = await action('xlsx_edit', { path, intermediate: true, sheets: [
         { sheet: 'Data', cells: [{ address: 'B1', value: 100 }] },
         { sheet: 'Hidden', cells: [{ address: 'A2', value: 101 }] },
       ] })
       const recalculated = at(preset + '-calculated.xlsx')
-      const calculated = await action('document_recalculate', { path: changes, format: 'xlsx', output_path: recalculated })
+      assert(existsSync(change.output_path))
+      assert(!Object.hasOwn(change, 'stage_identity'))
+      const calculated = ptc
+        ? await action('document_recalculate', { path: change.output_path, format: 'xlsx', output_path: recalculated })
+        : await action('xlsx_recalculate', { path: change.output_path, output_path: recalculated })
+      assert.equal(calculated.intermediate_removed, true)
+      assert(!existsSync(change.output_path))
       assert.equal(calculated.output_path, recalculated)
       const before = await read(path)
       const after = await read(recalculated)
@@ -202,6 +255,15 @@ export function apply(ctx, { noOffice }) {
       assert.equal(pdf.output_path, converted)
       assert(Array.isArray(pdf.missing_fonts))
       assert((await action('document_inspect', { path: converted })).pages.some(page => page.has_text))
+      const finals = await action('document_readback', { files: [
+        { path: updated, include_values: true }, { path: converted, start_page: 1, end_page: 1 },
+        { path: recalculated, ranges: [{ sheet: 'Data', range: 'C1:D1' }] },
+      ] })
+      assert.equal(finals.failed, 0)
+      const data = new Map(finals.results.map(item => [item.path, item.data]))
+      assert.deepEqual(data.get(updated), checked)
+      assert(data.get(converted).pages[0].text.trim().length)
+      assert.deepEqual(data.get(recalculated).ranges[0], after)
       const images = await action('document_render', { path: editedDeck, output_dir: cwd, dpi: 72 })
       assert.equal(images.images.length, 2)
       assert(Array.isArray(images.missing_fonts))

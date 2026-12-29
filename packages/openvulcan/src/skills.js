@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { catalogSnapshot, dispatcherName, providerName, ManagedSkills, SkillRuntime,
   createSystemSkillStartup, SkillError } from 'vulcanskills/core'
 import { discovery, validateOperation, describeActions } from '../../skills/dispatcher.mjs'
-import { attachOffice, hostRuntime } from '../../skills/host-runtime.mjs'
+import { acceptWorkResult, attachOffice, hostRuntime } from '../../skills/host-runtime.mjs'
 import { executeNative } from '../../skills/native-execution.mjs'
 
 import { exposeFeature } from './feature.ts'
@@ -74,7 +74,8 @@ function definition(ctx, runtime, record, binding, mode, results) {
         partition: JSON.stringify([session.header.id, policy]),
         spawnProcess: (argv, options) => spawnConfined(ctx, policy, argv, options),
       })
-      return results.retain(value, exec, binding.name)
+      const visible = acceptWorkResult(exec.agent, record, binding.tool.id, args, value)
+      return results.retain(visible, exec, binding.name)
     },
   }
 }

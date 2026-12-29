@@ -70,6 +70,38 @@ export function attachOffice(ctx, currentGuide, workVisible) {
   })
 }
 
+// Receipts stay in the agent, outside tool arguments and model-visible results.
+// 凭据仅留在当前 Agent 内，不通过调用参数或模型可见的结果传递。
+const stages = new WeakMap()
+const stageConsumers = new Map([
+  ['pdf_fill_form', 'pdf_compose'],
+  ['xlsx_recalculate', 'xlsx_edit'],
+  ['document_recalculate', 'xlsx_edit'],
+])
+
+function lookupStage(agent, record, tool, args) {
+  const entry = stages.get(agent)?.get(args.path)
+  if (entry && entry.digest === record.digest && entry.producer === stageConsumers.get(tool)) {
+    return { stage_identity: entry.identity }
+  }
+}
+
+export function acceptWorkResult(agent, record, tool, args, value) {
+  if (record.id !== 'openvulcan.work' || record.source.kind !== 'official') return value
+  if (args.intermediate === true && (tool === 'pdf_compose' || tool === 'xlsx_edit') &&
+      value?.intermediate === true && typeof value.stage_identity === 'string') {
+    const { stage_identity: identity, ...visible } = value
+    let entries = stages.get(agent)
+    if (!entries) stages.set(agent, entries = new Map())
+    entries.set(value.output_path, { identity, digest: record.digest, producer: tool })
+    return visible
+  }
+  if (value?.intermediate_removed !== undefined && lookupStage(agent, record, tool, args)) {
+    stages.get(agent).delete(args.path)
+  }
+  return value
+}
+
 export function hostRuntime(ctx, exec, cwd, tools = sessionTools, onImages) {
   let pipeline
   const call = async (...args) => (await (pipeline ??= tools(ctx, exec)))(...args)
@@ -87,8 +119,9 @@ export function hostRuntime(ctx, exec, cwd, tools = sessionTools, onImages) {
 
     async hostContext({ record, tool, args, signal }) {
       if (record.source.kind !== 'official' || record.id !== 'openvulcan.work') return
+      const stage = lookupStage(exec.agent, record, tool.id, args)
       const operation = documentActions.get(tool.id)
-      if (!operation) return
+      if (!operation) return stage
       const [name, extension, fixedFormat] = operation
       const format = fixedFormat ?? args.format
       if (!path.isAbsolute(args.path) || (extension && path.extname(args.path).toLowerCase() !== extension)) {
@@ -118,7 +151,7 @@ export function hostRuntime(ctx, exec, cwd, tools = sessionTools, onImages) {
         if (value.format !== format || typeof value.file !== 'string' || !path.isAbsolute(value.file)) {
           throw new SkillError('invalid_result', 'DSH did not return the expected converted file.')
         }
-        return { file: value.file, format, pageCount: value.pageCount, missingFonts: value.missingFonts }
+        return { ...stage, file: value.file, format, pageCount: value.pageCount, missingFonts: value.missingFonts }
       }
       const ocr = tool.id === 'pdf_ocr_pages'
       const params = { input: args.path }
