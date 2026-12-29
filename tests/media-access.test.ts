@@ -265,6 +265,22 @@ test('local byte I/O uses the session cwd, honors byte limits and never overwrit
   assert.equal(await readFile(join(cwd, 'pending.png'), 'utf8'), 'other')
 })
 
+test('media publication never overwrites a file created after the last path check', async t => {
+  const { cwd, ctx, exec } = await workspace(t)
+  const files = await imageFiles(ctx, exec, 'race.png')
+  const path = join(cwd, 'race.png')
+  const write = ctx.fs.writeBytes.bind(ctx.fs)
+  let writes = 0
+  ctx.fs.writeBytes = async (...args) => {
+    writes++
+    await writeFile(path, 'concurrent', { flag: 'wx' })
+    return write(...args)
+  }
+  await assert.rejects(files.write(Uint8Array.of(1)))
+  assert.equal(writes, 1)
+  assert.equal(await readFile(path, 'utf8'), 'concurrent')
+})
+
 test('block path traversal, absolute paths, and symlinks before reading or writing', async t => {
   const { cwd, ctx, exec } = await workspace(t)
   await mkdir(join(cwd, 'src'))

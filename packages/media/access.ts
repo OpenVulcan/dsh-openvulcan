@@ -4,7 +4,7 @@ import type { Operation } from './manifest.ts'
 import { join, relative, win32 } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { credentialKey, credentialRef, isCredentialRefName, normalizeApiKey } from '@deepseek-ai/dsh-credentials'
-import type {} from '@deepseek-ai/dsh-fs'
+import * as fsApi from '@deepseek-ai/dsh-fs'
 import type {} from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-plan-mode'
 import type {} from '@deepseek-ai/dsh-sandbox-policy'
@@ -170,7 +170,11 @@ export async function imageFiles(ctx: Context, exec: ToolRunContext, output?: st
       if (output === undefined || initial === undefined) throw new Error('A media output path is required.')
       const target = await checked(output, true)
       if (target.targetKey !== initial.targetKey) throw new Error('The image output location changed.')
-      await fs.writeBytes(target, data, { kind: 'createIfAbsent' }, signal, policy())
+      // The create-mode API moved the atomic guard into options.expected.
+      // 按宿主能力选择参数格式，始终原子拒绝覆盖，不在写入失败后重试。
+      const expected = { kind: 'createIfAbsent' } as const
+      const options = 'isFsCreateMode' in fsApi ? { createMode: 0o600, expected } : expected
+      await fs.writeBytes(target, data, options as Parameters<typeof fs.writeBytes>[2], signal, policy())
     },
   }
 }
