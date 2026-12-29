@@ -12,12 +12,16 @@ import { skillLocales, type SkillText } from '../../skills/locales.ts'
 import { UsagePage } from '../../usage/page.tsx'
 import { usageLocales, type UsageText } from '../../usage/locales.ts'
 import usageLogo from '../icons/usage.png'
+import noticeLogo from '../icons/notifications.png'
+import { notifications, type NoticeHost } from '../../notifications/client.ts'
+import { noticeLocales, type NoticeText } from '../../notifications/locales.ts'
+import { NotificationsPage, type NoticeProps } from '../../notifications/page.tsx'
 import { EnvironmentIcon, SkillsIcon, UsageIcon } from '../../settings/page.tsx'
 import { installFeedback } from '../../settings/feedback.ts'
 import environmentLogo from '../icons/environment.png'
 import skillsLogo from '../icons/skills.png'
 import groupsLogo from '../icons/project-groups.png'
-import { environmentSlot, installSettings, modelsSlot, projectGroupsSlot, skillsSlot, usageSlot, type SettingsContext } from '../../settings/navigation.ts'
+import { environmentSlot, installSettings, modelsSlot, notificationsSlot, projectGroupsSlot, skillsSlot, usageSlot, type SettingsContext } from '../../settings/navigation.ts'
 import { projectSection } from '../../project-groups/layout.ts'
 import { groupLocales, type GroupText } from '../../project-groups/locales.ts'
 import { GroupStore, type GroupForm, type GroupProps, type Picker, type ProjectServices, type ViewStore } from '../../project-groups/store.ts'
@@ -31,6 +35,7 @@ import statusStyles from './status.css'
 
 type Navigation = ConstructorParameters<typeof ModelWorkspace>[0]
 interface Client extends Navigation {
+  inject(names: ['slots', 'locale', 'sessions', 'uiWorkspace', 'layout', 'remote'], setup: (scope: Client & NoticeHost) => void): Feature
   inject(names: ['pluginNavigation', 'remoteAccess'], setup: (scope: UpdateContext) => void): Feature
   inject(names: ['slots', 'locale', 'workspaces', 'contextMenus'], setup: (scope: Client & ProjectServices) => void): Feature
   inject(names: ['slots', 'settingsNavigation'], setup: (scope: Pick<Client, 'slots'> & { settingsNavigation: NonNullable<ReturnType<Navigation['get']>> }) => void): Feature
@@ -45,6 +50,8 @@ interface Client extends Navigation {
   settingsSchema: SettingsSchema
   effect(setup: () => () => void, label: string): void
   locale: {
+    register(namespace: 'openvulcan-notifications', locales: typeof noticeLocales): () => void
+    bind(namespace: 'openvulcan-notifications'): NoticeText
     register(namespace: 'openvulcan-usage', locales: typeof usageLocales): () => void
     bind(namespace: 'openvulcan-usage'): UsageText
     register(namespace: typeof projectSection, locales: typeof groupLocales): () => void
@@ -103,6 +110,7 @@ export function apply(ctx: Client & SettingsContext) {
       ['openvulcan-skills', skillsLogo],
       [projectSection, groupsLogo],
       ['openvulcan-usage', usageLogo],
+      ['openvulcan-notifications', noticeLogo],
     ].map(([id, logo]) => `[data-plugin-row$=":${id}"] span[aria-hidden="true"] > img[alt=""] { content: url("${logo}"); }`).join('\n')
     document.head.appendChild(sheet)
     return () => sheet.remove()
@@ -156,6 +164,16 @@ export function apply(ctx: Client & SettingsContext) {
     scope.slots.inject(usageSlot, () => scope.slots.register({
       name: usageSlot, id, order: 14, label: () => text('title'), inject: () => ({ t: text }),
     }, UsagePage))
+  }))
+  feature('openvulcan-notifications', () => ctx.inject(['slots', 'locale', 'sessions', 'uiWorkspace', 'layout', 'remote'], scope => {
+    const id = 'openvulcan-notifications'
+    scope.effect(() => scope.locale.register(id, noticeLocales), 'OpenVulcan notification locales')
+    const text = scope.locale.bind(id)
+    const store = notifications(scope, text)
+    scope.effect(() => store.dispose, 'OpenVulcan system notifications')
+    scope.slots.inject(notificationsSlot, () => scope.slots.register<NoticeProps>({
+      name: notificationsSlot, id, order: 15, label: () => text('title'), inject: () => ({ store, t: text }),
+    }, NotificationsPage))
   }))
   feature(projectSection, () => ctx.inject(['slots', 'locale', 'workspaces', 'contextMenus'], scope => {
     const { slots } = scope

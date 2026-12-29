@@ -15,6 +15,7 @@ node scripts/matrix.mjs 0.4.1-alpha.1 --contracts tests/accounts.test.ts tests/m
 node scripts/matrix.mjs 0.4.1-alpha.1 --theme
 node scripts/matrix.mjs 0.4.1-alpha.1 --environment
 node scripts/matrix.mjs 0.4.1-alpha.1 --usage
+node scripts/matrix.mjs 0.4.1-alpha.1 --notifications
 ```
 
 ## 已审查至 dsh-v0.4.1-alpha.1（c66d095128）

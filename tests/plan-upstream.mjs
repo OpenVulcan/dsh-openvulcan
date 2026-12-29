@@ -384,6 +384,9 @@ globalThis.fetch = async (input, init) => {
     const chat = body.tools?.length > 0
     log({ endpoint: 'native', who, chat, output: body.max_completion_tokens ?? body.max_tokens, effort: body.reasoning_effort })
     const text = 'Reply via ' + who
+    if (JSON.stringify(body.messages).includes('Fail notification fixture')) {
+      return Response.json({ error: { message: 'Private fixture failure' } }, { status: 400 })
+    }
     const response = { id: 'chatcmpl-test', created: 1000, model: body.model }
     const usage = { prompt_tokens: 30, completion_tokens: 5, total_tokens: 35 }
     const message = { role: 'assistant', content: text }
