@@ -27,9 +27,11 @@ export interface AppearanceContext extends ThemeContext, Pick<SettingsContext, '
   get(name: 'settingsNavigation'): { open(target: { section: string }): void } | undefined
   slots: {
     inject(name: string, setup: () => () => void): void
+    subscribe(name: 'plugins.tab', listener: () => void): () => void
+    entriesOfSlot(name: 'plugins.tab'): readonly { options: { id: string } }[]
     entriesOfSlot(name: 'sidebar.panellist'): readonly { options: { id: string; label: string | (() => string) } }[]
     register<P, Host extends keyof P = never>(slot: {
-      name: string; id?: string; order?: number; priority?: number; inject(): Omit<P, Host>
+      name: string; id?: string; order?: number; priority?: number; label?: () => string; inject(): Omit<P, Host>
     }, component: ComponentType<P>): () => void
   }
 }
@@ -91,6 +93,38 @@ function StyleRow({ form, t }: Props) {
   </fieldset>
 }
 
+function PluginDiscovery({ t, openPackage }: { t: Translate; openPackage(name: string): void }) {
+  return <div className="ov-plugin-discovery">
+    <p>{t('pluginIndexHint')}</p>
+    <button type="button" onClick={() => openPackage('@deepseek-ai/dsh-experimental-plugin-market-bundle')}>
+      {t('pluginIndexSettings')}
+    </button>
+  </div>
+}
+
+// DSH only renders its Installed tab alongside contributed tabs. Its tab ledger
+// includes shadowed entries, so remove our setup entry when Discover is present.
+// DSH 在有扩展页签时才显示「我的」。宿主会列出被覆盖的页签，原生「发现」就绪时要注销引导页。
+function connectDiscovery(slots: AppearanceContext['slots'], form: Form<Appearance>, t: Translate) {
+  const name = 'plugins.tab'
+  let remove: (() => void) | undefined
+  const sync = () => {
+    const skin = form.getSnapshot().value?.skin
+    if (!skin || skin === 'dsh' || slots.entriesOfSlot(name).some(entry => entry.options.id === 'discover')) {
+      remove?.()
+      remove = undefined
+    } else {
+      remove ??= slots.register<Parameters<typeof PluginDiscovery>[0], 'openPackage'>({
+        name, id: 'openvulcan-discover', label: () => t('pluginDiscover'), inject: () => ({ t }),
+      }, PluginDiscovery)
+    }
+  }
+  const offTabs = slots.subscribe(name, sync)
+  const offForm = form.subscribe(sync)
+  sync()
+  return () => { offTabs(); offForm(); remove?.() }
+}
+
 export function installAppearance(ctx: AppearanceContext, t: Translate, settingsPage: ReturnType<typeof settingsNavigation>) {
   const form = ctx.configForms.get<Appearance>(section)
   ctx.effect(() => {
@@ -103,6 +137,7 @@ export function installAppearance(ctx: AppearanceContext, t: Translate, settings
     'OpenVulcan theme preferences')
   const conversation = ctx.locale.bind('conversation')
   const sidebar = ctx.locale.bind('sidebar')
+  ctx.slots.inject('plugins.tab', () => connectDiscovery(ctx.slots, form, t))
   const languageText = ctx.locale.bind('settings.locale')
   const fontText = ctx.locale.bind('settings.theme')
   const panelName = (id: string) => {

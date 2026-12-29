@@ -2,6 +2,9 @@ import type { en } from '../locales.ts'
 
 export const es: typeof en = {
   languageTag: 'es',
+  pluginDiscover: 'Descubrir',
+  pluginIndexHint: 'Activa «Índices de complementos personalizados» para explorar e instalar complementos aquí.',
+  pluginIndexSettings: 'Abrir índices de complementos personalizados',
   pluginUpdate: 'Actualizar a v{version}',
   qwenLogin: 'Iniciar sesión con Account OAuth',
   qwenHint: 'Usa la cuenta de esta clave y revisa los permisos. Las llamadas al modelo seguirán usando la clave API.',

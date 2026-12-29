@@ -1,5 +1,22 @@
 [data-ov-status], [data-ov-panel-heading] { display: none; }
 
+html[data-ov-skin] .ov-plugin-discovery {
+  margin-top: 24px;
+  padding: 24px;
+  border: 1px solid var(--vk-line);
+  color: var(--vk-ink-2);
+  background: var(--vk-panel);
+  p { margin: 0 0 16px; }
+  button {
+    padding: 7px 12px;
+    border: 1px solid var(--vk-line-strong);
+    background: var(--vk-ground);
+    color: var(--vk-ink);
+    cursor: pointer;
+    &:hover, &:focus-visible { color: var(--vk-signal); border-color: currentColor; }
+  }
+}
+
 /* Keep narrow drawers native. macOS retains its title bar in fullscreen.
    窄屏保留宿主抽屉。macOS 全屏时仍保留顶栏。 */
 @media (min-width: 768px) {

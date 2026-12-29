@@ -2,6 +2,9 @@ import type { en } from '../locales.ts'
 
 export const ja: typeof en = {
   languageTag: 'ja',
+  pluginDiscover: '見つける',
+  pluginIndexHint: '「カスタムプラグインインデックス」を有効にすると、ここでプラグインを探してインストールできます。',
+  pluginIndexSettings: 'カスタムプラグインインデックスを開く',
   pluginUpdate: 'v{version} に更新',
   qwenLogin: 'Account OAuth ログイン',
   qwenHint: 'このキーの所有者としてログインし、認可画面で権限を確認してください。モデル呼び出しには引き続き API キーを使用します。',

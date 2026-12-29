@@ -7,6 +7,9 @@ import { ru } from './locales/ru.ts'
 
 export const en = {
   languageTag: 'en',
+  pluginDiscover: 'Discover',
+  pluginIndexHint: 'Enable Custom plugin indexes to browse and install plugins here.',
+  pluginIndexSettings: 'Open Custom plugin indexes',
   pluginUpdate: 'Update to v{version}',
   qwenLogin: 'Account OAuth sign-in',
   qwenHint: 'Sign in with the account that owns this key. Review the permissions on the authorization page. Model calls still use your API key.',
@@ -399,6 +402,9 @@ export type Translate = (key: keyof typeof en) => string
 
 export const zh: typeof en = {
   languageTag: 'zh',
+  pluginDiscover: '发现',
+  pluginIndexHint: '启用「自定义插件索引」后，就能在这里浏览和安装插件。',
+  pluginIndexSettings: '打开自定义插件索引',
   pluginUpdate: '可更新至 v{version}',
   qwenLogin: 'Account OAuth登录',
   qwenHint: '请登录此密钥所属账号，并核对授权页面的权限。模型调用仍使用原 API Key。',

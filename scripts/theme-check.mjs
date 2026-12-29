@@ -47,6 +47,22 @@ async function checkPluginTabs(page) {
   assert(directory.y === head.y && directory.x + directory.width <= head.x)
   assert.equal(directory.height, (await panel.boundingBox()).height)
   await checkBrand(page, page.locator('[data-ov-panel-heading] button'))
+  const discover = bar.locator('[role="tab"][id$="-discover"]')
+  await discover.waitFor()
+  assert.equal(await discover.count(), 1)
+  const initial = await discover.boundingBox()
+  assert(initial.x >= head.x && initial.x + initial.width <= (await bar.locator('[data-plugin-toolbar]').boundingBox()).x)
+  await discover.click()
+  await panel.locator('.ov-plugin-discovery, [data-plugin-tab="discover"]').waitFor()
+  assert.equal((await bar.boundingBox()).x, head.x)
+  const setup = panel.locator('.ov-plugin-discovery button')
+  if (await setup.isVisible()) {
+    await setup.click()
+    await panel.locator('[data-plugin-package="@deepseek-ai/dsh-experimental-plugin-market-bundle"] [aria-current="page"]').waitFor()
+  } else {
+    await bar.locator('[role="tab"][id$="-installed"]').click()
+  }
+  await list.waitFor()
 }
 
 async function checkSidebarTools(page) {
