@@ -25,7 +25,7 @@
 
 Utilisez **DSH 0.4.0-rc.1 ou une version ultérieure**.
 
-Nous avons examiné les changements de DSH `0.4.0-rc.2` et `0.4.1-alpha.1`. La version de développement utilise les nouvelles API pour autoriser les comptes DeepSeek supplémentaires et enregistrer les médias générés. Le [suivi de compatibilité](docs/compatibility.md) (en chinois) explique comment nous choisissons les tests en fonction des changements de DSH.
+Nous avons examiné les changements de DSH `0.4.0-rc.2` et `0.4.1-alpha.1`. OpenVulcan 0.1.48 utilise les nouvelles API pour autoriser les comptes DeepSeek supplémentaires et enregistrer les médias générés. Le [suivi de compatibilité](docs/compatibility.md) (en chinois) explique comment nous choisissons les tests en fonction des changements de DSH.
 
 Dans la liste des plugins de DSH, choisissez **Ajouter un plugin** et collez le nom du paquet ci-dessous. Vérifiez l’éditeur et la version avant de confirmer l’installation.
 
@@ -73,6 +73,8 @@ Dans les paramètres, sélectionnez un jour sur la carte thermique annuelle pour
 ## VulcanSkills
 
 Le gestionnaire de compétences est intégré. Pour rechercher du code en local, installez [CodeKit](https://github.com/OpenVulcan/vulcanskills-codekit) dans **Paramètres → VulcanSkills → Compétences officielles**. Tapez `/codekit` dans le chat pour charger le guide, puis demandez la structure du dépôt ou l’arbre syntaxique d’un fichier.
+
+Pour travailler sur des documents locaux, installez [Vulcan Work](https://github.com/OpenVulcan/vulcanskills-work) depuis la même liste dans DSH Desktop. Saisissez `/vulcan-work` pour remplir des formulaires PDF, vérifier des formules Excel ou modifier des fichiers Word et PowerPoint. Work et CodeKit sont facultatifs et se mettent à jour séparément.
 
 Dépliez la compétence pour choisir le mode d’appel de chaque outil. Dans cet exemple, `repo_map` est accessible directement. L’assistant peut rechercher et appeler `ast_tree` à la demande via `vulcan_skills_call`. Les résultats longs s’affichent en aperçu et restent consultables en entier, page par page.
 

@@ -25,7 +25,7 @@
 
 Requires **DSH 0.4.0-rc.1 or later**.
 
-We reviewed the changes in DSH `0.4.0-rc.2` and `0.4.1-alpha.1`. The development build uses the updated APIs to authorize additional DeepSeek accounts and save generated media. See [how we select tests based on DSH changes](docs/compatibility.md) (in Chinese).
+We reviewed the changes in DSH `0.4.0-rc.2` and `0.4.1-alpha.1`. OpenVulcan 0.1.48 uses the updated APIs to authorize additional DeepSeek accounts and save generated media. See [how we select tests based on DSH changes](docs/compatibility.md) (in Chinese).
 
 In DSH, open **Plugins → Add plugin**. Paste the package name below, check the publisher and version, then confirm the installation.
 
@@ -75,6 +75,8 @@ Open **Settings → Usage statistics** to see how many tokens each model used an
 ## VulcanSkills
 
 The skill manager comes with OpenVulcan. To add local code search, open **Settings → VulcanSkills → Official skills** and install [CodeKit](https://github.com/OpenVulcan/vulcanskills-codekit). Type `/codekit` in chat to load its guide, then ask for a repository map or the syntax tree of a file.
+
+For local documents, install [Vulcan Work](https://github.com/OpenVulcan/vulcanskills-work) from the same list in DSH Desktop. Type `/vulcan-work` to fill PDF forms, check Excel formulas or edit Word and PowerPoint files. Work and CodeKit are optional and update separately.
 
 Expand a skill to choose how the assistant calls each tool. For example, expose `repo_map` directly and let the assistant look up `ast_tree` on demand through `vulcan_skills_call`. Long results include a preview and can be read in full, one page at a time.
 

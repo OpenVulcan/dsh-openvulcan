@@ -25,7 +25,7 @@
 
 **DSH 0.4.0-rc.1 이상**이 필요합니다.
 
-DSH `0.4.0-rc.2`와 `0.4.1-alpha.1`의 변경 사항을 검토했습니다. 개발 버전에서는 추가 DeepSeek 계정 인증과 생성된 미디어 파일 저장에 새 API를 사용합니다. DSH 변경 사항에 따라 테스트할 기능을 선정하는 방법은 [호환성 검증 기록(중국어)](docs/compatibility.md)에서 확인할 수 있습니다.
+DSH `0.4.0-rc.2`와 `0.4.1-alpha.1`의 변경 사항을 검토했습니다. OpenVulcan 0.1.48에서는 추가 DeepSeek 계정 인증과 생성된 미디어 파일 저장에 새 API를 사용합니다. DSH 변경 사항에 따라 테스트할 기능을 선정하는 방법은 [호환성 검증 기록(중국어)](docs/compatibility.md)에서 확인할 수 있습니다.
 
 DSH 플러그인 화면에서 **Add plugin**을 선택하고 아래 패키지 이름을 붙여 넣으세요. 게시자와 버전을 확인한 후 설치하세요.
 
@@ -73,6 +73,8 @@ OpenAI API 계정으로 이미지 생성과 음성 전사도 이용할 수 있�
 ## VulcanSkills
 
 스킬 관리자는 플러그인에 포함되어 있습니다. **Settings → VulcanSkills → Official skills**에서 [CodeKit](https://github.com/OpenVulcan/vulcanskills-codekit)을 설치하면 로컬 코드를 검색할 수 있습니다. 채팅에서 `/codekit`으로 안내서를 불러온 다음 저장소 구조나 파일의 구문 트리를 요청하세요.
+
+로컬 문서를 다루려면 DSH 데스크톱의 공식 스킬 목록에서 [Vulcan Work](https://github.com/OpenVulcan/vulcanskills-work)를 설치하세요. `/vulcan-work`를 입력하면 PDF 양식 작성, Excel 수식 검토, Word 및 PowerPoint 파일 편집을 요청할 수 있습니다. Work와 CodeKit은 필요에 따라 따로 설치하고 업데이트할 수 있습니다.
 
 스킬을 펼치면 도구별 호출 방식을 설정할 수 있습니다. 예를 들어 `repo_map`은 직접 호출하고, `ast_tree`는 필요할 때 `vulcan_skills_call`을 통해 찾아서 호출합니다. 긴 결과는 미리 보기와 함께 제공되며 전체 내용을 페이지 단위로 읽을 수 있습니다.
 

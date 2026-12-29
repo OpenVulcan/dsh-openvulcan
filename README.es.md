@@ -25,7 +25,7 @@
 
 Necesitas **DSH 0.4.0-rc.1 o posterior**.
 
-Revisamos los cambios de DSH `0.4.0-rc.2` y `0.4.1-alpha.1`. La versión de desarrollo usa las nuevas API para autorizar cuentas adicionales de DeepSeek y guardar los archivos multimedia generados. El [registro de compatibilidad](docs/compatibility.md) (en chino) explica cómo elegimos las pruebas según los cambios de DSH.
+Revisamos los cambios de DSH `0.4.0-rc.2` y `0.4.1-alpha.1`. OpenVulcan 0.1.48 usa las nuevas API para autorizar cuentas adicionales de DeepSeek y guardar los archivos multimedia generados. El [registro de compatibilidad](docs/compatibility.md) (en chino) explica cómo elegimos las pruebas según los cambios de DSH.
 
 En la sección de complementos de DSH, selecciona **Agregar complemento** y pega el nombre del paquete. Comprueba el autor y la versión antes de confirmar la instalación.
 
@@ -73,6 +73,8 @@ En los ajustes, elige un día del mapa de calor anual para consultar sus solicit
 ## VulcanSkills
 
 El gestor de habilidades viene incluido. Para buscar en el código local, instala [CodeKit](https://github.com/OpenVulcan/vulcanskills-codekit) desde **Ajustes → VulcanSkills → Habilidades oficiales**. Escribe `/codekit` en el chat para cargar la guía y pide un mapa del repositorio o el árbol sintáctico de un archivo.
+
+Para trabajar con documentos locales, instala [Vulcan Work](https://github.com/OpenVulcan/vulcanskills-work) desde la misma lista en DSH para escritorio. Escribe `/vulcan-work` para rellenar formularios PDF, revisar fórmulas de Excel o editar archivos de Word y PowerPoint. Work y CodeKit son opcionales y se actualizan por separado.
 
 Despliega la habilidad para elegir cómo se invoca cada herramienta. En el ejemplo, `repo_map` se invoca directamente. El asistente busca e invoca `ast_tree` cuando lo necesita mediante `vulcan_skills_call`. Los resultados largos incluyen una vista previa y se pueden leer por páginas.
 

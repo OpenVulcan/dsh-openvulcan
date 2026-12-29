@@ -1,10 +1,10 @@
-# 在 DSH 本地试用 VulcanSkills 和 CodeKit
+# 在 DSH 中使用 VulcanSkills、CodeKit 和 Vulcan Work
 
 DSH 只需安装 `dsh-openvulcan` 主包。VulcanSkills 是主包内可单独开关的插件，CodeKit 是由它管理的第一个官方原生技能包。安装主包不会安装 CodeKit。[CodeKit 独立仓库](https://github.com/OpenVulcan/vulcanskills-codekit)维护原生内核、语言规则、工具和技能清单。
 
-## 试用 Vulcan Work
+## 安装 Vulcan Work
 
-带 Work 离线包的验证版在「设置 → VulcanSkills → 官方技能」提供 Vulcan Work。用户点击安装后才注册 `/vulcan-work` 和文档操作，默认通过 `vulcan_skills_call` 按需调用。基础读写使用 DSH 桌面端的工作区 Python。Office 只读预览可以保持关闭。重算、转换和扫描识别依赖会话内的原生 Office 工具。详见[安装条件和验证方法](skills-work.md)。
+在 DSH 桌面端打开「设置 → VulcanSkills → 官方技能」，选择 [Vulcan Work](https://github.com/OpenVulcan/vulcanskills-work) 并点击「安装」。VulcanSkills 从所选下载源获取 `vulcanskills-work`。安装后才注册 `/vulcan-work` 和文档操作，默认通过 `vulcan_skills_call` 按需调用。基础读写使用 DSH 桌面端的工作区 Python。Office 只读预览可以保持关闭。重算、转换和扫描识别依赖会话内的原生 Office 工具。详见[安装条件和验证方法](skills-work.md)。
 
 ## 安装 CodeKit
 
@@ -103,7 +103,7 @@ DSH 选择 npmmirror 时，推荐组合使用下表的国内镜像。也可以�
 
 在本仓库运行以下命令即可构建。pnpm 从 npm 获取 [VulcanSkills](https://www.npmjs.com/package/vulcanskills)，版本由根目录的 `package.json` 固定，`pnpm-lock.yaml` 记录完整性摘要。构建从 `vulcanskills/core` 引入运行时和官方技能清单，将它们编入主包，并附带 Node.js 和 Python 的 worker。开发者无需克隆核心仓库，用户无需另装运行器。
 
-当前仓库通过 pnpm 补丁把分项下载功能应用于锁定的 VulcanSkills 0.1.2。升级到包含该功能的核心版本后，应一并移除补丁与 `patchedDependencies` 条目，重新生成锁文件。
+VulcanSkills 0.1.3 已内置分项下载功能。主包构建时使用锁文件中的正式版本，CodeKit 和 Work 通过「官方技能」分别检查和安装更新。
 
 自 VulcanSkills 0.1.1 起，普通技能和官方技能的安装与更新都通过 `onProgress` 报告进度。OpenVulcan 将进度转发给当前请求，并在刷新工具和指引后返回最新目录。
 

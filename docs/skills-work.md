@@ -1,6 +1,6 @@
 # 在 OpenVulcan 中验证 Vulcan Work
 
-[Vulcan Work](https://github.com/OpenVulcan/vulcanskills-work) 只提供 DSH 桌面适配版。VulcanSkills 管理它的安装、启用、指引和动作。主包不自动安装 Work。验证版提供离线归档，在「设置 → VulcanSkills → 官方技能」点击安装后才生效。
+[Vulcan Work](https://github.com/OpenVulcan/vulcanskills-work) 适用于 DSH 桌面端。请在「设置 → VulcanSkills → 官方技能」中点击「安装」，从所选下载源获取 `vulcanskills-work`。安装后可以在会话中输入 `/vulcan-work`。VulcanSkills 管理技能更新、启用状态、指引和动作。
 
 ## 依赖与权限
 
@@ -34,9 +34,22 @@
 
 合并后还需填表、编辑后还需重算时，分别为 `pdf_compose` 和 `xlsx_edit` 指定 `intermediate: true`，省略 `output_path`。直接把返回的路径交给后续填表或重算动作。Work 在当前工作区根目录生成独立文件。只有同一 Agent 和同一版本的官方 Work 完成后续写入，才会在技能进程内清理身份和内容都未变化的中间稿。失败可重试。重算丢失分组公式时保留编辑稿。清理前先隔离并复核文件，若遇到并发保存则保留新文件，必要时从 `recovery_path` 找到隔离稿。会话结束、进程退出或文件被修改时可能保留中间稿，不扫描或批量删除工作区文件。
 
+## 验证正式包
+
+在仓库根目录执行，使用已安装的开发依赖、`.matrix` 中的 DSH 基线和桌面端运行环境。以下命令在隔离配置中从 npm 安装 Work，并分别验证启用和禁用 Office 的行为。
+
+```powershell
+$env:DSH_PRIMARY_RUNTIME = 'D:\developer\DeepSeek Harness\resources\runtime\primary-runtime'
+pnpm pack:dsh
+$package = Get-Content packages/openvulcan/package.json -Raw | ConvertFrom-Json
+$tgz = "dist/$($package.name)-$($package.version).tgz"
+node scripts/check-work.mjs $tgz ../vulcanskills-work/tests/fixtures --online
+node scripts/check-work.mjs $tgz ../vulcanskills-work/tests/fixtures --online --without-office
+```
+
 ## 本地包验证
 
-以下命令在本仓库根目录运行，要求 Node.js 24.5 或更新版本、已安装各仓库开发依赖及 `.matrix` 中的 DSH 基线。将桌面端路径替换为实际安装目录。此流程只对指定命令使用本地打包的运行时，不修改线上依赖锁或下载源。发布前需要在主包中更新到包含脚本协议 1.1 的正式库版本。
+以下命令在本仓库根目录运行，要求 Node.js 24.5 或更新版本、已安装各仓库开发依赖及 `.matrix` 中的 DSH 基线。将桌面端路径替换为实际安装目录。此流程使用本地构建的运行时和 Work 离线归档进行联合验证，不修改正式包的依赖锁或下载源。
 
 ```powershell
 $env:DSH_PRIMARY_RUNTIME = 'D:\developer\DeepSeek Harness\resources\runtime\primary-runtime'

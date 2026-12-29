@@ -25,7 +25,7 @@
 
 Benötigt wird **DSH 0.4.0-rc.1 oder neuer**.
 
-Wir haben die Änderungen in DSH `0.4.0-rc.2` und `0.4.1-alpha.1` geprüft. Die Entwicklungsversion nutzt die neuen Schnittstellen für die Autorisierung weiterer DeepSeek-Konten und das Speichern generierter Medien. Die [Kompatibilitätsübersicht](docs/compatibility.md) (auf Chinesisch) erklärt, wie wir anhand der Änderungen die Tests auswählen.
+Wir haben die Änderungen in DSH `0.4.0-rc.2` und `0.4.1-alpha.1` geprüft. OpenVulcan 0.1.48 nutzt die neuen Schnittstellen für die Autorisierung weiterer DeepSeek-Konten und das Speichern generierter Medien. Die [Kompatibilitätsübersicht](docs/compatibility.md) (auf Chinesisch) erklärt, wie wir anhand der Änderungen die Tests auswählen.
 
 Wähle in der Plugin-Liste von DSH **Plugin hinzufügen** und füge den Paketnamen ein. Prüfe vor der Installation Herausgeber und Version.
 
@@ -73,6 +73,8 @@ Wähle in den Einstellungen einen Tag in der Jahresansicht aus, um die Anfragen 
 ## VulcanSkills
 
 Die Skill-Verwaltung ist integriert. Installiere [CodeKit](https://github.com/OpenVulcan/vulcanskills-codekit) unter **Einstellungen → VulcanSkills → Offizielle Skills**, um lokalen Code zu durchsuchen. Lade die Anleitung mit `/codekit` im Chat und frage nach der Struktur eines Repositorys oder dem Syntaxbaum einer Datei.
+
+Für lokale Dokumente kannst du in DSH Desktop aus derselben Liste [Vulcan Work](https://github.com/OpenVulcan/vulcanskills-work) installieren. Mit `/vulcan-work` kannst du PDF-Formulare ausfüllen, Excel-Formeln prüfen und Word- oder PowerPoint-Dateien bearbeiten. Work und CodeKit sind optional und lassen sich getrennt aktualisieren.
 
 Klappe den Skill auf, um den Aufruf für jedes Werkzeug einzustellen. Im Beispiel ist `repo_map` direkt verfügbar. Die KI kann `ast_tree` bei Bedarf über `vulcan_skills_call` finden und aufrufen. Lange Ergebnisse erscheinen als Vorschau und lassen sich vollständig seitenweise abrufen.
 

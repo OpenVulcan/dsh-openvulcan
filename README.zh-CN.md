@@ -25,7 +25,7 @@
 
 需要 **DSH 0.4.0-rc.1 或更高版本**。
 
-我们已审查 DSH `0.4.0-rc.2` 和 `0.4.1-alpha.1` 的改动。开发版已适配 DeepSeek 附加账号授权和多模态文件保存。每次升级都根据上游改动选择受影响的功能进行验证，详见[兼容性记录](docs/compatibility.md)。
+我们已审查 DSH `0.4.0-rc.2` 和 `0.4.1-alpha.1` 的改动。OpenVulcan 0.1.48 已适配 DeepSeek 附加账号授权和多模态文件保存。每次升级都根据上游改动选择受影响的功能进行验证，详见[兼容性记录](docs/compatibility.md)。
 
 在 DSH 中打开「插件 → 添加插件」，将下面的包名粘贴到「包名或地址」。核对发布者和版本后确认安装。
 
@@ -75,6 +75,8 @@ OpenAI API 账号可直接用于生图和语音转写。展开 Codex 或 ChatGPT
 ## VulcanSkills
 
 主包内置技能管理器。在「设置 → VulcanSkills → 官方技能」安装 [CodeKit](https://github.com/OpenVulcan/vulcanskills-codekit)，就能在本地检索代码。在会话中输入 `/codekit` 加载指引，然后让 AI 梳理仓库结构或查看某个文件的语法树。
+
+处理本地文档时，在 DSH 桌面端的「官方技能」中安装 [Vulcan Work](https://github.com/OpenVulcan/vulcanskills-work)。输入 `/vulcan-work`，即可让 AI 填写 PDF 表单、核对 Excel 公式或编辑 Word 和 PowerPoint 文件。Work 和 CodeKit 均按需安装，可分别更新。
 
 展开技能可以逐个设置工具的调用方式。例如，把 `repo_map` 设为显式工具，AI 就能直接调用。把 `ast_tree` 设为隐式动作后，AI 会通过 `vulcan_skills_call` 按需查询和调用。结果过长时先预览首尾内容，全文可分页读取。
 
