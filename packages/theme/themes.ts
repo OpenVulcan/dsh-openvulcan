@@ -1,7 +1,7 @@
 import { vulcanSymbol } from '../core/brand.ts'
 // Adapted from OpenVulcan dsh-vulcan-style (MIT). The compatibility tests
-// compare the mapped keys with the CSS distributed by each supported host.
-// 沿用 Vulcan 的配色语义，兼容性测试逐版核对实际发布的主题变量。
+// check coverage against the target host's published CSS.
+// 沿用 Vulcan 的配色语义，按目标宿主实际发布的 CSS 核对主题变量。
 import { COMMAND, DARK, LIGHT, type Palette } from './palette.ts'
 import { VULCAN_THEME_IDS, type VulcanThemeId } from './options.ts'
 
@@ -135,6 +135,7 @@ export function skinTokens(p: Palette): Record<string, string> {
     '--dsw-alias-markdown-inline-code': p.codeBg,
     '--dsw-alias-markdown-citation': p.hover,
     '--dsw-alias-markdown-placeholder': p.sunken,
+    '--dsw-alias-markdown-quote-bar': p.lineStrong,
     '--dsw-alias-markdown-tag': p.hover,
     '--dsw-alias-code-diff-added': p.diffAddBg,
     '--dsw-alias-code-diff-deleted': p.diffDelBg,
