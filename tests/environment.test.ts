@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { after, test } from 'node:test'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
 import type { CredentialRecord } from '@deepseek-ai/dsh-credentials'
 import { limits } from '../packages/environment/contracts.ts'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
@@ -9,6 +12,14 @@ import { Prompts } from '../packages/environment/prompts.ts'
 import { change, effective, EnvironmentStore, metadata, setSession, storeKey, variableName, type Row } from '../packages/environment/store.ts'
 
 const at = { session: 's1', workspace: 'w1' }
+const home = mkdtempSync(join(tmpdir(), 'ov-env-test-'))
+const priorHome = process.env.DSH_HOME
+process.env.DSH_HOME = home
+after(() => {
+  if (priorHome === undefined) delete process.env.DSH_HOME
+  else process.env.DSH_HOME = priorHome
+  rmSync(home, { recursive: true, force: true })
+})
 const global = { scope: 'global', target: '' } as const
 const workspace = { scope: 'workspace', target: at.workspace } as const
 const session = { scope: 'session', target: at.session } as const
@@ -32,10 +43,17 @@ function fixture() {
       return record
     },
     async set(ref, value) { refs.set(ref, value) },
+    async resolve(ref) { return refs.has(ref) ? { source: 'file', value: refs.get(ref)! } : undefined },
     async unset(ref) { refs.delete(ref) },
   }
   const store = new EnvironmentStore(storage, rows => snapshots.push(rows))
   return { store, storage, refs, snapshots, fail: () => { reject = true },
+    snapshot: () => structuredClone({ record, refs }),
+    restore(saved: { record?: CredentialRecord; refs: Map<string,string> }) {
+      record = saved.record
+      refs.clear()
+      for (const [key, value] of saved.refs) refs.set(key, value)
+    },
     corrupt: () => { record = { kind: 'grant', payload: { version: 2, rows: [] } } } }
 }
 
@@ -102,6 +120,61 @@ test('original names require a separate user choice on the effective row and ret
   await store.update(undefined, rows => change(rows, session, { ...lower, inject: false, value: undefined }, 'save'))
   assert.deepEqual(processValues((await store.read()).rows, at), {})
   assert.equal(effective(store.rows, at)[0]?.value, 'session')
+})
+
+test('interrupted reference updates recover the last committed grant without copying new values', async () => {
+  for (const action of ['create','rotate','revoke','delete']) {
+    const f = fixture()
+    const first = { ...token, publish: true }
+    if (action !== 'create') await f.store.update('', rows => change(rows, global, first, 'create'))
+    f.refs.set('UNRELATED', 'keep')
+    const before = f.snapshot()
+    const cuts: ReturnType<typeof f.snapshot>[] = []
+    for (const method of ['set','unset'] as const) {
+      const save = f.storage[method].bind(f.storage)
+      f.storage[method] = async (key, value?: string) => {
+        await save(key, value!)
+        cuts.push(f.snapshot())
+      }
+    }
+    await f.store.update(undefined, rows => change(rows, global,
+      { ...first, value: 'replacement', publish: action !== 'revoke' },
+      action === 'delete' || action === 'create' ? action : 'save'))
+    assert.equal(cuts.length, 1)
+    const saved = cuts[0]!
+    assert(!JSON.stringify(saved.record).includes('replacement'))
+    f.restore(saved)
+    const restart = new EnvironmentStore(f.storage, () => {})
+    const restored = await restart.read()
+    assert.equal(restored.rows.length, action === 'create' ? 0 : 1)
+    assert.deepEqual(f.refs, before.refs)
+    assert(!JSON.stringify(f.snapshot().record).includes('pending'))
+    if (restored.rows.length) {
+      f.refs.set(restored.rows[0]!.mcp!, 'old-drift')
+      await restart.read()
+      assert.deepEqual(f.refs, before.refs)
+    }
+  }
+})
+
+test('a failed final record commit rolls back the already written MCP reference', async () => {
+  const f = fixture()
+  const published = { ...token, publish: true }
+  const first = await f.store.update('', rows => change(rows, global, published, 'create'))
+  const apply = f.storage.modifyRecord.bind(f.storage)
+  let written = false
+  f.storage.modifyRecord = async (key, edit) => {
+    if (!written && f.refs.get(first.rows[0]!.mcp!) === 'changed') {
+      written = true
+      throw new Error('commit failed')
+    }
+    return apply(key, edit)
+  }
+  await assert.rejects(f.store.update(first.revision, rows => change(rows, global,
+    { ...published, value: 'changed' }, 'save')))
+  assert(written)
+  assert.deepEqual([...f.refs.values()],[token.value])
+  assert.deepEqual(await f.store.read(),first)
 })
 
 test('model edits cannot opt into original names or modify an authorized public variable', () => {
