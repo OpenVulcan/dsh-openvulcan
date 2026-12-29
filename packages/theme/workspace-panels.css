@@ -1,4 +1,4 @@
-[data-ov-status], [data-ov-panel-brand], [data-ov-panel-heading] { display: none; }
+[data-ov-status], [data-ov-panel-heading] { display: none; }
 
 /* Keep narrow drawers native. macOS retains its title bar in fullscreen.
    窄屏保留宿主抽屉。macOS 全屏时仍保留顶栏。 */
@@ -76,9 +76,6 @@
           display: none !important;
         }
         [data-slot="sidebar"] > div { width: var(--ov-rail-size) !important; padding: 0; }
-        [data-slot="sidebar"] [data-window-drag] > :is(button,span):has([data-slot="sidebar.brand.name"]) {
-          max-width: calc(var(--ov-directory) - 20px);
-        }
       }
       > [data-shell-bottom]:has([data-ov-status]) { padding-left: var(--ov-directory-edge); }
       > div:has(> [data-global-panel]) {
@@ -94,17 +91,7 @@
         height: 1px;
         background: linear-gradient(90deg, var(--vk-line) var(--ov-directory), var(--ov-flame) 35%, var(--vk-line) 66%);
       }
-      /* DSH unmounts its wordmark when the chat sidebar is collapsed.
-         会话项目栏折叠时宿主卸载品牌标识，在面板标题区显示插件名称。 */
-      &[data-sidebar-collapsed] [data-ov-panel-brand] {
-        display: flex;
-        align-items: center;
-        padding-left: var(--ov-brand-start);
-        font-size: 19px;
-        font-weight: 600;
-        color: var(--vk-ink);
-        strong { color: var(--ov-flame); font-weight: 500; }
-      }
+      [data-ov-panel-brand] { width: calc(var(--ov-fold-start) - var(--ov-brand-start) - 10px); }
       [data-ov-panel-heading] {
         position: absolute;
         left: var(--ov-fold-start);
@@ -142,10 +129,7 @@
         overflow: hidden;
         text-overflow: ellipsis;
       }
-      &:has([data-ov-folded]) {
-        --ov-directory: 0px;
-        [data-slot="sidebar"] [data-window-drag] > :is(button,span):has([data-slot="sidebar.brand.name"]) { display: none; }
-      }
+      &:has([data-ov-folded]) { --ov-directory: 0px; }
     }
 
     /* The active section and its actions remain the same React subtree.

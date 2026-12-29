@@ -1,4 +1,4 @@
-import { Menu, Toast, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { FishLogo, Menu, Toast, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { Update, WatchUpdates } from '../openvulcan/src/updates.ts'
 import { settingsPanelId, type SettingsContext, type settingsNavigation } from '../settings/navigation.ts'
@@ -185,7 +185,10 @@ export function WorkspaceBar(props: Props) {
         </svg>
       </button>
     </div>
-    {panel && !collapsed && <span data-ov-panel-brand="" aria-hidden="true">Open<strong>Vulcan</strong></span>}
+    {!collapsed && <span data-ov-panel-brand="" role="img" aria-label="OpenVulcan · DeepSeek Harness">
+      <span data-ov-wordmark="">Open<strong>Vulcan</strong></span>
+      <span data-ov-host-brand=""><FishLogo size={19} />DSH</span>
+    </span>}
     {panel && <div data-ov-panel-heading="">
       <button type="button" title={toggle} aria-label={toggle} aria-expanded={!collapsed}
         onClick={() => setFolded(collapsed ? undefined : panel)}>

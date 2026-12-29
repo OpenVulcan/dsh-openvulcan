@@ -18,10 +18,31 @@ function hostTokens(host) {
   return [...names].sort()
 }
 
+async function checkBrand(page, control) {
+  const brand = page.locator('[data-ov-panel-brand]')
+  await brand.waitFor()
+  await page.waitForFunction(() => !document.querySelector('[data-sidebar-animating]'))
+  const area = await brand.boundingBox()
+  const edge = await control.boundingBox()
+  assert(area.x + area.width <= edge.x && area.y === 0)
+  assert(await brand.evaluate(el => {
+    const mac = document.documentElement.dataset.platform === 'darwin'
+    const windowed = !document.documentElement.hasAttribute('data-fullscreen')
+    const mark = getComputedStyle(el, '::before').backgroundImage
+    const host = el.querySelector('[data-ov-host-brand]')
+    const box = el.getBoundingClientRect()
+    return (!mac || (mark !== 'none' && (!windowed || box.left >= 88))) &&
+      getComputedStyle(el).pointerEvents === 'none' && el.scrollWidth <= el.clientWidth &&
+      host.querySelector('svg') && host.clientWidth > 0 && host.getBoundingClientRect().right <= box.right
+  }), 'Brand should clear the window controls, fit both marks and remain inert')
+}
+
 async function checkSidebarTools(page) {
   const sidebar = page.locator('[data-slot="sidebar"]')
   const logo = sidebar.locator('[data-window-drag] > button:has([data-slot="sidebar.brand.name"])')
   assert(await logo.evaluate(el => el.disabled && el.inert))
+  assert.equal(await logo.isVisible(), false)
+  await checkBrand(page, page.locator('[data-sidebar-toggle]'))
   const header = sidebar.locator('[data-sidebar-workspace-header]')
   const search = header.locator('input')
   const options = button(header, 'View options')
@@ -104,10 +125,12 @@ export async function checkMacWorkspace(page) {
     }
   }
   await checkRail()
+  await checkBrand(page, page.locator('[data-sidebar-toggle]'))
   await page.locator('[data-sidebar-toggle]').click()
   const seat = page.locator('[data-shell-leading]')
   await seat.waitFor()
   const inset = (await seat.boundingBox()).x
+  assert.equal(await page.locator('[data-ov-panel-brand]').isVisible(), false)
   await checkRail()
   await settings.click()
   const fold = page.locator('[data-ov-panel="settings"] [data-ov-panel-heading] button')
@@ -127,6 +150,9 @@ export async function checkMacWorkspace(page) {
   assert.equal((await seat.boundingBox()).x, inset)
   await seat.getByRole('button').first().click()
   await page.locator('[data-sidebar-toggle]').waitFor()
+  await page.evaluate(() => document.documentElement.toggleAttribute('data-fullscreen', true))
+  await checkBrand(page, page.locator('[data-sidebar-toggle]'))
+  await page.evaluate(() => document.documentElement.removeAttribute('data-fullscreen'))
   console.log('macOS sidebar layout, panel switching and fullscreen geometry passed in Chromium')
 }
 

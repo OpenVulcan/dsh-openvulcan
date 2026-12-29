@@ -151,7 +151,7 @@ html[data-ov-skin][data-ov-reading-width] {
   }
 }
 
-[data-ov-rail], [data-ov-project] { display: none; }
+[data-ov-rail], [data-ov-project], [data-ov-panel-brand] { display: none; }
 html[data-ov-skin] {
   --ov-command-size: 30px;
   --ov-edit-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linejoin='round'%3E%3Cpath d='m4 16 13-13 4 4-13 13-5 1zM14 6l4 4M12 21h9'/%3E%3C/svg%3E");
@@ -188,6 +188,59 @@ html[data-ov-skin] {
     --ov-brand-start: max(calc(var(--ov-rail-size) + 12px), var(--ov-mac-leading, 0px));
     --ov-title-start: calc(max(var(--ov-rail-size), var(--ov-sidebar-width, 0px)) + 8px);
     --ov-title-end: calc(var(--ov-bar-controls) + 2 * var(--ov-command-size) + 20px);
+    /* The wordmark belongs to the title strip, independent of DSH mounting its
+       clickable sidebar logo. The rail already supplies the mark on Windows.
+       标题栏独立于宿主侧栏的可点击标识。Windows 直接复用左侧功能栏的图标。 */
+    [data-ov-panel-brand] {
+      position: absolute;
+      left: var(--ov-brand-start);
+      width: calc(var(--ov-title-start) - var(--ov-brand-start) - 10px);
+      height: 100%;
+      container-type: inline-size;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      white-space: nowrap;
+      overflow: hidden;
+      user-select: none;
+      color: var(--vk-ink);
+      font-family: "Segoe UI", system-ui, sans-serif;
+      line-height: 1;
+    }
+    &[data-sidebar-collapsed]:not(:has([data-ov-panel])) [data-ov-panel-brand] { display: none; }
+    [data-ov-wordmark] {
+      font-size: 19px;
+      font-weight: 650;
+      letter-spacing: -0.035em;
+      strong { font-weight: 600; color: var(--ov-flame); }
+    }
+    [data-ov-host-brand] {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      color: var(--vk-ink-2);
+      font-size: 11px;
+      font-weight: 650;
+      letter-spacing: 0.045em;
+      &::before {
+        content: "";
+        width: 1px;
+        height: 14px;
+        margin-right: 7px;
+        background: var(--vk-line-strong);
+      }
+    }
+    @container (max-width: 192px) {
+      [data-ov-wordmark] { font-size: 17px; }
+      [data-ov-host-brand] { gap: 4px; &::before { margin-right: 3px; } }
+    }
+    @container (max-width: 184px) {
+      [data-ov-wordmark] { font-size: 16px; }
+      [data-ov-host-brand] { gap: 3px; &::before { margin-right: 0; } }
+    }
+    @container (max-width: 170px) {
+      [data-ov-host-brand] { display: none; }
+    }
     [data-ov-rail] {
       position: fixed;
       inset: 0 auto 0 0;
@@ -220,17 +273,9 @@ html[data-ov-skin] {
         margin: 0;
         padding: 0;
         > :is(button, span):has([data-slot="sidebar.brand.name"]) {
-          position: fixed;
-          left: calc(var(--ov-rail-size) + 12px);
-          top: 0;
-          width: max-content;
-          height: var(--ov-bar-height);
-          padding: 0;
-          z-index: 30;
-          -webkit-app-region: no-drag;
+          display: none;
         }
       }
-      [data-slot="sidebar.brand.name"]::after { content: none; }
       [data-sidebar-toggle] {
         position: fixed;
         top: calc((var(--ov-bar-height) - 28px) / 2);
@@ -565,6 +610,18 @@ html[data-ov-skin] {
       > [data-side] { top: var(--ov-bar-height); }
       [data-ov-rail] { top: var(--ov-bar-height); padding-top: var(--ov-rail-gap); background: var(--vk-ground-2); }
       [data-ov-rail]::before { display: none; }
+      [data-ov-panel-brand] {
+        left: var(--ov-mac-leading);
+        gap: 7px;
+        -webkit-app-region: drag;
+        &::before {
+          content: "";
+          flex: none;
+          width: 18px;
+          height: 21px;
+          background: var(--ov-hero-mark) center / contain no-repeat;
+        }
+      }
       [data-slot="sidebar"] > div {
         > div:has([data-sidebar-toggle]), > div:has([data-sidebar-toggle]) + [data-window-drag] {
           height: 0;
@@ -572,27 +629,14 @@ html[data-ov-skin] {
           padding: 0;
         }
         [data-sidebar-toggle] { transform: none; -webkit-app-region: no-drag; }
-        [data-window-drag] > span:has([data-slot="sidebar.brand.name"]) {
-          position: fixed;
-          top: 0;
-          left: var(--ov-brand-start);
-          height: var(--ov-bar-height);
-          width: max-content;
-          max-width: calc(var(--ov-title-start) - var(--ov-brand-start) - 8px);
-          z-index: 15;
-          -webkit-app-region: drag;
-        }
+        [data-window-drag] > span:has([data-slot="sidebar.brand.name"]) { display: none; }
       }
       [data-ov-web-menu] { right: 12px; }
       &:has([data-ov-panel]) {
-        --ov-brand-limit: calc(var(--ov-directory-edge) - var(--ov-brand-start) - 8px);
         > div:has(> [data-global-panel]) {
           --dsh-frame-top-clearance: 0px;
           --dsh-frame-leading-clearance: 0px;
           [data-ov-settings] .ov-settings-body { padding-top: 14px; }
-        }
-        [data-slot="sidebar"] > div [data-window-drag] > span:has([data-slot="sidebar.brand.name"]) {
-          max-width: var(--ov-brand-limit);
         }
       }
       &[data-sidebar-collapsed] {
