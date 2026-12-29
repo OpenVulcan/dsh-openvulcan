@@ -1,7 +1,7 @@
 {
   "name": "dsh-openvulcan",
   "private": true,
-  "version": "0.1.46",
+  "version": "0.1.47",
   "description": "Track token usage and estimated costs, manage models and accounts, and add multimodal tools, skills and Vulcan themes to DeepSeek Harness.",
   "repository": {
     "type": "git",
