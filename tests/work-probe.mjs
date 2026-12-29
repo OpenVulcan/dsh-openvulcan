@@ -22,7 +22,9 @@ export function apply(ctx, { noOffice }) {
     deny && exec.name === 'document_convert' ? { kind: 'deny', reason: 'work-probe-denial' } : next())
   async function verify(preset) {
     assert(!ctx.profileContext.startedBundles.includes('@deepseek-ai/dsh-office-frame-forwarding-bundle'))
-    const { ManagedSkills } = await import(pathToFileURL(path.join(process.env.OV_SKILLS_RUNTIME, 'src/core.js')).href)
+    const { ManagedSkills } = process.env.OV_SKILLS_RUNTIME
+      ? await import(pathToFileURL(path.join(process.env.OV_SKILLS_RUNTIME, 'src/core.js')).href)
+      : await import('vulcanskills/core')
     const store = new ManagedSkills([], process.env.VULCANSKILLS_HOME)
     const id = 'openvulcan.work'
     const signal = AbortSignal.timeout(120000)
