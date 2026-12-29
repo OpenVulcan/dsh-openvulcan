@@ -24,6 +24,15 @@ node scripts/matrix.mjs 0.4.1-alpha.1 --usage
 - 新宿主默认通过 `run_code` 调用工具，环境变量回归按实际暴露的工具入口执行。原生模型列表跟随宿主，用户手动固定的已下线模型需自行检查。
 - 在目标 SDK 上完成类型检查及账号、媒体、脱敏和原生供应商定向测试，验证了模拟供应商请求、隔离 Web 环境变量流程、用量统计和主题恢复。Windows 与 macOS 布局使用 Chromium 模拟，未验证原生窗口拖动和真实账号登录。
 
+# dsh-openvulcan 0.1.49 · 模型思考等级
+
+| npm 安装名 | 版本 | SHA-256 |
+| --- | --- | --- |
+| `dsh-openvulcan` | 0.1.49 | `ca11ee1b344d83c4e9925312365fda32a5a2efdaf67defefbe3a51811c690f4b` |
+| `@openvulcan/dsh-openvulcan` | 0.1.49 | `22de0cecc7d7e64de87d69a0950ce2c15ee7bc5bbeb3b242256c68c9cb5a2dbb` |
+
+模型默认思考等级按账号路由保存。已通过类型检查、275 项测试和 DSH 0.4.0-rc.1 的 0.1.48 升级、双包混装与移除验证。
+
 # dsh-openvulcan 0.1.48 · 清单接口 11
 
 | npm 安装名 | 版本 | SHA-256 |
