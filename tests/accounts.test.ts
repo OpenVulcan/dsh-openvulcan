@@ -366,6 +366,8 @@ test('DeepSeek platform logins release only their own grant to the official orig
   assert.equal(first?.headers['x-dsh-auth-token'], 'first')
   assert.equal(second?.headers['x-dsh-auth-token'], 'second')
   assert.equal(await one.credential('https://other.invalid/models'), undefined)
+  assert.equal(await one.credential('https://user@api.deepseek.com/models'), undefined)
+  assert.equal(await one.credential('https://api.deepseek.com:9000/models'), undefined)
   await first?.reject?.()
   assert.equal(first?.revoked.aborted, true)
   assert.equal(await one.credential(url), undefined)

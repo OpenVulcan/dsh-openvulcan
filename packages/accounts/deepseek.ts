@@ -5,6 +5,8 @@ import type {} from '@deepseek-ai/dsh-host-webserver'
 import { AuthorizationService } from '@deepseek-ai/dsh-authorization'
 import { credentialKey, type CredentialKey, type CredentialProvider } from '@deepseek-ai/dsh-credentials'
 import { DeepSeekAccount } from '@deepseek-ai/dsh-deepseek-account'
+import { DeepSeekAuth } from '@deepseek-ai/dsh-deepseek-auth'
+import { PUBLIC_BASE_URL } from '@deepseek-ai/dsh-llm-deepseek'
 import type { Quota } from './contracts.ts'
 import { APP_IDENTITY } from '@deepseek-ai/dsh-llm'
 
@@ -84,6 +86,7 @@ export class PlatformLogin {
     scope.effect(() => () => { server.close() }, 'Account callback')
     this.ready = (async () => {
       await scope.plugin(AuthorizationService)
+      await scope.plugin(DeepSeekAuth)
       await scope.plugin(DeepSeekAccount)
       await scope.fiber.await()
       return scope.deepseekAccount
@@ -122,6 +125,18 @@ export class PlatformLogin {
   }
 
   async quota() { return platformQuota(await this.ready) }
-  async credential(url: string) { return (await this.ready).resolveRequestCredential(url) }
+  async credential(url: string) {
+    await this.ready
+    // Bind the isolated grant to the public deployment. Never bill an API key.
+    // 附加账号只允许使用自身授权访问官方服务，不回退到 API 密钥。
+    const auth = await this.scope.deepseekAuth.authorize({
+      consumer: 'openvulcan-model-manager', accepts: ['account'], billing: 'account',
+      connections: { account: { baseURL: PUBLIC_BASE_URL } }, destination: { url },
+    })
+    if (!auth) return
+    const { headers, credentialHeaders, revoked, reject } = auth
+    if (!revoked || !reject) throw new Error('DeepSeek account authorization cannot be revoked.')
+    return { headers, credentialHeaders, revoked, reject }
+  }
   async signOut() { await (await this.ready).signOut(client()) }
 }
