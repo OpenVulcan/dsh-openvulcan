@@ -102,6 +102,7 @@ export function apply(ctx, config = {}) {
   ctx.provide('vulcanSkillsStartup', startup)
   const active = new Map()
   let guides = new Map()
+  let officialWork
   let refresh = Promise.resolve()
   let closed = false
   let watcher
@@ -213,6 +214,8 @@ export function apply(ctx, config = {}) {
       disposeDispatcher()
       disposeDispatcher = undefined
     }
+    officialWork = rows.some(row => row.id === 'openvulcan.work' && row.official && row.enabled && row.guide === 'vulcan-work')
+      ? nextGuides.get('vulcan-work') : undefined
     if (guides.size !== nextGuides.size || [...nextGuides].some(([key, item]) => guides.get(key) !== item)) {
       guides = nextGuides
       invalidate?.()
@@ -227,7 +230,10 @@ export function apply(ctx, config = {}) {
     refresh = task.catch(error => ctx.logger.warn('VulcanSkills catalog: ' + error.message))
     return task
   }
-  attachOffice(ctx, () => guides.get('vulcan-work'))
+  attachOffice(ctx, () => officialWork, async exec => {
+    const { skills } = await sessionActions(exec, { operation: 'list' })
+    return skills.some(item => item.skill === 'vulcan-work')
+  })
   manage(ctx, store, schedule, undefined, runtime)
 
   ctx.effect(() => {

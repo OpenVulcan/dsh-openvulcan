@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import test from 'node:test'
-import { hostRuntime } from '../packages/skills/host-runtime.mjs'
+import { attachOffice, hostRuntime } from '../packages/skills/host-runtime.mjs'
 
 function session({ remote = false, office = 'dsh-office', declared = true } = {}) {
   const tools = new Set(['skill'])
@@ -88,4 +88,61 @@ test('only approved native attachments can feed previews or OCR', async () => {
   const render = await host('document_render', { output_path: path.resolve('output.png') })
   assert.equal(render.images[0].path, path.resolve('approved.png'))
   assert.deepEqual(shown, content)
+})
+
+function officeHook() {
+  let post
+  const guide = { hidden: new Map([['pdf_inspect', {}]]), candidate: { locator: 'one' } }
+  const settings = { visible: true, guide }
+  const ctx = {
+    on(event, fn) { assert.equal(event, 'tools/post-execute'); post = fn },
+    tools: { get: name => settings.unavailable === name ? undefined : { name }, getRegistration: () => true },
+    workingDirectory: { host: () => settings.remote },
+  }
+  attachOffice(ctx, () => settings.guide, async () => settings.visible)
+  const exec = { agent: { session: {} }, name: 'skill', toolStep: { declares: () => true } }
+  const native = { name: 'office', provider: 'dsh-office' }
+  const result = { value: native, content: [{ type: 'text', text: 'original' }] }
+  const call = (request = {}, response = {}, decision = { kind: 'accept' }) =>
+    post({ ...exec, ...request }, { ...result, ...response }, async () => decision)
+  return { call, settings, guide, result }
+}
+
+test('Office hints are scoped to one visible Work revision and preserve the accepted response', async () => {
+  const { call, settings, guide, result } = officeHook()
+  const replies = await Promise.all([call(), call()])
+  const hinted = replies.filter(item => item.content)
+  assert.equal(hinted.length, 1)
+  assert.deepEqual(hinted[0].content.slice(0, -1), result.content)
+  assert.match(hinted[0].content.at(-1).text, /vulcan-work/)
+  assert.equal(result.content.length, 1)
+  assert.equal((await call()).content, undefined)
+  assert((await call({ agent: { session: {} } })).content)
+  settings.guide = { ...guide, candidate: { locator: 'two' } }
+  assert((await call()).content)
+})
+
+test('Office never suggests a hidden, shadowed, remote, nested or already loaded Work guide', async () => {
+  const { call, settings, guide } = officeHook()
+  for (const change of [{ guide: undefined }, { guide: { ...guide, hidden: new Map() } }, { visible: false },
+    { remote: { id: 'remote' } }, { unavailable: 'vulcan_skills_call' }, { unavailable: 'load_workspace_dependencies' }]) {
+    const previous = { ...settings }
+    Object.assign(settings, change)
+    assert.equal((await call()).content, undefined)
+    for (const key of Object.keys(change)) settings[key] = previous[key]
+  }
+  assert.equal((await call({ parent: {} })).content, undefined)
+  assert.equal((await call({ toolStep: { declares: () => false } })).content, undefined)
+  assert.equal((await call({}, { value: { name: 'office', provider: 'project' } })).content, undefined)
+  assert.equal((await call({}, { value: { name: 'vulcan-work', provider: 'vulcan-skills' } })).content, undefined)
+  assert.equal((await call()).content, undefined)
+})
+
+test('Office recommendations respect DSH blocks, errors and filtered projections', async () => {
+  const { call } = officeHook()
+  for (const decision of [{ kind: 'block', feedback: [] }, { kind: 'accept', value: {} }, { kind: 'accept', content: [] }]) {
+    assert.equal(await call({}, {}, decision), decision)
+  }
+  assert.equal((await call({}, { isError: true })).content, undefined)
+  assert((await call()).content)
 })

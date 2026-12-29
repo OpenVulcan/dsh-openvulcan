@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { SkillError, providerName } from 'vulcanskills/core'
+import { SkillError, dispatcherName, providerName } from 'vulcanskills/core'
 import { sessionTools } from './native-execution.mjs'
 
 const documentActions = new Map([
@@ -26,20 +26,45 @@ async function activate(ctx, exec, cwd, call, signal) {
 // A native step freezes its declared tools. Load Office alongside the Work guide
 // so the next model step sees the original DSH tools without a profile rewrite.
 // 原生步骤的工具声明已固定。在加载 Work 指引时联动 Office，下一步即可使用，保持用户配置不变。
-export function attachOffice(ctx, currentGuide) {
+export function attachOffice(ctx, currentGuide, workVisible) {
+  // Hint once per agent and guide revision. Nested Office activation needs no round trip.
+  // 同一会话的同一指引版本只提示一次，Work 内部联动 Office 时无需反向提示。
+  const seen = new WeakMap()
+  async function suggestWork(exec, result, decision, guide) {
+    const { agent } = exec
+    if (exec.parent || !guide?.hidden.size || decision.content !== undefined || 'value' in decision ||
+        seen.get(agent) === guide.candidate.locator || ctx.workingDirectory.host(agent.session) ||
+        !ctx.tools.get('load_workspace_dependencies', agent)) return decision
+    const dispatcher = ctx.tools.get(dispatcherName, agent)
+    if (!dispatcher || (exec.toolStep && !exec.toolStep.declares(dispatcher)) ||
+        !await workVisible(exec) || currentGuide() !== guide ||
+        seen.get(agent) === guide.candidate.locator) return decision
+    seen.set(agent, guide.candidate.locator)
+    return { ...decision, content: [...result.content, {
+      type: 'text',
+      text: 'For script-free form filling, spreadsheet checks or document edits, load skill "vulcan-work" if not already loaded. Its structured reads work without image input.',
+    }] }
+  }
+
   ctx.on('tools/post-execute', async (exec, result, next) => {
     const decision = await next()
-    if (decision.kind !== 'accept' || result.isError || exec.name !== 'skill' || !exec.agent ||
-        result.value?.provider !== providerName || result.value.name !== 'vulcan-work' ||
-        !currentGuide() || ctx.tools.getRegistration('document_convert', exec.agent)) return decision
+    if (decision.kind !== 'accept' || result.isError || exec.name !== 'skill' || !exec.agent) return decision
+    const guide = currentGuide()
+    if (!guide) return decision
     try {
+      if (result.value?.provider === 'dsh-office' && result.value.name === 'office') {
+        return await suggestWork(exec, result, decision, guide)
+      }
+      if (result.value?.provider !== providerName || result.value.name !== 'vulcan-work') return decision
+      seen.set(exec.agent, guide.candidate.locator)
+      if (ctx.tools.getRegistration('document_convert', exec.agent)) return decision
       const cwd = await ctx.workingDirectory.ensure(exec.agent, exec.signal)
       await activate(ctx, exec, cwd, await sessionTools(ctx, exec), exec.signal)
     } catch (error) {
       if (exec.signal.aborted) throw error
       // Basic document operations do not require the optional Office converter.
       // 基本读写不依赖 Office 转换服务。
-      ctx.logger.warn('Vulcan Work: Office activation unavailable: ' + error.message)
+      ctx.logger.warn('Vulcan Work: Office integration unavailable: ' + error.message)
     }
     return decision
   })

@@ -26,10 +26,11 @@ export function apply(ctx, { noOffice }) {
     const store = new ManagedSkills([], process.env.VULCANSKILLS_HOME)
     const id = 'openvulcan.work'
     const signal = AbortSignal.timeout(120000)
-    const { agent, dispose } = await ctx.agents.create({
+    const create = () => ctx.agents.create({
       sessionId: randomUUID(), agentOptions: { provider: 'work-fixture', model: 'offline' }, meta: { cwd, agentPreset: preset },
       setup: async inner => { await ctx.agentPresets.mount(inner, preset) },
     })
+    const { agent, dispose } = await create()
     const ptc = preset === 'ptc'
     let lastContent
     async function call(name, args) {
@@ -81,6 +82,21 @@ export function apply(ctx, { noOffice }) {
         await assert.rejects(describe({ action: 'docx_edit', group: 'docx' }))
         await assert.rejects(describe({ actions: ['xlsx_edit', 'xlsx_edit'] }))
       }
+      if (!ptc && !noOffice) {
+        const first = await create()
+        try {
+          const loadOffice = async () => {
+            const { results } = await ctx.tools.execute({ agent: first.agent, signal, calls: [
+              { type: 'tool-call', id: randomUUID(), name: 'skill', arguments: JSON.stringify({ name: 'office' }) },
+            ] })
+            const { value, content } = results[0].result
+            assert.equal(value?.provider, 'dsh-office')
+            return content.some(block => block.type === 'text' && block.text.includes('vulcan-work'))
+          }
+          assert(await loadOffice(), 'Work should be discoverable when Office is loaded first')
+          assert(!await loadOffice(), 'Work should not be suggested twice')
+        } finally { await first.dispose() }
+      }
       const inventory = await action('document_inspect', { path })
       assert(inventory.sheets.some(sheet => sheet.visibility === 'hidden'))
       const edited = at(preset + '-edited.docx')
@@ -92,6 +108,11 @@ export function apply(ctx, { noOffice }) {
       assert(summary.blocks.some(block => block.preview.includes('Approved')))
       const read = input => action('xlsx_read_range', { path: input, sheet: 'Data', range: 'C1:D1' })
       assert.equal((await read(path)).cells.find(cell => cell.address === 'C1').cached_value, 42)
+      const selected = await action('xlsx_read_ranges', { path, ranges: [
+        { sheet: 'Data', range: 'C1:D1' }, { sheet: 'Hidden', range: 'A1' },
+      ] })
+      assert.deepEqual(selected.ranges.map(item => item.sheet), ['Data', 'Hidden'])
+      assert.equal(selected.ranges[0].cells.find(cell => cell.address === 'C1').cached_value, 42)
       assert(!ctx.tools.getRegistration('document_convert', agent))
       await call('skill', { name: 'vulcan-work' })
       if (noOffice) {
@@ -141,7 +162,10 @@ export function apply(ctx, { noOffice }) {
       const fields = await action('pdf_inspect', { path: filled, include_values: true })
       assert(fields.fields.some(field => field.name === 'Department' && field.value === 'Finance'))
       const combined = at(preset + '-combined.pdf')
-      await action('pdf_compose', { sources: [{ path: filled }, { path: at('office.pdf') }], output_path: combined })
+      const merged = await action('pdf_compose', {
+        sources: [{ path: filled }, { path: at('office.pdf') }], output_path: combined, include_values: true,
+      })
+      assert.equal(merged.field_map.find(item => item.source === 1).value, 'Finance')
       const forms = await action('pdf_inspect', { path: combined, include_values: true })
       assert.equal(forms.field_count, 2)
       const first = forms.fields.find(field => field.value === 'Finance')
@@ -168,6 +192,12 @@ export function apply(ctx, { noOffice }) {
         assert(scan.pages[0].text.replaceAll(' ', '').includes('82753'))
       }
       const converted = at(preset + '-converted.pdf')
+      const conversion = await describe({ action: 'document_convert' })
+      assert(!Object.hasOwn(conversion.parameters.properties, 'input'))
+      if (!ptc) {
+        await assert.rejects(action('document_convert', { input: edited, format: 'pdf' }), /required/)
+        assert(!existsSync(converted))
+      }
       const pdf = await action('document_convert', { path: edited, format: 'pdf', output_path: converted })
       assert.equal(pdf.output_path, converted)
       assert(Array.isArray(pdf.missing_fonts))
