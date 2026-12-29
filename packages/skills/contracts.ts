@@ -24,11 +24,12 @@ export interface Skill {
     required: boolean
   }
   tools: {
-    id: string; name: string; description: string; runtime: string
+    id: string; name: string; description: string; runtime: string; host?: string
     mode: Mode; effective: Exclude<Mode, 'default'>
   }[]
 }
 export interface OfficialSkill {
+  host?: string
   id: string
   name: string
   target: string

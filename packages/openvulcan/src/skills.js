@@ -5,10 +5,12 @@ import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import { catalogSnapshot, dispatcherName, providerName, ManagedSkills, SkillRuntime,
   createSystemSkillStartup, SkillError } from 'vulcanskills/core'
+import { discovery, validateOperation, describeActions } from '../../skills/dispatcher.mjs'
+import { attachOffice, hostRuntime } from '../../skills/host-runtime.mjs'
 import { executeNative } from '../../skills/native-execution.mjs'
 
 import { exposeFeature } from './feature.ts'
-import { output, skillResults } from '../../skills/results.mjs'
+import { forwardImages, output, skillResults } from '../../skills/results.mjs'
 import { manage, runtimeDownloads } from '../../skills/management.mjs'
 export { Config } from './feature.ts'
 
@@ -67,6 +69,7 @@ function definition(ctx, runtime, record, binding, mode, results) {
       const cwd = await ctx.workingDirectory.ensure(exec.agent, exec.signal)
       const policy = ctx.sandboxPolicy.resolve({ session, parent: exec.parent?.token })
       const value = await runtime.call(record.id, binding.tool.id, args, {
+        ...hostRuntime(ctx, exec, cwd, undefined, blocks => forwardImages(args, blocks)),
         digest: record.digest, mode, cwd, signal: exec.signal,
         partition: JSON.stringify([session.header.id, policy]),
         spawnProcess: (argv, options) => spawnConfined(ctx, policy, argv, options),
@@ -147,6 +150,10 @@ export function apply(ctx, config = {}) {
         const actions = [...guide.hidden].filter(([, tool]) => available(tool)).map(([id]) => id)
         if (actions.length) skills.push({ skill: item.name, description: guide.description, actions })
       } else if (args.skill === item.name || args.skill === guide.alias) {
+        if (args.operation === 'describe') {
+          const actions = new Map([...guide.hidden].filter(([, tool]) => available(tool)))
+          return describeActions(item.name, args, actions)
+        }
         const target = guide.hidden.get(args.action)
         if (target && available(target)) return { skill: item.name, target }
       }
@@ -159,29 +166,14 @@ export function apply(ctx, config = {}) {
   // 对真正执行的隐式动作重新运行 DSH 常规策略链。
   const dispatcher = {
     name: dispatcherName,
-    description: 'Discover and run implicit VulcanSkills actions. Use operation "list" alone for available skills and actions, "describe" with skill and action for one input schema, or "call" with skill, action and arguments to run it.',
-    parameters: {
-      type: 'object', additionalProperties: false,
-      properties: {
-        operation: { type: 'string', enum: ['list', 'describe', 'call'] },
-        skill: { type: 'string', minLength: 1 }, action: { type: 'string', minLength: 1 }, arguments: { type: 'object' },
-      },
-    },
+    ...discovery,
     output,
     async execute(args, exec) {
       if (!exec.agent) throw new SkillError('missing_session', 'VulcanSkills needs a calling session.')
-      const operation = args.operation === undefined ? 'call' : args.operation
-      const fields = operation === 'list' ? [] : operation === 'describe' ? ['skill', 'action'] : ['skill', 'action', 'arguments']
-      if (!['list', 'describe', 'call'].includes(operation) || fields.some(key => !Object.hasOwn(args, key)) ||
-          Object.keys(args).some(key => key !== 'operation' && !fields.includes(key))) {
-        throw new SkillError('invalid_arguments', 'Use list alone, describe with skill and action, or call with skill, action and arguments.')
-      }
+      const operation = validateOperation(args)
       const selection = await sessionActions(exec, args)
-      if (operation === 'list') return results.retain(selection, exec, dispatcherName)
-      const { skill, target } = selection
-      if (operation === 'describe') {
-        return results.retain({ skill, action: args.action, description: target.description, parameters: target.parameters }, exec, dispatcherName)
-      }
+      if (operation !== 'call') return results.retain(selection, exec, dispatcherName)
+      const { target } = selection
       const Pipeline = await (pipeline ??= hostPipeline(ctx.profileContext.installAnchor))
       const runner = new Pipeline(ctx, { get: candidate => candidate === target.name ? target : undefined })
       const prepare = await runner.prepare({
@@ -193,6 +185,7 @@ export function apply(ctx, config = {}) {
       for (const message of result.additionalContexts ?? []) exec.deferContext(message)
       if (result.isError) throw new SkillError(result.error?.code ?? 'skill_failed', result.error?.message ?? 'Implicit action failed.')
       if (result.concludesTurn) exec.concludeTurn()
+      forwardImages(args, result.content)
       return result.value
     },
   }
@@ -234,6 +227,7 @@ export function apply(ctx, config = {}) {
     refresh = task.catch(error => ctx.logger.warn('VulcanSkills catalog: ' + error.message))
     return task
   }
+  attachOffice(ctx, () => guides.get('vulcan-work'))
   manage(ctx, store, schedule, undefined, runtime)
 
   ctx.effect(() => {

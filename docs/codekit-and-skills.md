@@ -2,6 +2,10 @@
 
 DSH 只需安装 `dsh-openvulcan` 主包。VulcanSkills 是主包内可单独开关的插件，CodeKit 是由它管理的第一个官方原生技能包。安装主包不会安装 CodeKit。[CodeKit 独立仓库](https://github.com/OpenVulcan/vulcanskills-codekit)维护原生内核、语言规则、工具和技能清单。
 
+## 试用 Vulcan Work
+
+带 Work 离线包的验证版在「设置 → VulcanSkills → 官方技能」提供 Vulcan Work。用户点击安装后才注册 `/vulcan-work` 和文档操作，默认通过 `vulcan_skills_call` 按需调用。基础读写使用 DSH 桌面端的工作区 Python。Office 只读预览可以保持关闭。重算、转换和扫描识别依赖会话内的原生 Office 工具。详见[安装条件和验证方法](skills-work.md)。
+
 ## 安装 CodeKit
 
 1. 如果在同一个 DSH 配置中单独安装了 `vulcanskills`、`@openvulcan/vulcanskills`、旧版运行器 `@openvulcan/vulcan-skills` 或旧版插件 `@openvulcan/dsh-codekit`，请在 DSH 插件页移除对应的独立插件并重启 DSH。检测到独立运行器时，内置管理页会显示冲突的包名。检测到旧 CodeKit 时仅阻止该技能重复注册。已有技能目录保留。
@@ -64,7 +68,15 @@ DSH 选择 npmmirror 时，推荐组合使用下表的国内镜像。也可以�
 {"operation":"describe","skill":"codekit","action":"repo_map"}
 ```
 
-仅返回这个动作的说明和输入参数 Schema。以上两项查询不会启动技能进程。
+单项查询返回动作的说明和输入参数 Schema。多个动作可用 `actions` 一次查询，或用 `group` 选择第一个下划线前的同名分组。三种选择方式互斥。按名称查询时，任一动作不可见会拒绝整批。分组只列出当前可用的隐式动作。所有查询都不会启动技能进程。
+
+```json
+{"operation":"describe","skill":"vulcan-work","actions":["document_inspect","xlsx_edit","document_recalculate"]}
+```
+
+```json
+{"operation":"describe","skill":"vulcan-work","group":"pptx"}
+```
 
 ```json
 {"operation":"call","skill":"codekit","action":"repo_map","arguments":{}}

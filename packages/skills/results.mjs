@@ -1,10 +1,18 @@
 import { createResultStore } from 'vulcanskills/core'
 export { inlineBytes } from 'vulcanskills/core'
 
+// The pipeline snapshots output JSON, but retains the call arguments.
+// 仅转发宿主实际生成的附件，不能将脚本自行构造的 JSON 当作附件引用。
+const callImages = new WeakMap()
+export function forwardImages(args, blocks) {
+  const images = blocks.filter(block => block.type === 'image')
+  if (images.length) callImages.set(args, images)
+}
+
 export const output = {
   schema: {},
-  render(_args, value) {
-    return [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value) }]
+  render(args, value) {
+    return [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value) }, ...(callImages.get(args) ?? [])]
   },
 }
 

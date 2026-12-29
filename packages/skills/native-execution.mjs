@@ -14,13 +14,13 @@ export function executeNative(ctx, exec, pkg, action, args) {
       const confine = async argv => policy.mode === 'danger-full-access' ? argv : (await ctx.sandbox.confine(argv, policy, signal)).argv
       return { cwd, confine, spawn: options => ctx.subprocess.spawn(options) }
     },
-    patchTools: () => patchTools(ctx, exec),
+    patchTools: () => sessionTools(ctx, exec),
   }, pkg, action, args)
 }
 
 // Nested filesystem operations must reach the host policy, approval and observation hooks.
 // 嵌套文件操作同样经过宿主策略、审批与文件版本检查。
-async function patchTools(ctx, exec) {
+export async function sessionTools(ctx, exec) {
   const install = createRequire(ctx.profileContext.installAnchor)
   const base = createRequire(install.resolve('@deepseek-ai/dsh-base/package.json'))
   const { ToolExecutionPipeline } = await import(pathToFileURL(base.resolve('@deepseek-ai/dsh-tools/pipeline')).href)
@@ -32,16 +32,18 @@ async function patchTools(ctx, exec) {
       if (program && (!step || step.declares(program))) return ctx.tools.getRegistration(name, scope)
     },
   })
-  async function call(name, parameters) {
+  async function call(name, parameters, signal = exec.signal, onContent) {
     const prepared = await pipeline.prepare({
       callId: randomUUID(), rootCallId: exec.rootCallId, parent: { token: exec.token, host: exec.host },
-      agent: exec.agent, toolStep: exec.toolStep, signal: exec.signal, name, arguments: parameters,
+      agent: exec.agent, toolStep: exec.toolStep, signal, name, arguments: parameters,
     })
     const outcome = prepared.kind === 'dispatch' ? await pipeline.dispatch(prepared.exec) : prepared
     const result = await pipeline.complete(prepared.exec, outcome)
     for (const message of result.additionalContexts ?? []) exec.deferContext(message)
     if (result.isError) throw new Error(result.error.message)
     if (result.concludesTurn) exec.concludeTurn()
+    onContent?.(result.content)
+    return result.value
   }
   return call
 }

@@ -98,7 +98,7 @@ function Entry({ row, t, submit, disabled, progress }: {
   const direct = tools.filter(tool => tool.effective === 'explicit').length
   const state = !skill ? 'uninstalled' : enabled ? 'enabled' : 'disabled'
   const version = skill?.version ?? item?.version
-  const description = item?.id === 'openvulcan.codekit' ? t('codekit') : skill?.description
+  const description = item?.id === 'openvulcan.work' ? t('work') : item?.id === 'openvulcan.codekit' ? t('codekit') : skill?.description
   const installable = item?.supported && !item.legacy && !item.error
   return <article data-id={skill?.id} data-ov-official={item?.id} data-status={state}>
     <header>
@@ -108,7 +108,7 @@ function Entry({ row, t, submit, disabled, progress }: {
           <strong>{name}</strong>
           <small>{origin === 'official' ? 'OpenVulcan' : origin === 'npm' ? 'npm' : t('local')}</small>
           {version && <small>v{version}</small>}
-          {item && <small>{t('native')}</small>}
+          {item && <small>{item.host ? item.host.toUpperCase() + ' · Python' : t('native')}</small>}
           <small className="ov-sk-status">{t(state)}</small>
           {!!tools.length && <><small>{t('explicit')} {direct}</small><small>{t('implicit')} {tools.length - direct}</small></>}
         </div>
@@ -144,7 +144,7 @@ function Entry({ row, t, submit, disabled, progress }: {
     {(skill?.error || item?.error) && <p role="alert">{skill?.error || item?.error}</p>}
     {skill && expanded && <div className="ov-sk-details">
       <div className="ov-sk-actions">
-        {enabled && tools.some(tool => tool.runtime === 'node' || tool.runtime === 'python') &&
+        {enabled && !item?.host && !tools.some(tool => tool.host) && tools.some(tool => tool.runtime === 'node' || tool.runtime === 'python') &&
           <button type="button" disabled={disabled} onClick={() => submit({ action:'prepare', id })}>{t('prepare')}</button>}
         {tools.length > 1 && <label>{t('all')} <ModeSelect label={t('all')} {...{ mode, t, guide, disabled }}
           change={mode => submit({ action: 'packageMode', id, mode })} /></label>}
@@ -253,7 +253,7 @@ export function SkillsPage({ t }: { t: SkillText }) {
   const rows = data ? library(data) : []
   const filtered = rows.filter(({ name, id, item, skill, origin: kind }) =>
     (tab === 'official' ? !!item : origin === 'origins' || origin === kind) &&
-    [name, id, skill?.description, skill?.source, t(kind), item && 'OpenVulcan', item && t('codekit'),
+    [name, id, skill?.description, skill?.source, t(kind), item && 'OpenVulcan', item?.id === 'openvulcan.work' ? t('work') : item && t('codekit'),
       skill?.guide && '/' + skill.guide, ...skill?.tools.map(tool => tool.id) ?? []]
       .some(value => value?.toLowerCase().includes(query.trim().toLowerCase())))
   const visible = filtered.filter(row => hasStatus(row, status))

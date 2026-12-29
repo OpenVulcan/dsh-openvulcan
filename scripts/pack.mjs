@@ -20,7 +20,12 @@ await cp('packages/openvulcan/icons', stage + '/icons', { recursive: true })
 if (process.argv.includes('--local')) {
   const root = process.env.OV_SKILLS_DIR ?? 'dist/local/skills'
   await mkdir(stage + '/lib/official', { recursive: true })
-  for (const entry of official.filter(item => item.targets.includes(target))) {
+  const only = process.env.OV_SKILLS_ONLY
+  const files = new Set(await readdir(root))
+  const entries = official.filter(item => item.targets.includes(target) &&
+    (only ? item.id === only : !item.host || files.has(item.id + '.json')))
+  if (only && !entries.length) throw new Error('Unsupported local skill: ' + only)
+  for (const entry of entries) {
     const pin = JSON.parse(await readFile(root + '/' + entry.id + '.json', 'utf8'))
     if (pin.id !== entry.id || pin.name !== packageName(entry) ||
       !/^[a-z0-9_.-]+\.tgz$/.test(pin.file)) throw new Error('Invalid local skill pin.')
