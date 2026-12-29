@@ -2,9 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { accounts } from '../model-manager/accounts.tsx'
 import type { AccountDirectory } from '../accounts/contracts.ts'
 import { SettingsTabs } from '../settings/tabs.tsx'
-import { usagePath, type Report } from './prices.ts'
-import { add, dayKey, empty, groups, offsetDay, rate, type GroupBy, type Result, type Row } from './report.ts'
-import { account, Brand, compact, cost, Dialog, isPrice, local, money, numbers, Pages, pct, source, tierName, Trend, type Text } from './components.tsx'
+import { usagePath, type Pricing } from './prices.ts'
+import type { HistoryReply } from './history.ts'
+import { add, createRater, dayKey, directoryKey, empty, groups, mergeHistory, offsetDay, type Blocks, type GroupBy, type Result, type Row, type Totals } from './report.ts'
+import { account, Brand, compact, cost, Dialog, isPrice, local, money, numbers, Pages, pct, source, tierName, Trend, type Exchange, type Text } from './components.tsx'
 import { Matching, PriceList } from './pricing.tsx'
 import styles from './usage.css'
 
@@ -14,17 +15,17 @@ const limit = 30
 type Mode = GroupBy | 'recent'
 const modes: Mode[] = ['recent','models','providers','accounts']
 
-function Details({ rows, t, fx }: Text & { rows: Row[]; fx: number }) {
+function Details({ rows, t, fx, sum }: Text & { rows: Row[]; fx: Exchange; sum: Totals }) {
   const [mode, show] = useState<Mode>('recent')
   const [merge, toggle] = useState(false)
   const [page, change] = useState(0)
   const [current, detail] = useState<Row>()
-  const buckets = mode === 'recent' ? [] : groups(rows, mode, merge)
+  useEffect(() => { detail(undefined) }, [rows])
+  const buckets = useMemo(()=>mode === 'recent' ? [] : groups(rows, mode, merge),[rows,mode,merge])
   const count = mode === 'recent' ? rows.length : buckets.length
   const pages = Math.ceil(count/limit)
   const pos = Math.max(0, Math.min(page, pages-1))
   const start = pos * limit
-  const sum = rows.reduce(add, empty())
   const model = mode === 'models' || mode === 'recent'
   const name = mode === 'accounts' || mode === 'recent' || (mode === 'models' && !merge)
   return <section className="ou-box">
@@ -80,7 +81,9 @@ function Details({ rows, t, fx }: Text & { rows: Row[]; fx: number }) {
   </section>
 }
 
-function Overview({ result, t, match }: Text & { result: Result; match(): void }) {
+function Overview({ result, t, match, active, invalidMatches }: Text & {
+  result: Result; match(): void; active: boolean; invalidMatches?: boolean
+}) {
   const [range, set] = useState<typeof ranges[number]>('week')
   const now = new Date()
   const [from, since] = useState(dayKey(offsetDay(now,-6)))
@@ -90,23 +93,36 @@ function Overview({ result, t, match }: Text & { result: Result; match(): void }
   const [model, pick] = useState('')
   const [yuan, currency] = useState(false)
   const [exchange, setExchange] = useState('7')
-  const fx = yuan && Number(exchange)>0 && Number.isFinite(Number(exchange)) ? Number(exchange) : 0
+  const invalidFx = yuan && (!Number.isFinite(Number(exchange)) || Number(exchange)<0.01)
+  const fx = invalidMatches || invalidFx ? NaN : yuan ? Number(exchange) : undefined
   const pool = result.routes.filter(r=>!provider || r.family.id===provider)
   const providers = new Map(result.routes.map(r=>[r.family.id,r.family.name]).filter(([id])=>!!id) as [string,string][])
   const people = new Map(pool.map(r=>[r.account, (r.entry || r.family.name) + ' · ' + account(r,t)]))
   const models = [...new Set(pool.filter(r=>!who || who===r.account).map(r=>r.model))].sort()
-  const filtered = result.rows.filter(r=>(!provider || provider===r.family.id) && (!who || who===r.account) && (!model || model===r.model))
+  useEffect(()=>{
+    if (provider && !providers.has(provider)) { select(''); choose(''); pick('') }
+    else if (who && !people.has(who)) { choose(''); pick('') }
+    else if (model && !models.includes(model)) pick('')
+  }, [result,provider,who,model])
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+  const filtered = useMemo(()=>!provider && !who && !model ? result.rows :
+    result.rows.filter(r=>(!provider || provider===r.family.id) && (!who || who===r.account) && (!model || model===r.model)),
+    [result,provider,who,model])
   const begin = range==='custom' ? new Date(from+'T00:00:00') : range==='all' ? offsetDay(new Date(filtered.at(-1)?.time ?? now),0)
     : offsetDay(now, range==='now'?0:range==='week'?-6:-29)
   const end = range==='custom' ? new Date(to+'T00:00:00') : offsetDay(now,0)
-  const exclusive = offsetDay(end,1).getTime()
-  const rows = filtered.filter(r=>r.time>=begin.getTime() && r.time<exclusive)
-  const sums = rows.reduce(add, empty())
+  const invalidDates = range==='custom' && (!from || !to || from>to || to>dayKey(now) || dayKey(begin)!==from || dayKey(end)!==to)
+  const first = begin.getTime(), exclusive = offsetDay(end,1).getTime()
+  const rows = useMemo(()=>invalidDates ? [] : filtered.filter(r=>r.time>=first && r.time<exclusive),
+    [filtered,first,exclusive,invalidDates,zone])
+  const sums = useMemo(()=>rows.reduce(add, empty()),[rows])
+  const selectDay = useCallback((key: string)=>{ since(key); until(key); set('custom') },[])
+  if (!active) return null
   return <>
     <div className="ou-line ou-filters">
       <div className="ou-tabs">{ranges.map(key=><button aria-pressed={range===key} key={key} onClick={()=>set(key)}>{t(key)}</button>)}</div>
-      {range==='custom' && <><input aria-label={t('custom')} type="date" value={from} max={to} onChange={e=>since(e.target.value)}/>
-        <input aria-label={t('custom')} type="date" value={to} min={from} max={dayKey(now)} onChange={e=>until(e.target.value)}/></>}
+      {range==='custom' && <><input aria-label={t('custom')} type="date" required aria-invalid={invalidDates} value={from} max={to} onChange={e=>since(e.target.value)}/>
+        <input aria-label={t('custom')} type="date" required aria-invalid={invalidDates} value={to} min={from} max={dayKey(now)} onChange={e=>until(e.target.value)}/></>}
       <select aria-label={t('provider')} value={provider} onChange={e=>{select(e.target.value);choose('');pick('')}}>
         <option value="">{t('anyProvider')}</option>{[...providers].map(([id,label])=><option key={id} value={id}>{label}</option>)}</select>
       <select aria-label={t('account')} value={who} onChange={e=>{choose(e.target.value);pick('')}}>
@@ -115,41 +131,58 @@ function Overview({ result, t, match }: Text & { result: Result; match(): void }
         <option value="">{t('anyModel')}</option>{models.filter(Boolean).map(id=><option key={id}>{id}</option>)}</select>
       <select className="ou-push" aria-label={t('currency')} value={yuan?'CNY':'USD'} onChange={e=>currency(e.target.value==='CNY')}>
         <option>USD</option><option>CNY</option></select>
-      {yuan && <label title={t('fx')}>1 $ ≈ <input aria-label={t('fx')} type="number" min="0.01" step="0.01" value={exchange} onChange={e=>setExchange(e.target.value)}/> ¥</label>}
+      {yuan && <label title={t('fx')}>1 $ ≈ <input aria-label={t('fx')} type="number" required aria-invalid={invalidFx} min="0.01" step="any" value={exchange} onChange={e=>setExchange(e.target.value)}/> ¥</label>}
     </div>
+    {invalidFx && <p role="alert">{t('invalidFx')}</p>}
+    {invalidDates ? <p role="alert">{t('invalidDates')}</p> : <>
     <section className="ou-box ou-stats">
       <div><span>{t('cost')}</span><b>{cost(sums,fx)}</b>{!!sums.unknown && <button className="ou-link" onClick={match}>{sums.unknown} {t('unpriced')} ↗</button>}</div>
       <div><span>{t('requests')}</span><b>{sums.requests.toLocaleString()}</b></div>
       <div><span>{t('tokens')}</span><b title={sums.total.toLocaleString()}>{compact(sums.total)}</b></div>
       <div><span>{t('hit')}</span><b>{pct(sums.read,sums.input+sums.read+sums.write)}</b></div>
     </section>
-    <Trend rows={rows} start={begin} end={end} t={t} fx={fx} history={filtered}
-      selectDay={key=>{ since(key); until(key); set('custom') }}/>
-    <Details key={JSON.stringify([provider,who,model,begin,end])} t={t} rows={rows} fx={fx}/>
+    <Trend key={zone} rows={rows} start={begin} end={end} t={t} fx={fx} history={filtered} summary={sums} selectDay={selectDay}/>
+    <Details key={JSON.stringify([provider,who,model,begin,end])} t={t} rows={rows} fx={fx} sum={sums}/>
     <p>{t('info')}</p>
+    </>}
   </>
 }
 
 export function UsagePage({ t }: Text) {
   const [tab, show] = useState<typeof tabs[number]>('overview')
-  const [data, set] = useState<Report>()
+  const [data, set] = useState<Pricing>()
+  const [blocks, replace] = useState<Blocks>()
+  const [failed, partial] = useState(0)
+  const known = useRef<{ cursor?: string; priceVersion?: string }>({})
   const [directory, update] = useState<AccountDirectory>()
   const [busy, working] = useState(false)
-  const [error, fail] = useState(false)
+  const [error, fail] = useState<'error' | 'conflict'>()
   const flight = useRef(false)
-  const load = useCallback(async (action = 'list', extra = {}) => {
-    if (flight.current) return false
+  const load = useCallback(async (action = 'list', extra = {}): Promise<'ok' | 'conflict' | 'error'> => {
+    if (flight.current) return 'error'
     flight.current = true
     working(true)
     try {
+      const saving = action === 'save'
       const [response, info] = await Promise.all([fetch(usagePath, { method:'POST', headers:{'X-OpenVulcan':'1','Content-Type':'application/json'},
-        body:JSON.stringify({action,...extra}),cache:'no-store',redirect:'error' }), accounts().catch(()=>undefined)])
+        body:JSON.stringify({action,...known.current,...extra}),cache:'no-store',redirect:'error' }), saving ? undefined : accounts().catch(()=>undefined)])
+      if (response.status === 409) { fail('conflict'); return 'conflict' }
       if (!response.ok) throw new Error('Usage unavailable.')
-      set(await response.json())
-      update(info)
-      fail(false)
-      return true
-    } catch { fail(true); return false }
+      const reply: { priceVersion: string } & (Pricing | HistoryReply | (HistoryReply & Pricing)) = await response.json()
+      if ('cursor' in reply) {
+        if ('records' in reply) replace(prev => mergeHistory(prev, reply))
+        known.current.cursor = reply.cursor
+        partial(reply.failed)
+        update(prev => directoryKey(prev) === directoryKey(info) ? prev : info)
+      }
+      if ('prices' in reply) {
+        const { prices, updated, choices, revision, invalidMatches, stale } = reply
+        set({ prices, updated, choices, revision, invalidMatches, stale })
+        known.current.priceVersion = reply.priceVersion
+      }
+      fail(undefined)
+      return 'ok'
+    } catch { fail('error'); return 'error' }
     finally { flight.current=false; working(false) }
   },[])
   useEffect(()=>{ void load() },[load])
@@ -157,21 +190,23 @@ export function UsagePage({ t }: Text) {
     const timer = setInterval(()=>{ if (!document.hidden && tab==='overview') void load() },30000)
     return ()=>clearInterval(timer)
   },[load,tab])
-  const result = useMemo(()=>data && rate(data,directory),[data,directory])
+  const rate = useMemo(()=>data && createRater(data,directory),[data,directory])
+  const result = useMemo(()=>rate && blocks && rate(blocks.values()),[rate,blocks])
   return <section data-ov-usage-page="" className="ou-page">
     <style>{styles}</style>
     <SettingsTabs label={t('title')} actions={<button disabled={busy} onClick={()=>load()}>↻ {t('refresh')}</button>}>
       {tabs.map(id=><button type="button" key={id} data-view={id} className="vk-dir-row" aria-current={tab===id?'page':undefined}
         onClick={()=>show(id)}>{t(id)}</button>)}
     </SettingsTabs>
-    {error && <p role="alert">{t('error')}</p>}
+    {error && <p role="alert">{t(error)}</p>}
     {!data && busy && <p>{t('wait')}</p>}
     {data && result && <>
       {!directory && <p role="status">{t('unlinked')}</p>}
       {data.stale && <p role="status">{t('stale')}</p>}
-      {!!data.failed && <p role="status">{data.failed} {t('partial')}</p>}
-      {tab==='overview' && <Overview result={result} t={t} match={()=>show('mapping')}/>}
-      {tab==='mapping' && <Matching data={data} routes={result.routes} t={t} save={(key,choice,revision)=>load('save',{key,choice,revision})}/>}
+      {!!failed && <p role="status">{failed} {t('partial')}</p>}
+      {data.invalidMatches && <p role="alert">{t('invalidMatches')}</p>}
+      <Overview active={tab==='overview'} invalidMatches={data.invalidMatches} result={result} t={t} match={()=>show('mapping')}/>
+      {tab==='mapping' && !data.invalidMatches && <Matching data={data} routes={result.routes} t={t} save={(key,choice,revision)=>load('save',{key,choice,revision})}/>}
       {tab==='prices' && <PriceList data={data} t={t} busy={busy} sync={()=>load('refresh')}/>}
     </>}
   </section>

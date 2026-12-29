@@ -1,12 +1,15 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { estimate, matchPrice, priceId, priceKey, validRule, type Price, type Rule, type Sample } from '../packages/usage/prices.ts'
 import { UsageFold, historyReader } from '../packages/usage/history.ts'
-import { day, PriceStore } from '../packages/usage/store.ts'
-import { add, empty, groups, rate, trend } from '../packages/usage/report.ts'
+import { day, PriceStore, PriceConflict } from '../packages/usage/store.ts'
+import { add, createRater, directoryKey, empty, groups, mergeHistory, rate, trend } from '../packages/usage/report.ts'
+import { apply } from '../packages/openvulcan/src/usage.ts'
 import { parseZen, parseDeepSeek } from '../packages/usage/reference.ts'
 import type { AccountDirectory } from '../packages/accounts/contracts.ts'
 
@@ -127,6 +130,123 @@ test('skip fork prefixes, deduplicate scans, page through the log and evict dele
   assert.equal((await read()).records.length,0)
 })
 
+test('incremental sessions handle replacement, failures, retries, deletion and missed snapshots', async () => {
+  const live = new Map([['privateA',1],['privateB',1]])
+  let offline = false, opens = 0
+  const read = historyReader({
+    list: async () => [...live].map(([id,revision]) => ({header:{id},revision})),
+    open: async (id: string) => {
+      opens++
+      if (offline && id==='privateB') throw new Error('offline')
+      const data = {turn:1,step:1,stream:[],message:{source:{provider:'opencode-go',model:item.id}},
+        usage:{inputTokens:live.get(id),outputTokens:5,cacheReadTokens:4,cacheWriteTokens:3}}
+      return { inheritedEventCount: 1, read: async (offset: number) => {
+        assert.equal(offset,1)
+        return {events:[{type:'assistant/message',data,time:id==='privateA'?2:1}]}
+      }, close: async()=>{} }
+    },
+  } as unknown as Parameters<typeof historyReader>[0])
+  const pricing = { prices:[item],choices:{},revision:'',updated:1,stale:false }
+  const compute = createRater(pricing, undefined)
+  const first = await read()
+  assert(!JSON.stringify(first).includes('private'))
+  let blocks = mergeHistory(undefined,first)
+  const original = compute(blocks.values())
+  assert.equal((await read(first.cursor)).records.length,0)
+  assert.equal(opens,2)
+  live.set('privateB',3)
+  const change = await read(first.cursor)
+  assert.equal(change.records.length,1)
+  assert.equal(opens,3)
+  blocks = mergeHistory(blocks,change)
+  const changed = compute(blocks.values())
+  assert.equal(changed.rows[0],original.rows[0])
+  assert.equal(changed.rows[1]?.input,3)
+  const full = rate({ ...pricing,...await read() },undefined)
+  assert.deepEqual(changed,full)
+  const dir = (name: string) => ({ sources:[{ id:'opencode-go',name,originalLabel:name }], accounts:[] } as unknown as AccountDirectory)
+  assert.notEqual(directoryKey(dir('old')),directoryKey(dir('new')))
+  const repriced = createRater({...pricing,prices:[]},dir('new'))(blocks.values())
+  assert.equal(repriced.rows[0]?.name,'new')
+  assert.equal(repriced.rows.reduce(add,empty()).unknown,2)
+  offline = true
+  live.set('privateB',4)
+  const broken = await read(change.cursor)
+  assert.equal(broken.failed,1)
+  blocks = mergeHistory(blocks,broken)
+  assert.equal(compute(blocks.values()).rows.length,1)
+  offline = false
+  const repaired = await read(broken.cursor)
+  blocks = mergeHistory(blocks,repaired)
+  assert.equal(compute(blocks.values()).rows[1]?.input,4)
+  live.delete('privateA')
+  const deleted = await read(repaired.cursor)
+  assert.equal(deleted.records.length,0)
+  blocks = mergeHistory(blocks,deleted)
+  const catchUp = await read(first.cursor)
+  assert.equal(catchUp.removed,undefined)
+  assert.deepEqual(mergeHistory(undefined,catchUp),blocks)
+  assert.equal(compute(blocks.values()).rows.length,1)
+})
+
+test('usage endpoint acknowledges committed prices independently of history and isolates damaged files', async t => {
+  const dir = await mkdtemp(join(tmpdir(),'ov-usage-endpoint-'))
+  const previous = process.env.DSH_HOME
+  const cleanup: (() => void)[] = []
+  t.after(async () => {
+    for (const off of cleanup) off()
+    if (previous === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = previous
+    await rm(dir,{recursive:true,force:true})
+  })
+  process.env.DSH_HOME = dir
+  t.mock.method(globalThis,'fetch',async () => new Response(null,{status:503}))
+  let handle!: (req: Request) => Promise<Response>
+  let fail = false
+  apply({
+    inject() {},
+    sessionPersistence: {
+      async list() { if (fail) throw new Error('offline'); return [{ header:{id:'a'},revision:1 }] },
+      async open() { return { inheritedEventCount:0,read:async()=>({
+        events:[{type:'assistant/message',data:{turn:1,step:1,stream,usage,message:{}},time:100}]
+      }),close:async()=>{} } },
+    },
+    connection:{fetch:{register(input: { fetch: typeof handle }) { handle = input.fetch }}},
+    effect(fn: () => () => void) { const off = fn(); if (off) cleanup.push(off) },
+  } as unknown as Parameters<typeof apply>[0])
+  const call = (body: object) => handle(new Request('http://localhost/', {
+    method:'POST', headers:{'x-openvulcan':'1'},body:JSON.stringify(body),
+  }))
+  const first = await (await call({action:'list'})).json()
+  assert.equal(first.records.length,1)
+  const poll = {action:'list', cursor:first.cursor, priceVersion:first.priceVersion}
+  const same = await (await call(poll)).json()
+  assert(!same.records && !same.prices)
+  fail = true
+  const edit = {action:'save',key:priceKey('a','m'),choice:{custom:rule},revision:first.revision}
+  const saved = await (await call(edit)).json()
+  assert(saved.revision && !saved.records)
+  assert.equal((await call(poll)).status,500)
+  assert.equal((await call(edit)).status,409)
+  assert.equal((await call({...edit,key:'bad'})).status,400)
+  fail = false
+  const prices = await (await call(poll)).json()
+  assert(!prices.records)
+  assert.equal(prices.revision,saved.revision)
+  const file = join(dir,'openvulcan','usage','matches.json')
+  const valid = await readFile(file,'utf8')
+  await writeFile(file,'{')
+  for (const action of ['list','refresh']) {
+    const damaged = await (await call({action})).json()
+    assert(damaged.invalidMatches)
+    assert.equal(damaged.records.length,1)
+  }
+  assert.equal((await call(edit)).status,500)
+  assert.equal(await readFile(file,'utf8'),'{')
+  await writeFile(file,valid)
+  assert.equal((await (await call(poll)).json()).revision,saved.revision)
+})
+
 test('Zen parser preserves actual model IDs, discounts, paired context tiers and missing bucket prices',()=>{
   const html = (rows:string[][])=>'<table>'+rows.map(row=>'<tr>'+row.map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('')+'</table>'
   const ids = html([['Model','Model ID'],[item.name,item.id]])
@@ -136,6 +256,55 @@ test('Zen parser preserves actual model IDs, discounts, paired context tiers and
   assert.equal(zen.find(p=>p.id===item.id)?.tiers.find(t=>t.above===200000)?.rates[0],2)
   assert.throws(()=>parseZen(page.replace('200K','20K')))
   assert.throws(()=>parseDeepSeek('<html/>'))
+})
+
+test('separate processes serialize price edits, reject stale revisions and recover an abandoned lock', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'ov-edits-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const store = new PriceStore(dir)
+  await store.init()
+  const run = (source: string, ...args: string[]) => promisify(execFile)(process.execPath,
+    ['--import','tsx','--input-type=module','-e',source,dir,...args], { timeout: 10000 })
+  await run(`import { withFileLock } from '@deepseek-ai/dsh-atomic-write'
+    import { join } from 'node:path'
+    await withFileLock(join(process.argv[1], 'matches.json'), async () => process.exit(0))`)
+  const choice = { custom: item }
+  const edit = (key: string) => run(`
+    import { PriceStore, PriceConflict } from './packages/usage/store.ts'
+    const store = new PriceStore(process.argv[1])
+    try { await store.set(process.argv[2], JSON.parse(process.argv[3]), ''); console.log('saved') }
+    catch (error) { if (!(error instanceof PriceConflict)) throw error; console.log('conflict') }
+  `, key, JSON.stringify(choice))
+  const keys = ['alpha','beta'].map(id => priceKey('web', id))
+  const results = await Promise.all(keys.map(edit))
+  assert.deepEqual(results.map(r => r.stdout.trim()).sort(), ['conflict', 'saved'])
+  const one = await store.view()
+  const lost = keys.find(k => !one.choices[k])!
+  const two = await store.set(lost, choice, one.revision)
+  assert.deepEqual(Object.keys((await store.view()).choices).sort(), keys)
+  await assert.rejects(new PriceStore(dir).set(lost, null, one.revision), PriceConflict)
+  const pair = await Promise.allSettled([store.set(lost, null, two.revision), new PriceStore(dir).set(lost, choice, two.revision)])
+  assert.equal(pair.filter(r => r.status === 'fulfilled').length, 1)
+  assert.equal(!!(await store.view()).choices[lost], pair[1].status === 'fulfilled')
+})
+
+test('unreadable matching rules never block metrics or get overwritten', async t => {
+  const dir = await mkdtemp(join(tmpdir(),'ov-damage-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const store = new PriceStore(dir)
+  await store.init()
+  const file = join(dir, 'matches.json')
+  assert.equal((await store.view()).invalidMatches, false)
+  for (const content of ['{','null','{}','{"version":0,"revision":"old","choices":{}}','{"revision":"old","choices":[]}','{"revision":"x","choices":{"bad":{}}}']) {
+    await writeFile(file,content)
+    const view = await store.view()
+    assert(view.invalidMatches)
+    const record = { ...base, model: view.prices[0]!.id }
+    const report = rate({ ...view, records: [record], failed: 0 }, undefined)
+    assert.equal(report.rows.reduce(add,empty()).unknown,1)
+    await assert.rejects(store.set(priceKey('web','x'),null,''))
+    assert.equal(await readFile(file,'utf8'),content)
+  }
 })
 
 test('local selections persist separately, reject stale writers and keep last good prices on stale refresh',async t=>{

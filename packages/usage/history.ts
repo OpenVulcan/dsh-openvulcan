@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import type { SessionPersistence, SessionPersistenceSnapshot } from '@deepseek-ai/dsh-session-persistence'
 import type { Sample } from './prices.ts'
@@ -63,19 +64,25 @@ export class UsageFold {
   }
 }
 
-type History = { records: Sample[]; failed: number }
+type Block = { revision: SessionPersistenceSnapshot['revision']; token: string; records: Sample[] }
+export type History = {
+  cursor: string; failed: number; records: Sample[]; parts: [string, number][]; removed?: string[]
+}
+export type HistoryReply = History | Pick<History, 'cursor' | 'failed'>
+
 export function historyReader(storage: Pick<SessionPersistence, 'list' | 'open'>) {
-  const cache = new Map<string, { revision: SessionPersistenceSnapshot['revision']; records: Sample[] }>()
-  let reading: Promise<History> | undefined
+  let cache = new Map<string, Block>()
+  let cursor = randomUUID()
+  let previous: { cursor: string; tokens: Set<string> } | undefined
+  let reading: Promise<(since?: string) => History> | undefined
   async function scan() {
     const list = await storage.list()
-    const live = new Set<string>(list.map(s => s.header.id))
-    for (const id of cache.keys()) if (!live.has(id)) cache.delete(id)
-    const result: History = { records: [], failed: 0 }
+    const next = new Map<string, Block>()
+    let failed = 0
     for (const { header, revision } of list) {
       const old = cache.get(header.id)
       if (old && old.revision === revision) {
-        for (const record of old.records) result.records.push(record)
+        next.set(header.id, old)
         continue
       }
       try {
@@ -90,11 +97,37 @@ export function historyReader(storage: Pick<SessionPersistence, 'list' | 'open'>
             offset += events.length
           }
         } finally { await handle.close() }
-        cache.set(header.id, { revision, records: fold.records })
-        for (const record of fold.records) result.records.push(record)
-      } catch { result.failed++ }
+        next.set(header.id, { revision, token: randomUUID(), records: fold.records })
+      } catch { failed++ }
     }
-    return result
+    // Retain only the previous opaque membership, never a second copy of old logs.
+    // 上一代只保留匿名标识。错过多次变更的页面重新获取完整快照。
+    if (next.size !== cache.size || [...next].some(([id, block]) => block !== cache.get(id))) {
+      previous = { cursor, tokens: new Set([...cache.values()].map(b => b.token)) }
+      cursor = randomUUID()
+      cache = next
+    }
+    const replies = new Map<string, History>()
+    return (since?: string) => {
+      const base = since === cursor ? cursor : since === previous?.cursor ? since : undefined
+      const known = replies.get(base ?? '')
+      if (known) return known
+      const result: History = { cursor, failed, records: [], parts: [] }
+      if (base !== cursor) {
+        const removed = base ? new Set(previous!.tokens) : undefined
+        for (const block of cache.values()) {
+          if (removed?.delete(block.token)) continue
+          result.parts.push([block.token, block.records.length])
+          for (const record of block.records) result.records.push(record)
+        }
+        if (removed) result.removed = [...removed]
+      }
+      replies.set(base ?? '', result)
+      return result
+    }
   }
-  return () => reading ??= scan().finally(() => { reading = undefined })
+  return async (since?: string) => {
+    const reply = await (reading ??= scan().finally(() => { reading = undefined }))
+    return reply(since)
+  }
 }

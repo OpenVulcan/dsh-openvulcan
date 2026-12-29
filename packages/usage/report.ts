@@ -1,12 +1,32 @@
 import { accountPrefix, originalAccountId, type AccountDirectory } from '../accounts/contracts.ts'
 import { brand } from '../model-manager/brands.ts'
-import { estimate, matchPrice, priceId, priceKey, type Report, type Sample } from './prices.ts'
+import { estimate, matchPrice, priceId, priceKey, type Pricing, type Report, type Sample } from './prices.ts'
+import type { History } from './history.ts'
 
-export function rate(report: Report, directory: AccountDirectory | undefined) {
+export type Blocks = Map<string, Sample[]>
+export function mergeHistory(previous: Blocks | undefined, history: History): Blocks {
+  const blocks = history.removed ? new Map(previous) : new Map<string, Sample[]>()
+  for (const token of history.removed ?? []) blocks.delete(token)
+  let offset = 0
+  for (const [token, size] of history.parts) {
+    blocks.set(token, history.parts.length === 1 ? history.records : history.records.slice(offset, offset + size))
+    offset += size
+  }
+  if (offset !== history.records.length) throw new Error('Incomplete usage snapshot.')
+  return blocks
+}
+
+export function directoryKey(directory?: AccountDirectory) {
+  return directory && JSON.stringify([
+    directory.sources.map(s => [s.id, s.name, s.originalLabel]),
+    directory.accounts.map(a => [a.id, a.provider, a.label]),
+  ])
+}
+
+export function createRater(report: Pricing, directory: AccountDirectory | undefined) {
   const table = new Map(report.prices.map(p => [priceId(p), p]))
   const sources = new Map(directory?.sources.map(s => [s.id, s]))
   const accounts = new Map(directory?.accounts.map(a => [a.id, a]))
-  const routes = new Map<string, ReturnType<typeof resolve>>()
   function resolve(route: string, model: string) {
     const profile = accounts.get(route)
     const service = originalAccountId(profile?.provider ?? route, directory)
@@ -17,20 +37,46 @@ export function rate(report: Report, directory: AccountDirectory | undefined) {
     const entry = source?.name ?? (missing ? '' : service)
     const key = priceKey(route, model)
     const choice = report.choices[key]
-    const rule = matchPrice(service, model, table, choice)
+    const rule = report.invalidMatches ? undefined : matchPrice(service, model, table, choice)
     return { key, model, service, entry, family, account: route, name, missing, rule, choice }
   }
-  const rows = report.records.map(record => {
-    const route = originalAccountId(record.provider, directory)
-    const key = priceKey(route, record.model)
-    let identity = routes.get(key)
-    if (!identity) {
-      identity = resolve(route, record.model)
-      routes.set(key, identity)
+  function rateBlock(records: Sample[]) {
+    const routes = new Map<string, ReturnType<typeof resolve>>()
+    const providers = new Map<string, Map<string, ReturnType<typeof resolve>>>()
+    const rows = records.map(record => {
+      let models = providers.get(record.provider)
+      if (!models) providers.set(record.provider, models = new Map())
+      let identity = models.get(record.model)
+      if (!identity) {
+        identity = resolve(originalAccountId(record.provider, directory), record.model)
+        models.set(record.model, identity)
+        routes.set(identity.key, identity)
+      }
+      return { ...record, ...identity, ...estimate(record, identity.rule) }
+    })
+    return { rows, routes }
+  }
+  const cache = new WeakMap<Sample[], ReturnType<typeof rateBlock>>()
+  return (blocks: Iterable<Sample[]>) => {
+    const batches: ReturnType<typeof rateBlock>['rows'][] = []
+    const routes = new Map<string, ReturnType<typeof resolve>>()
+    for (const block of blocks) {
+      let result = cache.get(block)
+      if (!result) {
+        result = rateBlock(block)
+        cache.set(block, result)
+      }
+      for (const [key, route] of result.routes) routes.set(key, route)
+      batches.push(result.rows)
     }
-    return { ...record, ...identity, ...estimate(record, identity.rule) }
-  }).sort((a, b) => b.time - a.time)
-  return { rows, routes: [...routes.values()] }
+    const rows = batches.flat()
+    rows.sort((a, b) => b.time - a.time)
+    return { rows, routes: [...routes.values()] }
+  }
+}
+
+export function rate(report: Report, directory: AccountDirectory | undefined) {
+  return createRater(report, directory)([report.records])
 }
 
 export type Result = ReturnType<typeof rate>

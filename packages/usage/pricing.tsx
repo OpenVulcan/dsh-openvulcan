@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { account, Brand, Dialog, isPrice, local, numbers, source, type Text } from './components.tsx'
-import { matchPrice, priceId, validRule, type Choice, type Price, type Report, type Rule, type Tier } from './prices.ts'
+import { matchPrice, priceId, validRule, type Choice, type Price, type Pricing, type Rule, type Tier } from './prices.ts'
 import type { Route } from './report.ts'
 
 const clock = (m: number) => String(Math.floor(m/60)).padStart(2,'0') + ':' + String(m%60).padStart(2,'0')
@@ -19,7 +19,7 @@ function rows(rule: Rule, t: Text['t'], price?: Price) {
     {rule.bands?.map(b=>tierRows(b.tiers, t('peak')+' '+clock(b.start)+'–'+clock(b.end)))}</>
 }
 
-export function PriceList({ data, t, busy, sync }: Text & { data: Report; busy: boolean; sync(): void }) {
+export function PriceList({ data, t, busy, sync }: Text & { data: Pricing; busy: boolean; sync(): void }) {
   const [query, search] = useState('')
   const [kind, setKind] = useState('')
   const list = data.prices.filter(p => (!kind || p.source===kind) && textMatch(query, p.id,p.name,source(p)))
@@ -46,15 +46,15 @@ export function PriceList({ data, t, busy, sync }: Text & { data: Report; busy: 
   </>
 }
 
-export type Save = (key: string, choice: Choice | null, revision: string) => Promise<boolean>
-function Editor({ data, route, t, close, save }: Text & { data: Report; route: Route; close(): void; save: Save }) {
+export type Save = (key: string, choice: Choice | null, revision: string) => Promise<'ok' | 'conflict' | 'error'>
+function Editor({ data, route, t, close, save }: Text & { data: Pricing; route: Route; close(): void; save: Save }) {
   const [revision] = useState(data.revision)
   const [term, search] = useState('')
   const [choice, choose] = useState(route.choice ? 'ref' in route.choice ? route.choice.ref : 'custom' : '')
   const [draft, change] = useState(() => (route.rule?.tiers ?? [{ above: 0, rates: [0,0,0,0] }]).map(tier =>
     [tier.above,...tier.rates].map(n=>String(n ?? ''))))
   const [saving, setSaving] = useState(false)
-  const [error, fail] = useState(false)
+  const [error, fail] = useState<'conflict' | 'error'>()
   const table = new Map(data.prices.map(p=>[priceId(p),p]))
   const selected = choice === 'custom' ? undefined : choice ? table.get(choice) : matchPrice(route.service,route.model,table)
   const custom: Rule = { tiers: draft.map(([above,...nums])=>({ above: above ? Number(above) : NaN,
@@ -63,9 +63,9 @@ function Editor({ data, route, t, close, save }: Text & { data: Report; route: R
   const apply = async () => {
     if (!valid || saving) return
     setSaving(true)
-    const ok = await save(route.key, !choice ? null : choice==='custom' ? {custom} : { ref: choice }, revision)
-    if (ok) close()
-    else { fail(true); setSaving(false) }
+    const outcome = await save(route.key, !choice ? null : choice==='custom' ? {custom} : { ref: choice }, revision)
+    if (outcome === 'ok') close()
+    else { fail(outcome); setSaving(false) }
   }
   const matches = data.prices.filter(p=>textMatch(term, p.name,p.id,source(p)))
   return <Dialog title={t('choice')} close={close}>
@@ -90,13 +90,13 @@ function Editor({ data, route, t, close, save }: Text & { data: Report; route: R
       {!valid && <p role="alert">{t('invalid')}</p>}
     </> : selected && <div className="ou-scroll"><table><thead><tr><th>{t('window')}</th><th>{t('tier')}</th>
       {numbers.map(k=><th key={k}>{t(k)}</th>)}</tr></thead><tbody>{rows(selected,t)}</tbody></table></div>}
-    {error && <p role="alert">{t('error')}</p>}
+    {error && <p role="alert">{t(error)}</p>}
     <footer><button className="ou-btn" onClick={close}>{t('cancel')}</button>
       <button className="ou-btn ou-primary" disabled={!valid || saving} onClick={apply}>{t('save')}</button></footer>
   </Dialog>
 }
 
-export function Matching({ data, routes, save, t }: Text & { data: Report; routes: Route[]; save: Save }) {
+export function Matching({ data, routes, save, t }: Text & { data: Pricing; routes: Route[]; save: Save }) {
   const [query, search] = useState('')
   const [only, filter] = useState(false)
   const [editing, edit] = useState<Route>()

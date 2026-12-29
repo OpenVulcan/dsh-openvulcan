@@ -15,7 +15,8 @@ export interface Sample {
   time: number; provider: string; model: string; input: number; output: number; read: number; write: number; total: number
   effort?: string; latency?: number; speed?: number; attempt: boolean
 }
-export type Report = Snapshot & { records: Sample[]; failed: number; stale: boolean; choices: Choices; revision: string }
+export type Pricing = Snapshot & { stale: boolean; choices: Choices; revision: string; invalidMatches?: boolean }
+export type Report = Pricing & { records: Sample[]; failed: number }
 
 const validNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1e9
 function validTiers(tiers: Tier[]) {

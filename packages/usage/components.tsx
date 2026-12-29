@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ProviderIcon } from '../model-manager/icon.tsx'
 import { add, dayKey, empty, offsetDay, trend, type Route, type Row, type Totals } from './report.ts'
 import type { UsageText } from './locales.ts'
@@ -13,13 +13,15 @@ export const compact = (v: number) => v >= 1e9 ? +(v / 1e9).toFixed(2) + 'B' : v
 export const pct = (n: number, d: number) => d ? +(100 * n / d).toFixed(1) + '%' : '—'
 export const numbers = ['input', 'output', 'read', 'write'] as const
 export const local = (date: number) => new Date(date).toLocaleString()
-export const money = (usd: number | undefined, fx: number) => {
+export type Exchange = number | undefined
+export const money = (usd: number | undefined, fx: Exchange) => {
   if (usd == null) return '—'
-  const value = usd * (fx || 1)
-  return (fx ? '¥' : '$') + (value > 0 && value < 0.000001 ? '<0.000001' :
+  const value = usd * (fx ?? 1)
+  if (!Number.isFinite(value) || (fx !== undefined && fx <= 0)) return '—'
+  return (fx !== undefined ? '¥' : '$') + (value > 0 && value < 0.000001 ? '<0.000001' :
     value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: value < 0.01 ? 6 : 4 }))
 }
-export const cost = (s: Totals, fx: number) => money(s.unknown && s.requests === s.unknown ? undefined : s.cost, fx)
+export const cost = (s: Totals, fx: Exchange) => money(s.unknown && s.requests === s.unknown ? undefined : s.cost, fx)
 export const tierName = (row: Row, t: UsageText) => row.cost == null ? t('none') :
   (row.band == null ? row.tier?.above ? '' : t('base') : t(row.band ? 'peak' : 'off')) +
   (row.tier?.above ? ' >' + compact(row.tier.above) : '')
@@ -50,15 +52,15 @@ export function Pages({ index, count, change, t }: Text & { index: number; count
 }
 
 type Metric = 'total' | 'cost' | 'requests'
-type Calendar = Text & { history: Row[]; selectDay(day: string): void; fx: number }
-function summaryText(key: string, sum: Totals, t: UsageText, fx: number) {
+type Calendar = Text & { history: Row[]; selectDay(day: string): void; fx: Exchange }
+function summaryText(key: string, sum: Totals, t: UsageText, fx: Exchange) {
   return key + ' · ' + sum.total.toLocaleString() + ' tokens · ' + sum.requests + ' ' + t('requests') + ' · ' + cost(sum,fx)
 }
 
-export function Trend({ rows, start, end, t, fx, history, selectDay }: Calendar & { rows: Row[]; start: Date; end: Date }) {
-  const [metric, set] = useState<Metric>('total')
-  const points = trend(rows, start, end)
-  const summary = rows.reduce(add,empty())
+export function Trend({ rows, start, end, t, fx, history, selectDay, summary }: Calendar & { rows: Row[]; start: Date; end: Date; summary: Totals }) {
+  const [selected, set] = useState<Metric>('total')
+  const metric = selected === 'cost' && Number.isNaN(fx) ? 'total' : selected
+  const points = useMemo(() => trend(rows, start, end), [rows, start.getTime(), end.getTime()])
   const max = Math.max(...points.map(([,sum]) => sum[metric]), 0)
   const [hover, highlight] = useState<number>()
   const point = hover == null ? undefined : points[hover]
@@ -68,7 +70,7 @@ export function Trend({ rows, start, end, t, fx, history, selectDay }: Calendar 
   const year = Number.isFinite(end.getTime()) ? end.getFullYear() : new Date().getFullYear()
   return <section className="ou-box ou-trend">
     <div className="ou-line"><strong>{t('trend')} <small> · {t(points[0]?.[0].includes(':') ? 'perHour' : points[0]?.[0].length === 7 ? 'perMonth' : 'perDay')}</small></strong>
-      <div className="ou-tabs">{(['total','requests','cost'] as const).map(m => <button key={m} aria-pressed={metric===m} onClick={() => set(m)}>{t(m==='total'?'tokens':m)}</button>)}</div>
+      <div className="ou-tabs">{(['total','requests','cost'] as const).map(m => <button key={m} disabled={m==='cost' && Number.isNaN(fx)} aria-pressed={metric===m} onClick={() => set(m)}>{t(m==='total'?'tokens':m)}</button>)}</div>
     </div>
     <div className="ou-caption">{point ? summaryText(point[0],point[1],t,fx) :
       <>{metric === 'total' && numbers.map(n => <span key={n}><i className={'ou-'+n}/>{t(n)} <b title={summary[n].toLocaleString()}>{compact(summary[n])}</b></span>)}</>}</div>
@@ -89,18 +91,22 @@ export function Trend({ rows, start, end, t, fx, history, selectDay }: Calendar 
 }
 
 const levels = [0,1,2,3,4]
-function Activity({ history, t, year, metric, fx, selectDay }: Calendar & { year: number; metric: Metric }) {
+const Activity = memo(function Activity({ history, t, year, metric, fx, selectDay }: Calendar & { year: number; metric: Metric }) {
   const [selected, choose] = useState(year)
   const [hover, highlight] = useState('')
-  const years = new Set([year,new Date().getFullYear(),selected])
-  const days = new Map<string, Totals>()
-  for (const row of history) {
-    const date = new Date(row.time)
-    years.add(date.getFullYear())
-    if (date.getFullYear() !== selected) continue
-    const key = dayKey(date)
-    days.set(key, add(days.get(key) ?? empty(), row))
-  }
+  const currentYear = new Date().getFullYear()
+  const { years, days } = useMemo(() => {
+    const years = new Set([year,currentYear,selected])
+    const days = new Map<string, Totals>()
+    for (const row of history) {
+      const date = new Date(row.time)
+      years.add(date.getFullYear())
+      if (date.getFullYear() !== selected) continue
+      const key = dayKey(date)
+      days.set(key, add(days.get(key) ?? empty(), row))
+    }
+    return { years, days }
+  }, [history,year,selected,currentYear])
   let max = 0
   for (const stats of days.values()) max = Math.max(max,stats[metric])
   const start = new Date(selected,0,1)
@@ -141,4 +147,4 @@ function Activity({ history, t, year, metric, fx, selectDay }: Calendar & { year
     </div>
     <div className="ou-calendar" style={{gridTemplateColumns:'max-content repeat('+columns+',minmax(0,1fr))'}}>{labels}{cells}</div>
   </section>
-}
+})

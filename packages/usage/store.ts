@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile } from 'node:fs/promises'
+import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { join } from 'node:path'
 import { priceId, priceSources, validChoice, type Choice, type Choices, type Snapshot } from './prices.ts'
 import { checked, parseDeepSeek, parseZen } from './reference.ts'
@@ -26,25 +27,23 @@ async function load(file: string) {
   try { return JSON.parse(await readFile(file, 'utf8')) }
   catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e }
 }
-async function atomic(file: string, value: unknown) {
-  const temp = file + '.' + randomUUID() + '.tmp'
-  try {
-    await writeFile(temp, JSON.stringify(value, null, 2) + '\n', { mode: 0o600 })
-    await rename(temp, file)
-  } finally { await rm(temp, { force: true }) }
+function atomic(file: string, value: unknown) {
+  return writeFileAtomic(file, JSON.stringify(value, null, 2) + '\n', { mode: 0o600, dirMode: 0o700 })
 }
 function validKey(key: string) {
   if (typeof key !== 'string' || key.length > 2048) return false
-  const pair = JSON.parse(key)
+  let pair
+  try { pair = JSON.parse(key) } catch { return false }
   return Array.isArray(pair) && pair.length === 2 && pair.every(v => typeof v === 'string') && key === JSON.stringify(pair)
 }
+export class PriceConflict extends Error {}
+export class InvalidSelection extends Error {}
 export class PriceStore {
   private file: string
   private rules: string
   private checkedAt = 0
   private stale = false
   private pending?: Promise<void>
-  private writing = false
   snapshot = checked(builtin as Snapshot)
   constructor(private dir: string, private getPage = download) {
     this.file = join(dir, 'prices.json')
@@ -79,23 +78,27 @@ export class PriceStore {
     } catch { this.stale = true }
   }
   async view() {
-    const saved: { revision: string; choices: Choices } = await load(this.rules) ?? { revision: '', choices: {} }
-    if (typeof saved.revision !== 'string' || !saved.choices || typeof saved.choices !== 'object' ||
-      Array.isArray(saved.choices) || !Object.entries(saved.choices).every(([key, choice]) => validKey(key) && validChoice(choice))) {
-      throw new Error('Invalid usage price settings.')
-    }
-    return { ...this.snapshot, stale: this.stale, choices: saved.choices, revision: saved.revision }
+    const empty = { revision: '', choices: {} as Choices }
+    let saved: typeof empty | undefined
+    try { saved = await load(this.rules) }
+    catch { return { ...this.snapshot, stale: this.stale, ...empty, invalidMatches: true } }
+    if (saved === undefined) saved = empty
+    const valid = !!saved && typeof saved.revision === 'string' && !('version' in saved) && !!saved.choices && typeof saved.choices === 'object' &&
+      !Array.isArray(saved.choices) && Object.entries(saved.choices).every(([key, choice]) => validKey(key) && validChoice(choice))
+    return { ...this.snapshot, stale: this.stale, ...(valid ? { choices: saved.choices, revision: saved.revision } : empty), invalidMatches: !valid }
   }
   async set(key: string, choice: Choice | null, revision: string) {
-    if (this.writing || !validKey(key) || (choice !== null && (!validChoice(choice) ||
-      ('ref' in choice && !this.snapshot.prices.some(p => priceId(p) === choice.ref))))) throw new Error('Invalid price selection.')
-    this.writing = true
-    try {
+    if (typeof revision !== 'string' || !validKey(key) || (choice !== null && (!validChoice(choice) ||
+      ('ref' in choice && !this.snapshot.prices.some(p => priceId(p) === choice.ref))))) throw new InvalidSelection()
+    return withFileLock(this.rules, async () => {
       const current = await this.view()
-      if (current.revision !== revision) throw new Error('Price settings changed.')
+      if (current.invalidMatches) throw new Error('Invalid usage price settings.')
+      if (current.revision !== revision) throw new PriceConflict('Price settings changed.')
       if (choice === null) delete current.choices[key]
       else current.choices[key] = choice
-      await atomic(this.rules, { revision: randomUUID(), choices: current.choices })
-    } finally { this.writing = false }
+      current.revision = randomUUID()
+      await atomic(this.rules, { revision: current.revision, choices: current.choices })
+      return current
+    })
   }
 }
