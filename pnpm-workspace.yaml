@@ -1,5 +1,9 @@
 packages:
   - packages/openvulcan
+# Keep builds reproducible until the matching VulcanSkills runtime is published.
+# 运行时发布前固定本轮变更，升级 VulcanSkills 后移除补丁。
+patchedDependencies:
+  vulcanskills@0.1.2: patches/vulcanskills@0.1.2.patch
 allowBuilds:
   esbuild: true
   protobufjs: false

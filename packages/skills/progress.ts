@@ -1,7 +1,9 @@
-import type { Catalog } from './contracts.ts'
+import type { Catalog, Resource, Origin } from './contracts.ts'
 
 export const progressType = 'application/x-ndjson'
 export type InstallProgress =
+  | { phase: 'switch'; resource: Resource; from: Origin; to: Origin }
+  | { phase: 'prepare'; resource: Resource; source: Origin }
   | { phase: 'resolve' | 'copy' | 'verify' | 'extract' | 'validate' | 'publish' | 'refresh' }
   | { phase: 'download'; receivedBytes: number; totalBytes: number | null }
 
@@ -37,7 +39,13 @@ export function installResponse(parent: AbortSignal, run: (signal: AbortSignal, 
       const notify: Notify = event => {
         if (event.phase !== 'download') {
           flush()
-          send({ progress: { phase: event.phase } })
+          if (event.phase === 'switch') {
+            const { phase, resource, from, to } = event
+            send({ progress: { phase, resource, from, to } })
+          } else if (event.phase === 'prepare') {
+            const { phase, resource, source } = event
+            send({ progress: { phase, resource, source } })
+          } else send({ progress: { phase: event.phase } })
           return
         }
         const { receivedBytes, totalBytes } = event
@@ -46,7 +54,7 @@ export function installResponse(parent: AbortSignal, run: (signal: AbortSignal, 
         if (delay <= 0 || receivedBytes === totalBytes) flush()
         else timer ??= setTimeout(flush, delay)
       }
-      void run(signal, notify).then(result => send({ result }), error => send(failure(error))).finally(() => {
+      void run(signal, notify).then(result => { flush(); send({ result }) }, error => { flush(); send(failure(error)) }).finally(() => {
         clearTimeout(timer)
         if (!cancel.signal.aborted) controller.close()
       })

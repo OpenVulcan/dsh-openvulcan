@@ -1,23 +1,48 @@
-import { registries, sourceOf, setPackageMode } from 'vulcanskills/core'
+import { registries, sourceOf, setPackageMode, downloadSettings, downloadPlan, measureSources } from 'vulcanskills/core'
 import { endpoint } from './contracts.ts'
 import { installResponse, progressType } from './progress.ts'
 
+// DSH may launch pnpm to resolve the active profile. Share that lookup between tool calls.
+// DSH 可能启动 pnpm 解析当前配置，相邻工具调用共用查询结果。
+const profiles = new WeakMap()
+const profileLifetime = 30_000
+
 // Only the host can supply a registry. Requests select a known name, never a URL.
 // 只接受宿主提供的源和预定义名称，客户端不能指定下载网址。
-export async function resolveSource(host, choice) {
+export async function resolveSource(host, choice, refresh = true) {
   if (choice === 'npm' || choice === 'mirror') return choice
   if (choice !== 'host') throw new Error('Unknown skill registry.')
   const manager = host.get?.('pluginManager')
   if (!manager) return 'npm'
-  const { registry, resolved } = await manager.registries()
+  let profile = profiles.get(manager)
+  if (!profile || (profile.expires && (refresh || profile.expires <= Date.now()))) {
+    profile = { value: manager.registries(), expires: 0 }
+    profiles.set(manager, profile)
+    try {
+      await profile.value
+      profile.expires = Date.now() + profileLifetime
+    } catch (error) {
+      profiles.delete(manager)
+      throw error
+    }
+  }
+  const { registry, resolved } = await profile.value
   const url = registry ?? resolved
   if (url == null) return 'npm'
-  const selected = Object.keys(registries).find(key => registries[key] === url)
+  const selected = Object.keys(registries).find(key => registries[key] === new URL(url).href)
   if (!selected) throw new Error('This DSH registry is not approved for native skills. Choose npm or npmmirror.')
   return selected
 }
 
-export function manage(ctx, store, refresh, standalone) {
+export async function runtimeDownloads(host, state) {
+  const settings = downloadSettings(state.downloads)
+  // A private host registry must not prevent local use or explicitly selected public resources.
+  // 私有宿主源不阻止本地使用和单独选择了公共源的资源。
+  const base = await resolveSource(host, settings.preset, false).catch(() => undefined)
+  return downloadPlan(settings, base)
+}
+
+export function manage(ctx, store, refresh, standalone, runtime) {
   const legacy = Boolean(standalone)
   const lifetime = new AbortController()
   const stores = new Map()
@@ -39,23 +64,46 @@ export function manage(ctx, store, refresh, standalone) {
           if (input.action !== 'list' && !writable) return new Response(null, { status: 403 })
           const signal = AbortSignal.any([request.signal, lifetime.signal])
           signal.throwIfAborted()
-          const choice = input.registry ?? 'host'
-          if (!['host', 'npm', 'mirror'].includes(choice)) throw new Error('Unknown skill registry.')
-          const remote = ['checkRelease', 'installOfficial'].includes(input.action) ||
-            (input.action === 'install' && typeof input.source === 'string' && input.source.startsWith('npm:'))
-          if (remote) {
-            const resolved = await resolveSource(host, choice)
-            usingMirror = resolved === 'mirror'
-            if (stores.get(choice)?.source !== resolved) stores.set(choice, { source: resolved, store: store.forRegistry(resolved) })
+          const state = await store.state()
+          // Old clients sent a per-request registry. Only an explicit settings edit is persisted.
+          // 旧客户端逐次提供源，只有明确修改设置才持久化。
+          const settings = downloadSettings(input.action === 'sources' ? input.settings :
+            state.downloads ?? (input.registry ? { preset: input.registry, overrides: {}, automatic: true } : undefined))
+          if (input.action === 'sources') {
+            if (!input.settings) throw new Error('Missing download settings.')
+            await store.mutate(current => { current.downloads = settings }, signal)
           }
-          const selected = stores.get(choice)?.store ?? store
+          const remote = ['checkRelease', 'installOfficial', 'prepare'].includes(input.action) ||
+            (input.action === 'install' && typeof input.source === 'string' && input.source.startsWith('npm:'))
+          let resolved
+          try { resolved = await resolveSource(host, settings.preset, remote || input.action === 'list' || input.action === 'sources') }
+          catch (error) { if (remote && !settings.overrides.skills && input.action !== 'prepare') throw error }
+          const source = settings.overrides.skills ?? resolved
+          usingMirror = source === 'mirror'
+          if (source && !stores.has(source)) stores.set(source, store.forRegistry(source))
+          const selected = stores.get(source) ?? store
           const catalog = async () => ({
             legacy, standalone, writable, skills: await refresh(), official: legacy ? [] : await selected.official(),
+            settings, resolved,
           })
-          if (input.action === 'installOfficial' || input.action === 'install') {
+          if (input.action === 'measure') return Response.json({ ...await catalog(), speeds: await measureSources(signal) }, { headers })
+          if (['installOfficial', 'install', 'prepare', 'checkRelease'].includes(input.action)) {
             const install = async (signal, onProgress) => {
-              const options = { signal, onProgress }
-              if (input.action === 'install') {
+              const plan = downloadPlan(settings, resolved, event => {
+                if (event.phase === 'switch' && event.resource === 'skills') usingMirror = event.to === 'mirror'
+                onProgress?.(event)
+              })
+              const options = { signal, onProgress, plan }
+              if (input.action === 'prepare') {
+                const record = store.find(state, input.id)
+                if (!record.enabled || record.source.kind === 'official') throw new Error('Expected an enabled runtime skill.')
+                const pkg = { record, ...await store.open(record) }
+                for (const language of Object.keys(pkg.manifest.runtimes)) {
+                  await runtime.environments.resolve(pkg, language, state.registry, signal, plan)
+                }
+              } else if (input.action === 'checkRelease') {
+                await selected.checkRelease(input.id, signal, 'latest', undefined, plan)
+              } else if (input.action === 'install') {
                 await selected.install(await sourceOf(input.source, store.home), selected.registry.href, options)
               } else if (input.version === undefined) {
                 await selected.installLatest(input.id, options)
@@ -69,10 +117,7 @@ export function manage(ctx, store, refresh, standalone) {
             return Response.json(await install(signal), { headers })
           }
           switch (input.action) {
-            case 'list': break
-            case 'checkRelease':
-              await selected.checkRelease(input.id, signal)
-              break
+            case 'list': case 'sources': break
             case 'enabled':
               if (typeof input.enabled !== 'boolean') throw new Error('Expected a boolean.')
               await store.setEnabled(input.id, input.enabled)

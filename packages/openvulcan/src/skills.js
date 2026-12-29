@@ -9,7 +9,7 @@ import { executeNative } from '../../skills/native-execution.mjs'
 
 import { exposeFeature } from './feature.ts'
 import { output, skillResults } from '../../skills/results.mjs'
-import { manage } from '../../skills/management.mjs'
+import { manage, runtimeDownloads } from '../../skills/management.mjs'
 export { Config } from './feature.ts'
 
 export const inject = ['openvulcanControl', 'skills', 'tools', 'workingDirectory', 'sandbox', 'sandboxPolicy', 'subprocess', 'profileContext']
@@ -91,10 +91,11 @@ export function apply(ctx, config = {}) {
   }
   const results = skillResults(ctx)
   ctx.tools.register(results.tool)
-  const runtime = new SkillRuntime(store)
+  const downloads = state => runtimeDownloads(ctx, state)
+  const runtime = new SkillRuntime(store, { downloads })
   const startup = createSystemSkillStartup(store, config.systemSkills, error => {
     ctx.logger.warn(`VulcanSkills startup observer failed: ${String(error)}`)
-  })
+  }, downloads)
   ctx.provide('vulcanSkillsStartup', startup)
   const active = new Map()
   let guides = new Map()
@@ -233,7 +234,7 @@ export function apply(ctx, config = {}) {
     refresh = task.catch(error => ctx.logger.warn('VulcanSkills catalog: ' + error.message))
     return task
   }
-  manage(ctx, store, schedule)
+  manage(ctx, store, schedule, undefined, runtime)
 
   ctx.effect(() => {
     refresh = mkdir(store.home, { recursive: true }).then(() => {

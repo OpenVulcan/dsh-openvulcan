@@ -1,4 +1,9 @@
 export const endpoint = '/api/openvulcan/skills'
+export const resources = ['skills', 'node', 'pnpm', 'npm', 'uv', 'python', 'pypi'] as const
+export type Resource = typeof resources[number]
+export type Origin = 'npm' | 'mirror'
+export type DownloadSettings = { preset: 'host' | Origin; overrides: Partial<Record<Resource, Origin>>; automatic: boolean }
+export type Speeds = Record<Resource, Record<Origin, number | null>>
 export type Mode = 'default' | 'explicit' | 'implicit'
 export type GuideMode = 'default' | 'auto' | 'always' | 'manual'
 export interface Skill {
@@ -36,6 +41,9 @@ export interface OfficialSkill {
   update: boolean
 }
 export interface Catalog {
+  settings: DownloadSettings
+  resolved?: Origin
+  speeds?: Speeds
   official: OfficialSkill[]
   legacy: boolean
   standalone?: string

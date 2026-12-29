@@ -9,7 +9,7 @@ test('skill manager joins official and installed rows and keeps installation ind
     id, name: id, enabled, official, version: '1.0.0', source: '/skill', description: '', tools: [],
   })
   const rows = library({ official: [item('a'), item('b')], skills: [skill('a', false, true), skill('c', true, false)],
-    legacy: false, writable: true })
+    legacy: false, writable: true, settings: { preset: 'host', overrides: {}, automatic: true } })
   assert.equal(rows.length, 3)
   assert.deepEqual(rows.filter(row => hasStatus(row, 'uninstalled')).map(row => row.id), ['b'])
   assert.deepEqual(rows.filter(row => hasStatus(row, 'installed')).map(row => row.id).sort(), ['a', 'c'])

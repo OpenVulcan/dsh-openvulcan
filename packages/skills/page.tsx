@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { SettingsTabs } from '../settings/tabs.tsx'
-import { endpoint, type Catalog, type GuideMode, type Mode } from './contracts.ts'
+import { endpoint, type Catalog, type DownloadSettings, type GuideMode, type Mode, type Speeds } from './contracts.ts'
+import { resourceName, service, Sources } from './sources.tsx'
 import type { SkillText } from './locales.ts'
 import genericIcon from 'vulcanskills/assets/default.png'
 import codekitIcon from 'vulcanskills/assets/codekit.png'
@@ -9,11 +10,12 @@ import { progressType, readSkillResponse, type InstallProgress } from './progres
 import styles from './page.css'
 
 type Request = { action: 'list' } | { action: 'install'; source: string }
+  | { action: 'sources'; settings: DownloadSettings } | { action: 'measure' } | { action: 'prepare'; id: string }
   | { action: 'installOfficial'; id: string; version?: string } | { action: 'checkRelease'; id: string }
   | { action: 'enabled'; id: string; enabled: boolean } | { action: 'uninstall'; id: string }
   | { action: 'guideMode'; id: string; mode: GuideMode }
   | { action: 'packageMode'; id: string; mode: Mode } | { action: 'mode'; id: string; tool: string; mode: Mode }
-type Submit = (body: Request, registry?: Registry) => Promise<void>
+type Submit = (body: Request) => Promise<void>
 
 function ModeSelect({ label, mode, effective, disabled, guide, t, change }: {
   label: string; mode: Mode | 'mixed'; effective?: Exclude<Mode, 'default'>
@@ -46,8 +48,17 @@ function bytes(n: number) {
   return (n / 1024 ** 2).toFixed(1) + ' MiB'
 }
 
-function InstallBar({ progress, t }: { progress: InstallProgress; t: SkillText }) {
-  const label = t(`phase_${progress.phase}`)
+type Transfer = InstallProgress & {
+  switched?: Extract<InstallProgress, { phase: 'switch' }>
+  preparing?: Extract<InstallProgress, { phase: 'prepare' }>
+}
+
+function InstallBar({ progress, t }: { progress: Transfer; t: SkillText }) {
+  const stage = progress.phase === 'prepare' ? t('prepare') : progress.phase === 'switch' ? t('switched') : t(`phase_${progress.phase}`)
+  const active = progress.preparing
+  const label = active && progress.phase !== 'refresh'
+    ? stage + ' · ' + resourceName(active.resource, t) + ' · ' + service(active.resource, active.source) : stage
+  const change = progress.switched
   const download = progress.phase === 'download' ? progress : undefined
   const total = download?.totalBytes ?? 0
   const percent = download && total > 0 && download.receivedBytes <= total
@@ -62,7 +73,7 @@ function InstallBar({ progress, t }: { progress: InstallProgress; t: SkillText }
   }, [started])
   return <div className="ov-sk-progress" data-phase={progress.phase}>
     <div className="ov-sk-progress-info">
-      <span role="status">{label}</span>
+      <span role="status">{progress.phase !== 'switch' && label}{change && <b>{t('switched')} · {resourceName(change.resource, t)} · {service(change.resource, change.from)} → {service(change.resource, change.to)}</b>}</span>
       <span>{size}{percentage && <b>{percentage}</b>}
         {seconds > 0 && <time>{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</time>}
       </span>
@@ -75,7 +86,7 @@ function InstallBar({ progress, t }: { progress: InstallProgress; t: SkillText }
 }
 
 function Entry({ row, t, submit, disabled, progress }: {
-  row: Row; t: SkillText; submit: Submit; disabled: boolean; progress?: InstallProgress
+  row: Row; t: SkillText; submit: Submit; disabled: boolean; progress?: Transfer
 }) {
   const [confirm, setConfirm] = useState(false)
   const [expanded, expand] = useState(false)
@@ -133,6 +144,8 @@ function Entry({ row, t, submit, disabled, progress }: {
     {(skill?.error || item?.error) && <p role="alert">{skill?.error || item?.error}</p>}
     {skill && expanded && <div className="ov-sk-details">
       <div className="ov-sk-actions">
+        {enabled && tools.some(tool => tool.runtime === 'node' || tool.runtime === 'python') &&
+          <button type="button" disabled={disabled} onClick={() => submit({ action:'prepare', id })}>{t('prepare')}</button>}
         {tools.length > 1 && <label>{t('all')} <ModeSelect label={t('all')} {...{ mode, t, guide, disabled }}
           change={mode => submit({ action: 'packageMode', id, mode })} /></label>}
         <button type="button" disabled={disabled} onClick={() => setConfirm(!confirm)}>{t(confirm ? 'cancel' : 'remove')}</button>
@@ -182,35 +195,42 @@ export function SkillsPage({ t }: { t: SkillText }) {
   const [query, search] = useState('')
   const [status, filter] = useState<Status>('allStates')
   const [origin, setOrigin] = useState<Origin>('origins')
-  const [registry, setRegistry] = useState<Registry>(preferredRegistry)
-  const [pending, setPending] = useState<{ id?: string; progress: InstallProgress }>()
+  const [expanded, expand] = useState(false)
+  const [speeds, measured] = useState<Speeds>()
+  const [pending, setPending] = useState<{ id?: string; progress: Transfer }>()
   function resetFilters() { search(''); filter('allStates'); setOrigin('origins') }
   const current = useRef<AbortController | null>(null)
-  const submit: Submit = async (body, choice = registry) => {
+  const submit: Submit = async body => {
     if (current.current) return
     const controller = current.current = new AbortController()
     const installing = body.action === 'installOfficial' || body.action === 'install'
+    const streaming = installing || body.action === 'prepare' || body.action === 'checkRelease'
+    let switched: Transfer['switched']
+    let preparing: Transfer['preparing']
     const notify = (progress: InstallProgress) => {
-      if (controller === current.current) setPending({ id: body.action === 'installOfficial' ? body.id : undefined, progress })
+      if (progress.phase === 'prepare') preparing = progress
+      if (progress.phase === 'switch') {
+        switched = progress
+        preparing = undefined
+      }
+      if (controller === current.current) setPending({ id: 'id' in body ? body.id : undefined, progress: { ...progress, switched, preparing } })
     }
-    if (installing) notify({ phase: 'resolve' })
+    if (streaming) notify({ phase: 'resolve' })
     setBusy(true)
     setError('')
     try {
       const response = await fetch(endpoint, {
         method: 'POST', headers: { 'X-OpenVulcan': '1', 'Content-Type': 'application/json',
-          Accept: installing ? progressType : 'application/json' },
-        body: JSON.stringify({ ...body, registry: choice }), signal: controller.signal, cache: 'no-store', redirect: 'error',
+          Accept: streaming ? progressType : 'application/json' },
+        body: JSON.stringify({ ...body, registry: preferredRegistry() }), signal: controller.signal, cache: 'no-store', redirect: 'error',
       })
       const result = await readSkillResponse(response, notify)
       if ('error' in result) throw new Error(result.missingMirror ? t('missingMirror') : result.error)
       if (!response.ok) throw new Error('HTTP ' + response.status)
       if (controller.signal.aborted) return
       setData(result)
-      if (choice !== registry) {
-        setRegistry(choice)
-        localStorage.setItem(preference, choice)
-      }
+      if (result.speeds) measured(result.speeds)
+      if (body.action === 'sources') localStorage.removeItem(preference)
       if (installing) {
         setTab('overview')
         setSource('')
@@ -238,16 +258,20 @@ export function SkillsPage({ t }: { t: SkillText }) {
       .some(value => value?.toLowerCase().includes(query.trim().toLowerCase())))
   const visible = filtered.filter(row => hasStatus(row, status))
   const disabled = busy || !data?.writable
-  const registryPicker = <label className="ov-sk-registry">{t('registry')}
-    <select value={registry} aria-label={t('registry')} disabled={busy}
-      onChange={e => void submit({ action: 'list' }, e.target.value as Registry)}>
-      {(['host', 'npm', 'mirror'] as const).map(key => <option key={key} value={key}>{t(key)}</option>)}
+  const save = (settings: DownloadSettings) => void submit({ action: 'sources', settings })
+  const registryPicker = data && <label className="ov-sk-registry">{t('registry')}
+    <select value={data.settings.preset} aria-label={t('registry')} disabled={disabled}
+      onChange={e => save({ ...data.settings, preset: e.target.value as Registry })}>
+      <option value="host">{t('recommended')} · {t('host')}{data.resolved && data.settings.preset === 'host' ? ' (' + t(data.resolved) + ')' : ''}</option>
+      <option value="npm">{t('officialSource')}</option>
+      <option value="mirror">{t('localMirror')}</option>
     </select>
   </label>
   return <section data-ov-skills="" aria-busy={busy && !pending}>
     <style>{styles}</style>
-    <SettingsTabs label={t('title')} actions={tab !== 'add' && !data?.legacy && <div className="ov-sk-download">
+    <SettingsTabs label={t('title')} actions={!data?.legacy && <div className="ov-sk-download">
       {registryPicker}
+      {data && <button type="button" aria-expanded={expanded} onClick={() => expand(!expanded)}>{t('customize')}{Object.keys(data.settings.overrides).length > 0 && ' · ' + Object.keys(data.settings.overrides).length}</button>}
       <button type="button" disabled={busy} onClick={() => submit({ action: 'list' })}>{t('refresh')}</button>
     </div>}>
       {(['overview', 'official', 'add'] as const).map(key => <button key={key} type="button" className="vk-dir-row"
@@ -255,6 +279,8 @@ export function SkillsPage({ t }: { t: SkillText }) {
         disabled={busy || (key === 'official' && data?.legacy) || (key === 'add' && disabled)}
         onClick={() => { setTab(key); resetFilters(); setError('') }}>{t(key)}</button>)}
     </SettingsTabs>
+    {data && !data.legacy && expanded && <Sources t={t} settings={data.settings} resolved={data.resolved} speeds={speeds}
+      disabled={disabled} save={save} measure={() => void submit({ action:'measure' })} />}
     {error && <p role="alert">{t('failed')} {error}</p>}
     {data?.legacy ? <p role="alert">{t('legacy')} <code>{data.standalone}</code></p> : tab === 'add' ? <form onSubmit={e => {
       e.preventDefault()
@@ -264,7 +290,6 @@ export function SkillsPage({ t }: { t: SkillText }) {
       <p>{t('help')}</p>
       <input id="ov-skill-source" type="text" value={source} autoFocus disabled={busy} required autoComplete="off"
         placeholder="npm:@scope/package@1.0.0" onChange={e => setSource(e.target.value)} />
-      {registryPicker}
       <p>{t('trust')}</p>
       <button className="ov-sk-primary" type="submit" disabled={disabled || !source.trim()}>{t(pending ? 'installing' : 'install')}</button>
       {pending && <InstallBar progress={pending.progress} t={t} />}

@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import { createRequire } from 'node:module'
 import { apply } from '../packages/openvulcan/src/skills.js'
 import { inlineBytes, skillResults } from '../packages/skills/results.mjs'
-import { manage, resolveSource } from '../packages/skills/management.mjs'
+import { manage, resolveSource, runtimeDownloads } from '../packages/skills/management.mjs'
 import { installResponse, progressType, readSkillResponse } from '../packages/skills/progress.ts'
 import { executeNative } from '../packages/skills/native-execution.mjs'
 
@@ -71,6 +71,62 @@ function managementHost(t) {
   }))
   return { ctx, submit }
 }
+
+test('skills follow the active DSH registry and announce failover on the streamed install', async t => {
+  const { ctx, submit } = managementHost(t)
+  const manager = { registries: async () => ({ registry:'https://registry.npmmirror.com', resolved:'https://registry.npmjs.org/' }) }
+  ctx.get = () => manager
+  const store = new ManagedSkills([], await temporary(t))
+  manage(ctx, store, async () => [])
+  const requests = []
+  t.mock.method(globalThis, 'fetch', async url => {
+    requests.push(url.hostname)
+    return new Response(null, { status: url.hostname === 'registry.npmmirror.com' ? 503 : 404 })
+  })
+  const events = []
+  const install = async () => readSkillResponse(await submit({ action:'installOfficial', id:'openvulcan.codekit' }, '1', progressType),
+    event => events.push(event))
+  const result = await install()
+  assert.deepEqual(requests, ['registry.npmmirror.com','registry.npmjs.org'])
+  assert.deepEqual(events.filter(e => e.phase === 'switch'), [{ phase:'switch', resource:'skills', from:'mirror', to:'npm' }])
+  assert.equal(result.missingMirror, false)
+  assert.equal((await store.state()).downloads, undefined)
+  const settings = { preset:'host', automatic:false, overrides:{ node:'npm' } }
+  assert.deepEqual((await (await submit({ action:'sources', settings })).json()).settings, settings)
+  assert.equal((await submit({ action:'sources', settings:{ ...settings, overrides:{ uv:'https://invalid.example' } } })).status, 409)
+  const saved = await store.state()
+  assert.deepEqual(saved.downloads, settings)
+  const plan = await runtimeDownloads(ctx, saved)
+  assert.equal(plan.preferred('node'), 'npm')
+  assert.equal(plan.preferred('python'), 'mirror')
+  requests.length = events.length = 0
+  await install()
+  assert.deepEqual(requests, ['registry.npmmirror.com'])
+  assert.ok(!events.some(e => e.phase === 'switch'))
+})
+
+test('dependency preparation uses the configured runtime sources and streams their changes', async t => {
+  const { ctx, submit } = managementHost(t)
+  const store = new ManagedSkills([], await temporary(t))
+  await store.install(path.resolve('tests/fixtures/echo'))
+  const prepared = []
+  manage(ctx, store, async () => [], undefined, { environments: {
+    async resolve(pkg, language, registry, signal, plan) {
+      await plan.run(language, signal, key => {
+        prepared.push([language, key])
+        if (key === 'mirror') throw Object.assign(new Error(), { code:'network_unavailable' })
+      })
+    },
+  } })
+  await submit({ action:'sources', settings:{ preset:'mirror', automatic:true, overrides:{ python:'npm' } } })
+  const events = []
+  const result = await readSkillResponse(await submit({ action:'prepare', id:'openvulcan.echo' }, '1', progressType),
+    event => events.push(event))
+  assert.equal(result.error, undefined)
+  assert.deepEqual(prepared.sort(), [['node','mirror'],['node','npm'],['python','npm']])
+  assert.deepEqual(events.filter(e => e.phase === 'switch'), [{ phase:'switch', resource:'node', from:'mirror', to:'npm' }])
+  assert.equal(events.at(-1).phase, 'refresh')
+})
 
 test('official installs and pinned updates stream real bytes before the archive finishes', { timeout: 5000 }, async t => {
   const { ctx, submit } = managementHost(t)
