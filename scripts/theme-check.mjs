@@ -121,26 +121,49 @@ async function returnToModels(page) {
   await page.locator('.ov-models [data-brand=openai]').click()
 }
 
-// Exercise DSH's macOS sidebar markup in Chromium. Native window controls
-// and the drag region still require Electron on a real Mac.
-// 用宿主 macOS 分支验证功能栏。原生窗口按钮和拖动区仍需在真机复测。
-export async function checkMacWorkspace(page) {
-  await page.addInitScript(() => {
+// Exercise desktop markup in Chromium. Window controls and dragging still need Electron.
+// 在 Chromium 中验证桌面布局分支，原生窗口按钮和拖动区仍需在真机复测。
+export async function checkDesktopWorkspace(page, platform) {
+  await page.addInitScript(platform => {
     window.dshDesktop = { keyboard: { subscribe: () => () => {} } }
     const init = () => {
       if (!document.documentElement) return
-      document.documentElement.dataset.platform = 'darwin'
+      document.documentElement.dataset.platform = platform
+      if (platform === 'win32') {
+        document.documentElement.dataset.windowsTitlebar = ''
+        document.documentElement.style.setProperty('--dsh-windows-titlebar-height', '40px')
+      }
       observer.disconnect()
     }
     const observer = new MutationObserver(init)
     observer.observe(document, { childList: true })
     init()
-  })
+  }, platform)
   await page.reload()
   const rail = page.locator('[data-ov-rail]')
   const profile = button(page, 'Account menu')
   const plugins = button(page.locator('[data-slot=sidebar]'), 'Plugins')
   const settings = button(rail, 'Settings')
+  if (platform === 'win32') {
+    await rail.waitFor()
+    const toggle = page.locator('[data-sidebar-toggle]')
+    await checkBrand(page, toggle)
+    await toggle.click()
+    // Windows keeps the toggle in the sidebar. Only macOS moves it to shell.leading.
+    // Windows 折叠后仍使用原侧栏按钮，只有 macOS 会把它移至窗口左上角。
+    const folded = page.locator('[data-sidebar-collapsed] [data-sidebar-toggle]')
+    await folded.waitFor()
+    assert((await folded.boundingBox()).x >= (await rail.boundingBox()).width)
+    await plugins.click()
+    await page.locator('[data-ov-panel="plugins"]').waitFor()
+    await checkPluginTabs(page)
+    await button(rail, 'Back to chat').click()
+    await folded.click()
+    await folded.waitFor({ state: 'detached' })
+    await checkBrand(page, toggle)
+    console.log('Windows title bar, collapsed sidebar and plugin directory passed in Chromium')
+    return
+  }
   const checkRail = async () => {
     await rail.waitFor()
     const strip = await rail.boundingBox()
@@ -391,7 +414,9 @@ export async function checkTheme(page, home, host) {
   const expected = hostTokens(host)
   const checkTokens = async () => {
     const actual = await page.evaluate(() => [...document.body.style].filter(k => k.startsWith('--dsw-')).sort())
-    assert.deepEqual(actual, expected)
+    // Older hosts ignore additional variables. Every token they do use must be themed.
+    // 旧宿主忽略新增变量，实际引用的变量必须全部覆盖。
+    assert.deepEqual(expected.filter(name => !actual.includes(name)), [], 'Missing host theme tokens')
   }
   await choose('light')
   await checkTokens()

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { spawn, execFileSync, execSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { tmpdir } from 'node:os'
+import { createRequire } from 'node:module'
 import { stripVTControlCharacters } from 'node:util'
 import { chromium } from 'playwright-core'
 import { login, enable, chat, disconnect, checkPicker, checkDisabled } from './plan-check.mjs'
@@ -16,7 +17,7 @@ import { archive as archiveName, runtimeName } from './package-names.mjs'
 import { versions } from './versions.mjs'
 import { dynamic } from './dynamic-check.mjs'
 import { checkLocaleUpgrade } from './locale-upgrade-check.mjs'
-import { checkMacWorkspace, checkTheme, restoreTheme } from './theme-check.mjs'
+import { checkDesktopWorkspace, checkTheme, restoreTheme } from './theme-check.mjs'
 import { checkUsage as checkUsagePage } from './usage-check.mjs'
 import { checkQwen } from './qwen-check.mjs'
 import { checkPackages } from './packages-check.mjs'
@@ -29,21 +30,35 @@ const usageOnly = process.argv.includes('--usage')
 const qwenOnly = process.argv.includes('--qwen')
 const packagesOnly = process.argv.includes('--packages')
 const updatesOnly = process.argv.includes('--updates')
-const selected = process.argv.slice(2).filter(arg => !['--environment', '--skills', '--icons', '--qwen', '--packages', '--usage', '--updates'].includes(arg))
+const themeOnly = process.argv.includes('--theme')
+const contractsOnly = process.argv.includes('--contracts')
+const args = process.argv.slice(2)
+const tests = contractsOnly ? args.filter(arg => /^tests\/[\w.-]+\.test\.(?:ts|mjs)$/.test(arg)) : []
+const selected = args.filter(arg => !tests.includes(arg) && !arg.startsWith('--'))
+const modes = args.filter(arg => arg.startsWith('--'))
+assert(modes.length <= 1 && modes.every(mode =>
+  ['--environment', '--skills', '--icons', '--qwen', '--packages', '--usage', '--updates', '--theme', '--contracts'].includes(mode)),
+  'Choose one supported check')
 const targets = selected.length ? selected : versions
-assert(targets.every(v => versions.includes(v)), 'Unsupported matrix version')
 const manifest = JSON.parse(readFileSync('packages/openvulcan/package.json'))
+// Keep the default at the build baseline. A focused check may name a newer
+// exact host version, including pre-releases accepted by DSH's own loader.
+// 默认只跑开发基线，按需指定一次宿主版本，预发布范围与 DSH 保持一致。
+const semver = createRequire(new URL('../packages/openvulcan/package.json', import.meta.url))('semver')
+assert(targets.every(v => semver.valid(v) === v && semver.satisfies(v, manifest.engines.dsh, { includePrerelease: true })),
+  'Expected an exact compatible DSH version')
 const filename = archiveName(manifest)
 const output = skillsOnly && process.env.OV_OFFLINE_SKILLS === '1' ? 'dist/local/embedded' : 'dist'
 const archive = path.resolve(output, filename)
-const sha256 = createHash('sha256').update(readFileSync(archive)).digest('hex')
+const sha256 = contractsOnly ? undefined : createHash('sha256').update(readFileSync(archive)).digest('hex')
 const base = path.resolve('.matrix')
 mkdirSync(base, { recursive: true })
 // Run outside the source tree so Node cannot see development-only dependencies.
 // 在源码树外安装，避免宿主从开发目录误加载依赖。
 const run = mkdtempSync(path.join(tmpdir(), 'dsh-openvulcan-'))
 const node = process.env.MATRIX_NODE || process.execPath
-console.log('Run:', run, '\nSHA256:', sha256)
+console.log('Run:', run)
+if (sha256) console.log('SHA256:', sha256)
 
 function environment(home) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
@@ -125,6 +140,32 @@ function harness(version) {
     }
   }
   return { cli, web, home }
+}
+
+// Resolve imports from the selected host first, keeping the development lockfile intact.
+// 在目标宿主下单独解析源码和测试的依赖，不替换工作区的开发基线。
+function checkContracts(version, home) {
+  const host = path.join(base, version)
+  const { devDependencies } = JSON.parse(readFileSync('package.json'))
+  for (const name of Object.keys(devDependencies)) {
+    if (!/^@(?:deepseek-ai|earendil-works)\//.test(name)) continue
+    assert(existsSync(path.join(host, 'node_modules', name, 'package.json')), 'Missing target host dependency: ' + name)
+  }
+  const cwd = mkdtempSync(path.join(host, 'contracts-'))
+  try {
+    for (const entry of ['packages', 'scripts', 'tests', 'tsconfig.json', 'package.json']) {
+      cpSync(entry, path.join(cwd, entry), {
+        recursive: true,
+        filter: file => path.basename(file) !== 'node_modules' && file !== path.join('packages', 'openvulcan', 'lib'),
+      })
+    }
+    const options = { cwd, env: environment(home), windowsHide: true, stdio: 'inherit' }
+    execFileSync(node, [path.resolve('node_modules/typescript/bin/tsc'), '--noEmit'], options)
+    console.log(version, 'host SDK type check passed')
+    if (tests.length) execFileSync(node, ['--import', 'tsx', '--test', ...tests], options)
+  } finally {
+    rmSync(cwd, { recursive: true, force: true })
+  }
 }
 
 function button(page, name) {
@@ -980,11 +1021,12 @@ async function checkDock(page, home) {
 }
 
 async function check(version, browser) {
+  if (contractsOnly) return checkContracts(version, harness(version).home)
   assert.equal(createHash('sha256').update(readFileSync(archive)).digest('hex'), sha256)
   const { cli, web, home } = harness(version)
   if (packagesOnly) return checkPackages({ cli, web, home, browser, button, modelButton, settings, manifest })
   if (updatesOnly) return checkUpdates({ cli, web, home, browser, button, modelButton, manifest })
-  if (!environmentOnly && !skillsOnly && !iconsOnly && !qwenOnly && !usageOnly) await dynamic(path.join(base, version), path.join(home, 'test-catalog'), node)
+  if (!environmentOnly && !skillsOnly && !iconsOnly && !qwenOnly && !usageOnly && !themeOnly) await dynamic(path.join(base, version), path.join(home, 'test-catalog'), node)
   const config = () => cli('web', '--dump-config')
   assert(!config().includes(runtimeName))
   cli('plugin', '--profile', 'web', 'add', 'file:' + archive.replaceAll('\\', '/'))
@@ -994,6 +1036,22 @@ async function check(version, browser) {
   for (const file of ['lib/client.js', 'lib/index.js', 'lib/theme.js', 'lib/models.js', 'lib/environment.js', 'lib/project-groups.js', 'lib/usage.js', 'lib/skills.js', 'lib/node-worker.mjs', 'lib/python-worker.py']) {
     assert.deepEqual(readFileSync(path.join(home, 'profiles/web/node_modules', manifest.name, 'node_modules', runtimeName, file)),
       readFileSync(path.join('packages/openvulcan', file)))
+  }
+  if (themeOnly) {
+    await web(browser, async page => {
+      await button(page, 'Continue').click({ timeout: 35000 })
+      await modelButton(page).waitFor({ timeout: 35000 })
+      await settings(page)
+      await checkTheme(page, home, path.join(base, version))
+      await closeSettings(page)
+      await checkDesktopWorkspace(page, 'darwin')
+    })
+    return web(browser, async page => {
+      await modelButton(page).waitFor({ timeout: 35000 })
+      await checkDesktopWorkspace(page, 'win32')
+      await settings(page)
+      await restoreTheme(page)
+    })
   }
   if (usageOnly) return web(browser, page => checkUsagePage({page, home, button, modelButton, settings}))
   if (qwenOnly) return checkQwen({ browser, home, web, button, modelButton, settings })
@@ -1035,7 +1093,7 @@ async function check(version, browser) {
     await page.getByRole('menuitemradio', { name: /Native Doc/ }).first().click()
     await page.keyboard.press('Escape')
     await button(page, /^Select model, current Native Doc/).waitFor()
-    await checkMacWorkspace(page)
+    await checkDesktopWorkspace(page, 'darwin')
   })
   console.log(version, 'native provider, Codex usage and model visibility passed')
   await web(browser, async page => {
@@ -1263,7 +1321,7 @@ async function check(version, browser) {
   console.log(version, 'reinstall retained the explicit media choices')
 }
 
-const browser = await chromium.launch({ headless: true })
+const browser = contractsOnly ? undefined : await chromium.launch({ headless: true })
 const results = {}
 try {
   for (const version of targets) {
@@ -1278,5 +1336,5 @@ try {
     writeFileSync(path.join(run, 'results.json'), JSON.stringify({ sha256, results }, null, 2))
   }
 } finally {
-  await browser.close()
+  await browser?.close()
 }
