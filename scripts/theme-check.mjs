@@ -37,6 +37,18 @@ async function checkBrand(page, control) {
   }), 'Brand should clear the window controls, fit both marks and remain inert')
 }
 
+async function checkPluginTabs(page) {
+  const panel = page.locator('[data-plugin-body]')
+  const bar = panel.locator('[data-plugin-bar]')
+  const list = panel.locator('nav:has([data-plugin-scroll-list])')
+  await list.waitFor()
+  const directory = await list.boundingBox()
+  const head = await bar.boundingBox()
+  assert(directory.y === head.y && directory.x + directory.width <= head.x)
+  assert.equal(directory.height, (await panel.boundingBox()).height)
+  await checkBrand(page, page.locator('[data-ov-panel-heading] button'))
+}
+
 async function checkSidebarTools(page) {
   const sidebar = page.locator('[data-slot="sidebar"]')
   const logo = sidebar.locator('[data-window-drag] > button:has([data-slot="sidebar.brand.name"])')
@@ -140,6 +152,7 @@ export async function checkMacWorkspace(page) {
   await plugins.click()
   await page.locator('[data-ov-panel="plugins"]').waitFor()
   await checkRail()
+  await checkPluginTabs(page)
   await button(rail, 'Back to chat').click()
   await seat.waitFor()
   await page.evaluate(() => document.documentElement.toggleAttribute('data-fullscreen', true))
@@ -311,6 +324,7 @@ export async function checkTheme(page, home, host) {
     await directory.waitFor()
   }
   await checkDirectory(plugins, 'plugins', '[data-plugin-scroll-list]')
+  await checkPluginTabs(page)
   const panels = page.locator('[data-slot=sidebar]')
   await checkDirectory(button(panels, 'Automation tasks'), 'schedules', '[data-testid=task-manager-page] input[type=search]')
   // The host ships review as an optional bundle. 评审由宿主可选组件提供。

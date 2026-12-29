@@ -165,18 +165,59 @@
 
     /* The plug-in manager owns its tab strip, resizing and search state. */
     &:has([data-ov-panel="plugins"]:not([data-ov-folded])) {
-      --ov-directory-edge: calc(var(--ov-rail-size) + var(--ov-plugin-width, var(--ov-directory)));
+      --ov-plugin-column: var(--ov-plugin-width, var(--ov-directory));
+      --ov-directory-edge: calc(var(--ov-rail-size) + var(--ov-plugin-column));
+      [data-plugin-body] > [data-plugin-bar] {
+        margin-inline-start: var(--ov-plugin-column);
+        width: calc(100% - var(--ov-plugin-column));
+      }
+      /* The native bar and workspace share a scroller. Let the sticky bar occupy
+         only the detail column while the directory uses the full page height.
+         宿主页签和工作区共用滚动容器。右侧独立吸顶，左侧目录从顶端开始。 */
+      [data-plugin-body]:has(> div:not([data-compact]) > div > nav [data-plugin-scroll-list]) {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: max-content;
+        > [data-plugin-bar] { grid-area: 1 / 1; }
+        > div:has(> div > nav [data-plugin-scroll-list]) {
+          grid-area: 1 / 1;
+          width: 100%;
+          > div:has(> nav [data-plugin-scroll-list]) {
+            top: 0;
+            --mine-available-height: 100cqh;
+            --mine-search-padding: var(--mine-start-inset);
+            + div { margin-block-start: var(--mine-top-offset); }
+          }
+        }
+      }
     }
     [data-plugin-panel] {
-      [data-plugin-header-part="title"] { display: none; }
-      [data-plugin-bar] { background: var(--vk-ground); border-color: var(--vk-line); }
+      [data-plugin-bar] {
+        background: var(--vk-ground);
+        border-color: var(--vk-line);
+        padding-inline: 16px;
+        [data-window-drag] { -webkit-app-region: no-drag; }
+        [data-plugin-header-part="tabs"] {
+          overflow-x: auto;
+          padding-block: 8px;
+          margin-block: -8px;
+          scrollbar-width: none;
+          [role="tablist"] { margin: 0; gap: 12px; }
+          [role="tab"] { font-size: var(--ov-ui-control, 13px); color: var(--vk-ink-2); }
+          [role="tab"][aria-selected="true"] {
+            color: var(--vk-ink);
+            font-weight: 600;
+            &::after { background: var(--ov-flame); }
+          }
+        }
+      }
       [data-plugin-body] > div:has(> div > nav [data-plugin-scroll-list]) {
         --mine-sidebar-width: var(--ov-directory);
         > div:has(> nav [data-plugin-scroll-list]) { background: var(--vk-ground-2); }
       }
     }
     &:has([data-ov-panel="plugins"]):not(:has([data-plugin-body] > div:not([data-compact]) [data-plugin-scroll-list])) {
-      [data-ov-panel-heading] button { display: none; }
+      [data-ov-panel-heading] button { visibility: hidden; }
     }
     &:has([data-ov-panel="plugins"][data-ov-folded]) [data-plugin-body] > div:not([data-compact]):has(> div > nav [data-plugin-scroll-list]) {
       grid-template-columns: minmax(0, 1fr);

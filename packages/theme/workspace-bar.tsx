@@ -155,8 +155,8 @@ export function WorkspaceBar(props: Props) {
     // DSH writes the resized directory width on its Installed tab, which
     // remounts on tab changes. 只跟随「我的」页签的宽度，不写回宿主布局。
     const sync = () => {
-      const workspace = main.querySelector<HTMLElement>('[data-plugin-body] > div[style*="--mine-sidebar-width"]')
-      frame.style.setProperty('--ov-plugin-width', workspace?.style.getPropertyValue('--mine-sidebar-width') ?? '')
+      const workspace = main.querySelector('[data-plugin-scroll-list]')?.closest<HTMLElement>('[data-plugin-body] > div')
+      if (workspace) frame.style.setProperty('--ov-plugin-width', workspace.style.getPropertyValue('--mine-sidebar-width'))
     }
     const observer = new MutationObserver(sync)
     observer.observe(main, { subtree: true, childList: true, attributeFilter: ['style'] })
