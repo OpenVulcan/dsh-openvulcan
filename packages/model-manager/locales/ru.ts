@@ -346,6 +346,7 @@ export const ru: typeof en = {
   retryPolicy: 'Повторные попытки',
   retryNormal: 'Ограниченные',
   retryAlways: 'До остановки',
+  advancedConfig: 'Расширенные настройки',
   advanced: 'Возможности модели',
   disabled: 'Отключено',
   customEffort: 'Свои уровни',

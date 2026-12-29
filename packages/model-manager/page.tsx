@@ -19,7 +19,7 @@ import { Details } from './details.tsx'
 import { AccountCards, accounts } from './accounts.tsx'
 import { codexId, accountRouteIds, originalAccountId, platformId, type AccountSource, type AccountDirectory } from '../accounts/contracts.ts'
 import { availableEntries, brand, brandsFor, configuredGroups, moveProvider, providerRail, type Service } from './brands.ts'
-import { Providers } from './providers.tsx'
+import { accountFirst, Providers } from './providers.tsx'
 import { Auxiliary } from './auxiliary.tsx'
 import { UtilityModels } from './utility-models.tsx'
 import type { UtilityTarget } from '../media/utilities.ts'
@@ -357,7 +357,7 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
       connect={id => {
         const source = info?.sources.find(s => s.id === id)
         const profile = profiles.get(id)
-        if (source?.deviceLogin || source?.managed) return () => setDialog({ account: source })
+        if (source && accountFirst(source)) return () => setDialog({ account: source })
         if (profile) return () => setDialog({ initial: profile })
       }}
       web={web && { ns: web, watch: watchWeb, text: webText, select: (field, value) => void write(async () => {

@@ -72,6 +72,7 @@ export async function mediaSelection(page, home, action) {
     await button(library(page), 'Add entry').click()
     const dialog = page.locator('dialog.ov-modal')
     await dialog.locator('[data-add=openai]').click()
+    await button(dialog, 'Advanced settings').click()
     await button(dialog, 'Add provider').click()
     await page.locator('[data-entry=openai]').click()
     const entries = page.locator('article[data-service=openai] .ov-entry-media')
@@ -529,7 +530,7 @@ export async function checkNativeProvider(page, home) {
         await dialog.locator('[data-family="' + family + '"]').click()
       }
       await dialog.locator('[data-add="' + id + '"]').click()
-      if (id !== 'deepseek-account') await button(dialog, 'Add account').click()
+      if (!await dialog.locator('.ov-add-account').count()) await button(dialog, 'Add account').click()
     }
     await dialog.getByLabel('Account name').fill(label)
     if (key) await dialog.getByLabel('API key').fill(key)

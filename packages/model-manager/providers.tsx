@@ -32,6 +32,11 @@ interface Props {
   done(id?: string, keyError?: boolean, account?: string): void
 }
 
+export function accountFirst(source: AccountSource) {
+  return source.managed || source.id === platformId || source.deviceLogin || (source.oauth && !source.key)
+    || (source.key && (source.maintained || source.tokenPlan))
+}
+
 export function Providers(props: Props) {
   const { t, plan, profiles, info, initial, close, done, caption } = props
   const dialog = useRef<HTMLDialogElement>(null)
@@ -47,12 +52,13 @@ export function Providers(props: Props) {
   const [key, setKey] = useState('')
   const [workspace, setWorkspace] = useState('')
   const [failed, fail] = useState(false)
-  const [adding, add] = useState(props.account)
+  const [mode, setMode] = useState<'account' | 'advanced'>()
   const source = info?.sources.find(s => s.id === target)
-  const managed = adding ?? (source?.managed || source?.id === platformId ||
-    (!initial && (source?.deviceLogin || (source?.oauth && !source.key))) ? source : undefined)
+  const managed = mode === 'advanced' ? undefined : props.account ??
+    (source && (mode === 'account' || (!initial && accountFirst(source))) ? source : undefined)
   const pending = managed && info?.challenge?.addition?.provider === managed.id ? info.challenge : undefined
   const method = managed && signInMethod(managed)
+  const alternateLogin = method && (method !== 'api_key' || !managed?.maintained)
   const login = managed && (!managed.key || authorize) ? method : undefined
   const requiresKey = managed?.key && !login
   const studio = managed?.id === studioId
@@ -61,7 +67,13 @@ export function Providers(props: Props) {
   const row = target ? profiles.get(target) : undefined
   // Freeze the form's settings revision when the user selects an entry.
   // 选择时固定配置版本，后台刷新不能让旧草稿覆盖新配置。
-  const [draft, edit] = useState(initial)
+  const [draft, edit] = useState(initial ?? (props.account && profiles.get(props.account.id)))
+  function switchMode(next: 'account' | 'advanced') {
+    setMode(next)
+    setKey('')
+    setAuthorize(false)
+    fail(false)
+  }
   const [pi] = useState(props.pi)
   const options = profileOptions(props.schema, draft?.namespace ?? pi, draft && [...draft.route.settingsPath])
   useLayoutEffect(() => {
@@ -81,7 +93,7 @@ export function Providers(props: Props) {
   }, [])
   useLayoutEffect(() => {
     dialog.current?.querySelector<HTMLElement>('input:not(:disabled), .ov-account button, .ov-options button')?.focus()
-  }, [target, adding, familyId])
+  }, [target, mode, familyId])
   useEffect(() => {
     if (chat && plan.status?.signedIn) done(planId)
   }, [chat, plan.status?.signedIn, done])
@@ -118,9 +130,9 @@ export function Providers(props: Props) {
       : family ? family.name + ' · ' + t('pickEntry') : t('addService')
   function back() {
     if (target === undefined) setFamily(undefined)
-    else if (adding && !props.account) add(undefined)
+    else if (mode === 'advanced') switchMode('account')
     else {
-      add(undefined)
+      setMode(undefined)
       edit(undefined)
       select(undefined)
     }
@@ -231,9 +243,12 @@ export function Providers(props: Props) {
       } catch { fail(true) }
       finally { lock(false) }
     }}>
+      {draft && !managed.managed && managed.id !== platformId && <div className="ov-actions">
+        <button type="button" disabled={busy} onClick={() => switchMode('advanced')}>{t('advancedConfig')}</button>
+      </div>}
       <p>{studio ? (workspacePattern.test(workspace.trim()) ? studioOrigin(workspace.trim()) :
         'https://{WorkspaceId}.cn-beijing.maas.aliyuncs.com') : managed.endpoint}</p>
-      {managed.key && method && <div className="ov-actions ov-methods">
+      {managed.key && alternateLogin && <div className="ov-actions ov-methods">
         <button type="button" disabled={busy} aria-pressed={!authorize} onClick={() => setAuthorize(false)}>{t('accountKey')}</button>
         <button type="button" disabled={busy} aria-pressed={authorize} onClick={() => { setAuthorize(true); setKey('') }}>
           {managed.deviceLogin ? t(isStepPlan(managed.id) ? 'stepLogin' : 'deviceLogin') : method === 'oauth' ? 'OAuth' : t('accountLogin')}
@@ -260,8 +275,8 @@ export function Providers(props: Props) {
         loginId && info?.failed === loginId && login && <p role="alert">{t('loginFailed')}</p>}
     </form> : chat ? <AccountControls t={t} plan={plan} />
       : <>
-        {source && !initial && <div className="ov-actions">
-          <button type="button" disabled={busy} onClick={() => add(source)}>{t('addAccount')}</button>
+        {source && <div className="ov-actions">
+          <button type="button" disabled={busy} onClick={() => switchMode('account')}>{t('addAccount')}</button>
         </div>}
         <ProviderEditor {...props} {...options} pi={pi} row={draft} busy={busy} lock={lock}
           managedModels={!!source?.modelApis?.length} />

@@ -14,6 +14,9 @@ import { seedCatalog } from './seed-catalog.ts'
 import { imageExtension } from '../packages/media/index.ts'
 import type { ImageModel, Provider } from '../packages/model-catalog/runtime.ts'
 import { hasOpenAIKey, imageFiles, openAIKey } from '../packages/media/access.ts'
+import { openAIAccountKey, openAIAccounts } from '../packages/media/openai.ts'
+import { sources } from '../packages/accounts/native.ts'
+import { add } from '../packages/accounts/store.ts'
 
 function native(profile: object, row = false) {
   const route: LlmConfigurableProvider = {
@@ -38,6 +41,61 @@ function native(profile: object, row = false) {
   } as unknown as Context
   return { ctx, route, routes, records, refs, reads }
 }
+
+test('OpenAI image and transcription discover independent model accounts and respect the chosen identity', async t => {
+  const profile: Record<string, string> = {}
+  const { ctx, records, refs } = native(profile)
+  const catalog = seedCatalog()
+  const enabled: Record<string, boolean> = { openai: false }
+  const choices: Record<string, string> = {}
+  const control = { modelAccounts: { get: () => enabled }, mediaAccountChoices: { get: () => choices },
+    mediaPreferences: { get: () => ({}) }, additionalModels: { get: () => ({}) } }
+  Object.assign(ctx, { get: (id: string) => id === 'openvulcanControl' ? control : undefined })
+  Object.assign(ctx.credentials, { async modifyRecord(id: string, fn: Function) {
+    records.set(id, await fn(records.get(id)))
+  } })
+  refs.clear()
+  const source = sources(ctx, catalog).find(s => s.id === 'openai')!
+  assert(source.maintained)
+  const extra = await add(ctx.credentials, 'openai', source.binding, 'Studio', { type: 'api_key', key: 'test-extra' })
+  const found = (await mediaProviders(ctx, catalog)).find(p => p.id === 'openai')!.models
+  const image = found.find(m => m.actions.includes('generate'))!
+  const voice = found.find(m => m.operation === 'transcribe')!
+  assert.deepEqual(image.accounts, [{ account: extra.id, label: 'Studio' }])
+  assert.deepEqual(voice.accounts, image.accounts)
+  assert.equal(await openAIAccountKey(ctx, extra.id), 'test-extra')
+  refs.set('OPENAI_API_KEY', 'native')
+  enabled.openai = true
+  assert.equal((await openAIAccounts(ctx)).length, 2)
+  const tool = imageExtension(ctx, catalog, () => ({ [image.key]: true }))
+  const params = { provider: 'openai', model: image.id, action: 'generate', prompt: 'demo', output: 'result.png' }
+  const run = (account?: string) => tool.run({ ...params, account }, {} as ToolRunContext, () => {})
+  await assert.rejects(run(), /Select one/)
+  choices[image.key] = extra.id
+  const help = await tool.help({ provider: 'openai', model: image.id }, 'full-access') as { models: { accounts: unknown }[] }
+  assert.deepEqual(help.models.find(m => m.accounts)?.accounts, image.accounts)
+  assert(!JSON.stringify(help).includes('test-extra'))
+  await assert.rejects(run('openai'), /Select one/)
+  const files = await workspace(t)
+  Object.assign(ctx, { fs: files.ctx.fs, workingDirectory: files.ctx.workingDirectory, sandboxPolicy: files.ctx.sandboxPolicy })
+  const requests: Request[] = []
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    requests.push(new Request(url, init))
+    return Response.json({ data: [{ b64_json: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=' }] })
+  })
+  await tool.run(params, files.exec, () => {})
+  const request = requests.at(-1)!
+  assert.equal(request.headers.get('authorization'), 'Bearer test-extra')
+  assert(!('account' in await request.json()))
+  assert.equal(requests.length, 1)
+  enabled[extra.id] = false
+  assert.equal(await tool.available(), false)
+  await assert.rejects(openAIAccountKey(ctx, extra.id))
+  enabled[extra.id] = true
+  profile.baseURL = 'https://example.invalid'
+  assert.deepEqual(await openAIAccounts(ctx), [])
+  await assert.rejects(openAIAccountKey(ctx, extra.id))
+})
 
 test('signed media needs AI opt-in while native choices remain available and identify the provider', () => {
   const catalog = seedCatalog()

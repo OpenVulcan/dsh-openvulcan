@@ -346,6 +346,7 @@ export const ja: typeof en = {
   retryPolicy: '再試行設定',
   retryNormal: '回数制限あり',
   retryAlways: '停止まで再試行',
+  advancedConfig: '詳細設定',
   advanced: 'モデル機能',
   disabled: '無効',
   customEffort: 'カスタムレベル',

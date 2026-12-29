@@ -753,6 +753,7 @@ async function checkUsage(page, home) {
   await button(library, 'Add entry').click()
   assert.equal(await dialog.locator('[data-add=openai-codex]').count(), 0)
   await dialog.locator('[data-add=openai]').click()
+  await button(dialog, 'Advanced settings').click()
   await button(dialog, 'Add provider').click()
   await library.locator('[data-entry=openai]').click()
   assert.equal(await library.locator('.ov-quota').count(), 0)
@@ -775,6 +776,7 @@ async function checkGoRemoval(library, dialog) {
   await button(library, 'Add provider').click()
   await dialog.locator('[data-family=opencode]').click()
   await dialog.locator('[data-add=opencode-go]').click()
+  await button(dialog, 'Advanced settings').click()
   await dialog.getByLabel('API key', { exact: true }).fill('go-synthetic-fixture')
   await button(dialog, 'Add provider').click()
   const go = library.locator('[data-service=opencode-go]')
@@ -1221,7 +1223,10 @@ async function check(version, browser) {
   console.log(version, 'account registration, restart, selection and credentials passed')
   cli('plugin', '--profile', 'web', 'remove', manifest.name)
   assert(!config().includes(runtimeName))
-  assert(!readFileSync(path.join(home, 'profiles/web/cordis.patch.yml'), 'utf8').includes(runtimeName))
+  // The profile keeps user overrides for reinstall. Check the active bundles and the native UI.
+  // 用户配置留给重装恢复。卸载状态以实际加载的包和原生页面为准。
+  const { bundles } = JSON.parse(readFileSync(path.join(home, 'profiles/web/package.json'), 'utf8')).dsh.profile
+  assert(!bundles.includes(manifest.name) && !bundles.includes(runtimeName))
   await web(browser, async page => {
     await button(page, /^Select model, current Native Doc/).waitFor({ timeout: 35000 })
     await button(page, 'Account menu').click()
@@ -1235,6 +1240,24 @@ async function check(version, browser) {
     assert.equal(await page.locator('.ov-models').count(), 0)
   })
   console.log(version, 'uninstalled')
+  cli('plugin', '--profile', 'web', 'add', 'file:' + archive.replaceAll('\\', '/'))
+  try {
+    await web(browser, async page => {
+      await button(page, /^Select model, current Native Doc/).waitFor({ timeout: 35000 })
+      await settings(page)
+      await button(page, 'Multimodal models').click()
+      const media = page.locator('.ov-media')
+      await media.locator('[data-media-node=video_gen]').click()
+      await media.locator('[data-provider=minimax-cn]').getByRole('checkbox', { checked: true }).waitFor()
+      await media.locator('[data-media-node=image_gen]').click()
+      await media.locator('[data-provider=openai]').first().waitFor()
+      assert.equal(await media.locator('[data-provider=openai]').getByRole('checkbox', { checked: true }).count(), 0)
+    })
+  } finally {
+    cli('plugin', '--profile', 'web', 'remove', manifest.name)
+  }
+  assert(!config().includes(runtimeName))
+  console.log(version, 'reinstall retained the explicit media choices')
 }
 
 const browser = await chromium.launch({ headless: true })

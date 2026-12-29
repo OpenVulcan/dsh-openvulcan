@@ -51,7 +51,7 @@ function base(source: Source) {
   return { origin: url.origin, basePath: url.pathname.replace(/\/+$/, '') + '/' }
 }
 
-export async function mediaAccounts(ctx: Context, catalog: CatalogSource, provider?: string) {
+export async function mediaAccounts(ctx: Context, catalog: CatalogSource | undefined, provider?: string) {
   const all = sources(ctx, catalog)
   const { rows, names } = await accountRecords(ctx.credentials, all)
   const result: Account[] = []

@@ -1,7 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Visibility } from '../core/catalog.ts'
 import type { Catalog, ImageModel, ImagePrice, Provider } from '../model-catalog/runtime.ts'
-import { hasOpenAIKey } from './access.ts'
+import { openAIAccounts } from './openai.ts'
 import type { Operation } from './manifest.ts'
 import { aiSelected, type MediaDefaults } from './selection.ts'
 import { gateways } from '../accounts/services.ts'
@@ -68,10 +68,11 @@ export async function mediaProviders(ctx: Context, catalog: Pick<Catalog, 'provi
   const empty = { actions: [], quality: [], formats: [], maxImages: 0, mask: false, markup: false }
   const openai = catalog.provider('openai')
   if (openai?.provider === 'openai') {
-    const ready = await hasOpenAIKey(ctx)
-    for (const model of imageModels(openai, 'manage')) add('openai', openai.name, model, ready)
+    const accounts = await openAIAccounts(ctx)
+    const ready = accounts.length > 0
+    for (const model of imageModels(openai, 'manage')) add('openai', openai.name, { ...model, accounts }, ready)
     for (const model of mediaSpecs(openai, 'openai', 'manage')) {
-      add('openai', openai.name, { ...empty, ...model, key: mediaKey('openai', model), operation: model.action }, ready)
+      add('openai', openai.name, { ...empty, ...model, accounts, key: mediaKey('openai', model), operation: model.action }, ready)
     }
   }
   const mini = catalog.provider('minimax')

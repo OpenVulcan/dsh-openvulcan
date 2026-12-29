@@ -40,8 +40,7 @@ function object(value: unknown): value is Record<string, unknown> {
 
 // Read the same effective profile as the native provider. Never infer a route from a model name.
 // 只读取原生供应商的生效配置，不从模型名推断线路。
-function profileReference(ctx: Context) {
-  if (!mediaAccountEnabled(ctx, 'openai')) return
+export function openAIProfile(ctx: Context) {
   const routes = ctx.llm.listConfigurableProviders().filter(item => item.provider === 'openai')
   const [route] = routes
   if (routes.length !== 1 || !route || route.error !== undefined || route.declared !== false
@@ -70,7 +69,7 @@ function profileReference(ctx: Context) {
 // 技能目录只查配置状态，不加载授权凭据或密钥。
 export async function hasOpenAIKey(ctx: Context): Promise<boolean> {
   try {
-    const source = profileReference(ctx)
+    const source = mediaAccountEnabled(ctx, 'openai') && openAIProfile(ctx)
     if (!source) return false
     if (!source.explicit) {
       const record = await ctx.credentials.describeRecord(recordKey)
@@ -84,7 +83,7 @@ export async function hasOpenAIKey(ctx: Context): Promise<boolean> {
 
 export async function openAIKey(ctx: Context): Promise<string> {
   try {
-    const source = profileReference(ctx)
+    const source = mediaAccountEnabled(ctx, 'openai') && openAIProfile(ctx)
     if (source) {
       const record = source.explicit ? undefined : await ctx.credentials.readRecord(recordKey)
       const value = record === undefined ? (await ctx.credentials.resolve(source.ref))?.value

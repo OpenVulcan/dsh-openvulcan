@@ -346,6 +346,7 @@ export const de: typeof en = {
   retryPolicy: 'Wiederholungen',
   retryNormal: 'Begrenzt',
   retryAlways: 'Bis zum Stopp',
+  advancedConfig: 'Erweiterte Einstellungen',
   advanced: 'Modellfunktionen',
   disabled: 'Inaktiv',
   customEffort: 'Eigene Stufen',

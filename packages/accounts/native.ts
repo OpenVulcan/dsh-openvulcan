@@ -102,7 +102,8 @@ export function sources(ctx: Context, catalog?: Pick<Catalog, 'info'>): Source[]
       automaticCatalog: owner ? true : undefined,
       modelApis: service?.apis,
       hasProfile: route.declared === false ? value !== undefined : undefined,
-      maintained: service ? true : undefined,
+      maintained: service || (standard && ((id === officialId && usage) ||
+        (id === 'openai' && docs?.some(p => p.installed?.images?.binding.providerId === id)))) ? true : undefined,
       mediaBase: config.baseURL || !route.baseURLEnv?.length ? url : undefined,
       usageNamespace: usage || (tokenPlan && id === qwenUsage.providerId) ? route.settingsNs : undefined,
       environment: id === officialId ? 'DEEPSEEK_API_KEY' : route.nativeAuth?.env[0],

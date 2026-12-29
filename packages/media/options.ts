@@ -2,7 +2,7 @@ import { extname } from 'node:path'
 import type { ImageModel, ImagePrice } from '../model-catalog/runtime.ts'
 
 type Params = Record<string, unknown>
-type Model = ImageModel & { key?: string; pricing?: ImagePrice }
+type Model = ImageModel & { key?: string; pricing?: ImagePrice; accounts?: { account: string; label: string }[] }
 export type Format = ImageModel['formats'][number]
 const sizeRules = { multiple: 16, maxEdge: 3840, maxRatio: 3, minPixels: 655360, maxPixels: 8294400 }
 const backgrounds = ['auto', 'opaque', 'transparent']
@@ -45,8 +45,9 @@ export function imageHelp(p: Params, models: Model[], preferred?: string) {
     && (p.action === undefined || m.actions.some(a => a === p.action)))
   if (!selected.length) throw new Error('No matching image model or action in the installed catalog.')
   return {
-    provider: 'openai', credential: 'Native OpenAI API key. Account permissions apply.',
+    provider: 'openai', credential: 'Official OpenAI API key. Account permissions apply.',
     run: { required: ['action', 'model', 'prompt', 'output'], maxPromptCharacters: promptLimit,
+      account: 'When multiple accounts are listed, specify the user-selected account ID. Never switch accounts on failure.',
       output: 'One new workspace-relative file. Extension selects the format. Never overwrite.',
       size: { syntax: 'auto or WIDTHxHEIGHT', ...sizeRules }, background: backgrounds,
       output_format: 'Must match output extension. Transparent backgrounds require PNG or WebP.',
@@ -54,6 +55,7 @@ export function imageHelp(p: Params, models: Model[], preferred?: string) {
       edit: 'images is an ordered array of workspace-relative PNG, JPEG or WebP files. The first is the target. Optional mask or markup must be a matching transparent PNG. Never send URLs or base64 as paths.',
     },
     models: selected.map(m => ({
+      accounts: m.accounts,
       ...(preferred && m.key === preferred && { preferred: true }),
       model: m.id, pricing: m.pricing ?? null, actions: m.actions, quality: m.quality, output_format: m.formats,
       ...(m.complexity && { complexity: m.complexity }),

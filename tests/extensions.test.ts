@@ -9,6 +9,8 @@ import { openAIRecognizer, transcriptionLimit } from '../packages/extensions/ope
 import { miniMaxSearch } from '../packages/extensions/search.ts'
 import { miniMaxSpeaker } from '../packages/extensions/speech.ts'
 import { installNativeExtensions } from '../packages/extensions/index.ts'
+import { add } from '../packages/accounts/store.ts'
+import { sources } from '../packages/accounts/native.ts'
 
 function wave() {
   const audio = Buffer.alloc(32044)
@@ -168,7 +170,13 @@ test('native transcription registers only enabled configured models and withdraw
   ctx.provide('llm', { listConfigurableProviders: () => [{ provider: 'openai', declared: false, defaultBaseURL: 'https://api.openai.com/v1',
     settingsNs: 'llm-pi-ai', settingsPath: ['providers', 'openai'], nativeAuth: { env: ['OPENAI_API_KEY'] } }] })
   ctx.provide('settings', { describe: () => [{ ns: 'llm-pi-ai', value: { providers: {} } }] })
-  ctx.provide('credentials', { describeRecord: async () => ({ configured: true, kind: 'api-key' }) })
+  const records = new Map()
+  ctx.provide('credentials', {
+    listRecords: async () => [...records.keys()].map(key => ({ key })),
+    readRecord: async (id: string) => records.get(id),
+    modifyRecord: async (id: string, update: Function) => { records.set(id, await update(records.get(id))) },
+    describeRecord: async () => ({ configured: true, kind: 'api-key' }),
+  })
   await ctx.plugin(SpeechToText, { defaultProvider: 'existing', language: 'auto' })
   const flags: Record<string, boolean> = {}
   const refresh = installNativeExtensions(ctx, seedCatalog(), () => flags)
@@ -177,6 +185,14 @@ test('native transcription registers only enabled configured models and withdraw
   flags['openai/media/transcribe/gpt-transcribe'] = true
   await refresh()
   assert.equal(ctx.speechToText.snapshot().providers[0]?.id, 'openvulcan/openai/transcribe/gpt-transcribe')
+  const openai = sources(ctx).find(s => s.id === 'openai')!
+  const extra = await add(ctx.credentials, 'openai', openai.binding, 'Studio', { type: 'api_key', key: 'test-extra' })
+  await refresh()
+  assert(ctx.speechToText.snapshot().providers.some(p => p.id.endsWith('/' + extra.id) && p.name.includes('Studio')))
+  assert.equal(ctx.speechToText.snapshot().providers.length, 2)
+  records.clear()
+  await refresh()
+  assert.equal(ctx.speechToText.snapshot().providers.length, 1)
   flags['openai/media/transcribe/gpt-transcribe'] = false
   await refresh()
   assert.equal(ctx.speechToText.snapshot().providers.length, 0)

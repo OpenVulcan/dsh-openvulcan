@@ -56,6 +56,8 @@ La bibliothèque conserve le catalogue complet. **Seuls les modèles de conversa
 
 Gérez séparément les forfaits ChatGPT, l’API OpenAI et les abonnements Codex. Dans le chat, passez d’un compte compatible à l’autre et consultez le quota restant si le fournisseur le communique. Masquer un service conserve les choix de modèles de chaque compte.
 
+Le compte API OpenAI permet aussi de générer des images et de transcrire des fichiers audio.
+
 Le catalogue est en lecture seule. Les services gérés par OpenVulcan activent automatiquement les nouveaux modèles de conversation compatibles. Dans les paramètres du service, vous pouvez désactiver des modèles ou en ajouter par identifiant. Les mises à jour préservent les réglages existants et vos désactivations. Les comptes OpenDesign apparaissent après une connexion réussie.
 
 ![Accès OpenAI API et abonnement Codex avec exemples de quotas](docs/screenshots/accounts.png)

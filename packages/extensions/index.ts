@@ -5,7 +5,7 @@ import type {} from '@deepseek-ai/dsh-experimental-speech-to-text'
 import type {} from '@deepseek-ai/dsh-credentials'
 import type {} from '@deepseek-ai/dsh-settings'
 import type { Visibility } from '../core/catalog.ts'
-import { hasOpenAIKey, openAIKey } from '../media/access.ts'
+import { openAIAccounts, openAIAccountKey } from '../media/openai.ts'
 import { miniMaxAvailableAccounts, miniMaxCredential, miniMaxSpeech } from '../media/minimax.ts'
 import { openAIRecognizer } from './openai.ts'
 import { tokenPlanRegion, type Catalog, type MediaEntry } from '../model-catalog/runtime.ts'
@@ -92,16 +92,22 @@ export function installNativeExtensions(ctx: Context, catalog: ExtensionCatalog,
         }
         continue
       }
+      if (entry.providerId === 'openai') {
+        const owner = services.get('speechToText')
+        const active = entry.models.filter(m => m.action === 'transcribe' && selected(entry.providerId, m))
+        if (!owner || !active.length) continue
+        for (const { account, label } of await openAIAccounts(owner)) {
+          for (const model of active) {
+            const id = nativeExtensionId(entry.providerId, model.action, model.id, account === 'openai' ? undefined : account)
+            const title = ['OpenAI', ...(label === 'OpenAI' ? [] : [label]), model.name].join(' · ')
+            wanted.set(id, { owner, title, mount: () => owner.speechToText.register(openAIRecognizer(model.id,
+              () => openAIAccountKey(owner, account), () => selected(entry.providerId, model), fetch, { id, name: title })) })
+          }
+        }
+        continue
+      }
       for (const model of entry.models) {
         if (!selected(entry.providerId, model)) continue
-        if (entry.providerId === 'openai' && model.action === 'transcribe') {
-          const owner = services.get('speechToText')
-          if (!owner || !await hasOpenAIKey(owner)) continue
-          const id = nativeExtensionId(entry.providerId, model.action, model.id)
-          wanted.set(id, { owner, mount: () => owner.speechToText.register(openAIRecognizer(model.id,
-            () => openAIKey(owner), () => selected(entry.providerId, model))) })
-          continue
-        }
         if (!['minimax', 'minimax-cn'].includes(entry.providerId) || !['speech', 'search'].includes(model.action)) continue
         const owner = services.get(model.action === 'search' ? 'web' : 'textToSpeech')
         if (!owner) continue

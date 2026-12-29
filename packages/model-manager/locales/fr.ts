@@ -346,6 +346,7 @@ export const fr: typeof en = {
   retryPolicy: 'Nouvelles tentatives',
   retryNormal: 'Limitées',
   retryAlways: 'Jusqu’à l’arrêt',
+  advancedConfig: 'Paramètres avancés',
   advanced: 'Capacités du modèle',
   disabled: 'Désactivé',
   customEffort: 'Niveaux personnalisés',
