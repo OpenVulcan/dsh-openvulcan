@@ -80,7 +80,7 @@ En **Añadir habilidad** puedes indicar un directorio del equipo que ejecuta DSH
 
 Puedes elegir un proveedor distinto para generar imágenes, transcribir audio y buscar en la web sin cambiar de modelo de chat.
 
-En los ajustes multimodales se seleccionan automáticamente los modelos de tus cuentas activas. Puedes elegir varios por tarea y marcar uno como predeterminado. Las habilidades como `openvulcan-video-gen` consultan automáticamente los modelos seleccionados y el predeterminado para esa tarea. Usa `openvulcan-media-list` para ver toda la selección.
+En los ajustes multimodales, marca un modelo o establécelo como predeterminado para que la IA pueda usarlo. Los modelos nuevos empiezan desactivados. Puedes elegir varios por tarea y cambiar la cuenta de cada modelo. La búsqueda y la consulta de páginas usan los servicios elegidos en DSH. Las habilidades como `openvulcan-video-gen` consultan automáticamente los modelos seleccionados y el predeterminado para esa tarea. Usa `openvulcan-media-list` para ver toda la selección.
 
 ![Tavily como servicio de búsqueda web de DSH](docs/screenshots/multimodal.png)
 

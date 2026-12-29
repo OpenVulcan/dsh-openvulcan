@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react'
 import { catalogPath } from '../model-catalog/routes.ts'
 import { mediaIcons, Modality } from './modality.tsx'
 import type { MediaModel, MediaProvider } from '../media/catalog.ts'
-import { nativeMediaKey } from '../media/selection.ts'
+import { aiSelected, nativeMediaKey, needsAiSelection } from '../media/selection.ts'
 import type { Snapshot } from '../harness/settings.ts'
 import { SearchIcon } from './library.tsx'
 import { mediaGroups, mediaLabels, mediaTree, type MediaNode } from './media-tree.ts'
@@ -21,6 +21,8 @@ interface Props {
   selectSpeaker(ns: SettingsNamespaceView, value: string, previous: string): Promise<void>
   transcription?: SettingsNamespaceView
   initial?: MediaNode
+  accounts: Readonly<Record<string, string>>
+  chooseAccount(key: string, account: string): void
   select(action: MediaNode, key: string, change: 'default' | 'include' | 'exclude'): Promise<void>
   connect(id: string): (() => void) | undefined
   reload(): Promise<void>
@@ -135,7 +137,8 @@ export function EntryMedia({ t, view, id, open }: Pick<Props, 't' | 'view'> & { 
   </section>
 }
 
-export function MediaManager({ t, view, busy, web, speech, transcription, selectSpeaker, initial, select, connect, reload }: Props) {
+export function MediaManager({ t, view, busy, web, speech, transcription, selectSpeaker, initial, select, connect,
+  reload, accounts, chooseAccount }: Props) {
   const { providers, voices, failed, refresh } = useMediaCatalog(view, !!speech || !!transcription)
   const locked = busy || !view.writable
   const [support, setSupport] = useState(false)
@@ -154,10 +157,11 @@ export function MediaManager({ t, view, busy, web, speech, transcription, select
   const webNode = web && (active === 'search' || active === 'fetch')
   const native = nativeMediaKey(webNode ? (web.ns.value as Record<string, string>)[active + 'Provider'] : selected)
   const preferred = view.mediaPreferences?.[active] ?? ''
-  const aiChoice = !(webNode || (voice && speakers)) || !!preferred || node.providers.some(p => p.models.some(m => !!m.local))
-  const candidates = node.providers.flatMap(provider => provider.models.filter(m => !m.unavailable)
+  const candidates = node.providers.flatMap(provider => provider.models.filter(m => !m.unavailable &&
+    needsAiSelection(provider.id, active, m.local))
     .map(m => ({ key: m.key, label: [provider.name, m.name, m.local?.label, m.local?.id].filter(Boolean).join(' · ') })))
-  const included = candidates.filter(m => !view.mediaExcluded?.[m.key]).length
+  const checked = (key: string) => aiSelected(key, active, view.mediaExcluded, view.mediaPreferences)
+  const included = candidates.filter(m => checked(m.key)).length
   const term = query.trim().toLowerCase()
   const filter = node.providers.some(p => p.id === providerId) ? providerId : ''
   const visible = node.providers.flatMap(provider => {
@@ -215,9 +219,9 @@ export function MediaManager({ t, view, busy, web, speech, transcription, select
           </div>
           <button className="ov-local-open" data-local-media="" type="button" disabled={locked}
             onClick={() => setEditor(true)}>{t('localManifest')}</button>
-          {node.total > 0 && <span className="ov-total">{support
+          {node.total > 0 && <span className="ov-total">{support || !candidates.length
             ? t('availableMedia') + ' ' + node.available + ' / ' + node.total
-            : t('selectionCount').replace('{count}', included + ' / ' + node.total)}</span>}
+            : t('selectionCount').replace('{count}', included + ' / ' + candidates.length)}</span>}
         </div>
         {webNode &&
           <WebProviders settings={web} kind={active} disabled={locked} t={t} />}
@@ -232,7 +236,7 @@ export function MediaManager({ t, view, busy, web, speech, transcription, select
           </select>
           <button type="button" disabled={busy} onClick={refresh}>{t('refreshUsage')}</button>
         </div>}
-        {aiChoice && (!!candidates.length || preferred) && <div className="ov-web-provider" data-preference={active}>
+        {(!!candidates.length || preferred) && <div className="ov-web-provider" data-preference={active}>
           <label htmlFor="ov-preferred-model">{t('preferredMedia')}</label>
           <select id="ov-preferred-model" value={preferred} disabled={locked}
             onChange={e => void select(active, e.target.value, 'default')}>
@@ -243,7 +247,7 @@ export function MediaManager({ t, view, busy, web, speech, transcription, select
           </select>
           <small>{t('preferenceHint')}</small>
         </div>}
-        <p>{t(support ? 'supportHint' : 'mediaHint')}
+        <p>{t(support || !candidates.length ? 'supportHint' : 'mediaHint')}
           {(active === 'speech' || active === 'transcribe') && !(voice && speakers) && ' ' + t('mediaVoiceHint')}</p>
         {node.total > 0 && <div className="ov-catalog-filters">
           <label className="vk-mcat-search"><SearchIcon />
@@ -259,9 +263,9 @@ export function MediaManager({ t, view, busy, web, speech, transcription, select
         {!visible.length && <p role="status">{empty}</p>}
         {visible.map(({ provider, model, key }) =>
           <div key={key} data-provider={provider.id} data-model={model.id} className="ov-row">
-            {!support && <input type="checkbox" className="vk-check" aria-label={provider.name + ' · ' + model.name}
-              checked={!view.mediaExcluded?.[key]} disabled={locked || (key === native && !view.mediaExcluded?.[key])}
-              title={key === native ? t('nativeDefaultHint') : undefined}
+            {!support && needsAiSelection(provider.id, active, model.local) &&
+              <input type="checkbox" className="vk-check" aria-label={provider.name + ' · ' + model.name}
+              checked={checked(key)} disabled={locked}
               onChange={e => void select(active, key, e.target.checked ? 'include' : 'exclude')} />}
             <ProviderIcon id={provider.id} name={provider.name} size={30} />
             <div className="ov-media-model">
@@ -275,6 +279,15 @@ export function MediaManager({ t, view, busy, web, speech, transcription, select
               <ModelInfo model={model} t={t} />
             </div>
             <MediaFeatures model={model} t={t} />
+            {!support && model.accounts && needsAiSelection(provider.id, active, model.local) &&
+              (model.accounts.length > 1 || accounts[key]) &&
+              <select aria-label={t('accountChoice') + ' · ' + model.name} disabled={locked}
+                value={accounts[key] ?? ''} onChange={e => chooseAccount(key, e.target.value)}>
+                <option value="">{t('accountChoice')} · {t('noPreference')}</option>
+                {accounts[key] && !model.accounts.some(a => a.account === accounts[key]) &&
+                  <option disabled value={accounts[key]}>{t('inactive')}</option>}
+                {model.accounts.map(a => <option key={a.account} value={a.account}>{a.label}</option>)}
+              </select>}
             {model.unavailable ? model.local
               ? <button type="button" disabled={locked} onClick={() => setEditor(true)}>{t('localManifest')}</button>
               : <button type="button" className="ov-connect" data-connect={provider.id}

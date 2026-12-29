@@ -82,7 +82,7 @@ ChatGPT 套餐、OpenAI API 和 Codex 订阅分别管理。会话里可以切换
 
 图像生成、语音转写和网页搜索可以分别指定供应商，会话继续使用原来的对话模型。
 
-在「多模态扩展设置 → 可使用」里，每类可多选模型，并指定一个默认项。可用账号支持的模型和清单新增模型默认勾选。AI 加载 `openvulcan-video-gen` 等专用技能时，会自动获取该类已选模型和默认项。用 `openvulcan-media-list` 可查看全部选择。
+在「多模态扩展设置 → 可使用」中，勾选模型或将其设为默认后，AI 才能调用。新增模型默认关闭，每类可多选，同一模型可切换账号。搜索和抓取沿用 DSH 的服务选择。AI 加载 `openvulcan-video-gen` 等专用技能时，会自动获取该类已选模型和默认项。用 `openvulcan-media-list` 可查看全部选择。
 
 ![在多模态扩展设置中选择 Tavily 作为 DSH 网页搜索服务](docs/screenshots/multimodal.png)
 

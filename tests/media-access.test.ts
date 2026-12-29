@@ -39,15 +39,16 @@ function native(profile: object, row = false) {
   return { ctx, route, routes, records, refs, reads }
 }
 
-test('signed media starts selected, explicit exclusions affect just that model, and native choices identify the provider', () => {
+test('signed media needs AI opt-in while native choices remain available and identify the provider', () => {
   const catalog = seedCatalog()
-  const all = catalogMedia(catalog)
+  assert.deepEqual(catalogMedia(catalog), {})
+  const all = catalogMedia(catalog, 'native')
   const audio = 'stepfun-plan-cn/media/audio_read/stepaudio-2.5-chat'
   const search = Object.keys(all).find(key => key.startsWith('tavily/media/search/'))
   assert(search && all[audio])
-  const filtered = catalogMedia(catalog, { [audio]: true, 'retired/images/test': false })
-  assert.deepEqual(filtered, Object.fromEntries(Object.entries(all).filter(([key]) => key !== audio)))
-  assert.equal(filtered[search], true)
+  const filtered = catalogMedia(catalog, { [audio]: false, 'retired/images/test': false })
+  assert.deepEqual(filtered, { [audio]: true })
+  assert.deepEqual(catalogMedia(catalog, { [audio]: true }, { audio_read: audio }), {})
   const defaults = nativeMediaDefaults([
     { ns: 'web', value: { searchProvider: 'openvulcan/tavily/search/find/a', fetchProvider: 'http' } },
     { ns: 'speech-to-text', value: { defaultProvider: 'openvulcan/openai/transcribe/asr' } },
@@ -78,7 +79,10 @@ test('media_list reads current selected models and the default without reading k
   const list = async () => (await tool.help({ action: 'image_gen' }, 'unavailable') as {
     models: { model: string; default: boolean; tool: string }[] }).models
   const rows = await list()
-  assert.equal(rows.length, images.length)
+  assert.equal(rows.length, 1)
+  const extra = images.find(m => m.key !== chosen.key)!
+  excluded[extra.key] = false
+  assert.equal((await list()).length, 2)
   assert.deepEqual(rows.filter(m => m.default).map(m => m.model), [chosen.id])
   assert(rows.every(m => m.tool === 'image_gen'))
   excluded[chosen.key] = true

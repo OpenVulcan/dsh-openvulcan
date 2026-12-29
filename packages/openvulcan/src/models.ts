@@ -29,17 +29,17 @@ export function apply(ctx: Context) {
   let listMedia: ((support: boolean) => Promise<MediaProvider[]>) | undefined
   const catalog = installCatalog(ctx, () => { refresh?.(); plans?.refresh() }, async support => listMedia?.(support) ?? [])
   ctx.inject(['credentials', 'settings', 'fs', 'workingDirectory', 'sandboxPolicy'], child => {
-    let admitted = catalogMedia(catalog, config.mediaExcluded.get())
-    const media = () => admitted
+    const media = () => catalogMedia(catalog, config.mediaExcluded.get(), config.mediaPreferences.get())
     const { register, invalidate } = child.openvulcanToolbox
     const providers = async (support: boolean) => mediaProviders(child, catalog, support, await localRoutes(child, catalog))
     const available = () => providers(false)
     const hideExternalVision = installCapabilitySkills(child, async action => selectedMedia(child, await available(), action))
     register(child, [mediaList(child, available, hideExternalVision), imageExtension(child, catalog, media), ...minimaxExtensions(child, catalog, media),
       ...mediaSkills(child, catalog, media)])
-    const extensions = installNativeExtensions(child, catalog, media)
+    let native = catalogMedia(catalog, 'native')
+    const extensions = installNativeExtensions(child, catalog, () => native)
     const refreshMedia = () => {
-      admitted = catalogMedia(catalog, config.mediaExcluded.get())
+      native = catalogMedia(catalog, 'native')
       invalidate()
       void extensions()
     }

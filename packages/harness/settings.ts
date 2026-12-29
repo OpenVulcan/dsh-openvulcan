@@ -101,16 +101,16 @@ export async function readSettings(remote: Remote) {
 
 type ModelField = 'selectorServices' | 'models' | 'modelAccounts'
 
-// Store exceptions, not a snapshot of today's catalog. A default must be part of the selection.
-// 只记录排除项，清单新增模型自动入选。选择默认项时同步勾选，取消勾选时同步清除默认项。
+// An explicit false is an inclusion. Absence must never grant new models access.
+// false 表示已手动勾选，缺省时不向 AI 开放。默认项和勾选状态同步提交。
 export async function selectMedia(remote: Remote, current: Snapshot, action: Operation, key: string,
   change: 'default' | 'include' | 'exclude') {
   if (!current.writable) throw new Error('Read-only profile')
   const changes: SettingsPathOpView[] = []
   const exclude = change === 'exclude'
-  if (key && !!current.mediaExcluded?.[key] !== exclude) {
+  if (key && current.mediaExcluded?.[key] !== exclude) {
     const path = ['mediaExcluded', key]
-    changes.push(!!current.inheritedExcluded?.[key] === exclude
+    changes.push(current.inheritedExcluded?.[key] === exclude
       ? { op: 'unset', path } : { op: 'set', path, value: exclude })
   }
   if (change === 'default' || (exclude && current.mediaPreferences?.[action] === key)) {

@@ -67,6 +67,9 @@ export function installCapabilitySkills(ctx: Context, selected: Select): HideExt
     child.on('llm/models-updated', reset)
     child.on('llm/adapters-updated', reset)
     child.skills.registerProvider(control => {
+      child.on('openvulcan/media-updated', () => control.invalidate())
+      child.on('credentials/record-updated', () => control.invalidate())
+      child.on('credentials/reference-updated', () => control.invalidate())
       child.on('agent/pre-step', async ({ agent, modelSelection, signal }, next) => {
         const { provider, model } = modelSelection
         const current = routes

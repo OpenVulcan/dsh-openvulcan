@@ -236,6 +236,15 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
   const profile = entry && profiles.get(entry.id)
   const pi = view?.namespaces.find(n => n.ns === piNamespace)
   const control = view?.namespaces.find(n => n.ns === section)
+  const choices = control?.value as { mediaAccountChoices?: Record<string, string> } | undefined
+  function chooseTarget(field: 'mediaAccountChoices', key: string, value?: string) {
+    if (!control) return
+    void write(async () => {
+      const path = [field, key]
+      const result = await remote.settings.mutate(section, [value ? { op: 'set', path, value } : { op: 'unset', path }], control.revision)
+      if (!result.ok) throw new Error(result.error.message)
+    })
+  }
   const customOrder = control?.user && typeof control.user === 'object' && Object.hasOwn(control.user, 'providerOrder')
   const auxiliary = view?.namespaces.find(n => n.ns === 'auxiliary-model')
   const isPlan = entry?.id === planId
@@ -340,6 +349,7 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
     {pollFailed && <p role="alert">{t('accountFail')} <button type="button"
       onClick={() => failPoll(false)}>{t('retry')}</button></p>}
     {panel === 'media' && view && <MediaManager t={t} view={view} busy={busy} reload={reload}
+      accounts={choices?.mediaAccountChoices ?? {}} chooseAccount={(key, id) => chooseTarget('mediaAccountChoices', key, id)}
       connect={id => {
         const source = info?.sources.find(s => s.id === id)
         const profile = profiles.get(id)

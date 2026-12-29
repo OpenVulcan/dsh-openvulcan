@@ -13,7 +13,7 @@ import type { Visibility } from '../core/catalog.ts'
 import type { Catalog, MediaEntry, Provider } from '../model-catalog/runtime.ts'
 import type { Extension } from '../toolbox/index.ts'
 import { object } from '../provider-chatgpt/protocol.ts'
-import { imageFiles, mediaAccountEnabled, preferredMedia } from './access.ts'
+import { imageFiles, mediaAccountChoice, mediaAccountEnabled, preferredMedia } from './access.ts'
 
 export type MiniMaxProvider = keyof typeof origins
 export type MiniMaxAction = 'image_gen' | 'video_gen' | 'speech' | 'vision' | 'search' | 'transcribe'
@@ -153,7 +153,10 @@ export async function miniMaxOffers<T extends MediaSpec>(ctx: Context, provider:
   const groups = new Map<string, Promise<MediaAccount[]>>()
   return Promise.all(specs.map(async model => {
     const { action, id } = model
-    if (action === 'audio_read' || action === 'fetch') return { model, accounts: [], billing: model.billing }
+    if (action !== 'vision' && action !== 'image_gen' && action !== 'video_gen' &&
+      action !== 'speech' && action !== 'transcribe' && action !== 'search') {
+      return { model, accounts: [], billing: model.billing }
+    }
     const shared = planVideo(action, id)
     const group = shared ? id : action
     if (!groups.has(group)) groups.set(group, miniMaxAvailableAccounts(ctx, provider, action, id).catch(() => []))
@@ -485,7 +488,11 @@ export function miniMaxExtension(
       const models = mediaSpecs(catalog.provider('minimax'), provider, enabled, action)
       return miniMaxOffers(ctx, provider, models.map(m => ({ ...m, provider })))
     }))
-    return entries.flat().filter(offer => offer.accounts.length)
+    return entries.flat().flatMap(offer => {
+      const choice = mediaAccountChoice(ctx, mediaKey(offer.model.provider, offer.model))
+      const accounts = offer.accounts.filter(a => !choice || choice === a.account)
+      return accounts.length ? [{ ...offer, accounts, billing: choice ? accounts[0]!.billing ?? offer.billing : offer.billing }] : []
+    })
   }
   return {
     name,
@@ -569,11 +576,15 @@ export function miniMaxExtension(
       return provider + ' · ' + model + ' · ' + action + '\n' + JSON.stringify(params)
     },
     async run(params, exec, approved) {
-      const { provider, model } = select(catalog, flags(), params, action)
+      const { provider, model, selected: spec } = select(catalog, flags(), params, action)
+      const key = mediaKey(provider, spec)
+      const account = mediaAccountChoice(ctx, key)
+      if (account && params.account !== undefined && params.account !== account) throw new Error('MiniMax account not selected.')
       const output = params.output === undefined ? undefined : string(params.output, 'output filename', 4096)
       const files = await imageFiles(ctx, exec, output)
       async function auth() {
-        const result = await miniMaxCredential(ctx, provider, params.account as string | undefined, action, model)
+        const result = await miniMaxCredential(ctx, provider, account ?? params.account as string | undefined, action, model)
+        if (account !== mediaAccountChoice(ctx, key)) throw new Error('MiniMax account selection changed.')
         select(catalog, flags(), params, action)
         approved()
         exec.signal.throwIfAborted()

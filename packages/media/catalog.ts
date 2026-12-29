@@ -3,6 +3,7 @@ import type { Visibility } from '../core/catalog.ts'
 import type { Catalog, ImageModel, ImagePrice, Provider } from '../model-catalog/runtime.ts'
 import { hasOpenAIKey } from './access.ts'
 import type { Operation } from './manifest.ts'
+import { aiSelected, type MediaDefaults } from './selection.ts'
 import { gateways } from '../accounts/services.ts'
 import { mediaAccounts, type Resolved } from './local.ts'
 import { tavilyAccounts } from '../extensions/tavily.ts'
@@ -12,6 +13,7 @@ import { rhythmAccount } from './tokenrhythm.ts'
 import { builtinProviders } from '@earendil-works/pi-ai/providers/all'
 
 export interface MediaModel extends ImageModel {
+  accounts?: { account: string; label: string }[]
   key: string
   pricing?: ImagePrice
   operation?: Operation
@@ -39,15 +41,17 @@ export function imageModels(provider: Provider | undefined, enabled: Visibility 
 
 // Derive the allowlist from the current signed generation. Account checks still run at call time.
 // 当前签名清单决定支持范围，实际调用仍需校验账号。
-export function catalogMedia(catalog: Pick<Catalog, 'info'>, excluded: Visibility = {}): Visibility {
+export function catalogMedia(catalog: Pick<Catalog, 'info'>, excluded: Visibility | 'native' = {}, aiDefaults?: MediaDefaults): Visibility {
   const allowed: Record<string, boolean> = {}
+  const add = (key: string, action: Operation) => {
+    if (excluded === 'native' || aiSelected(key, action, excluded, aiDefaults)) allowed[key] = true
+  }
   for (const { installed } of catalog.info().providers) {
-    for (const model of imageModels(installed, 'manage')) allowed[model.key] = true
+    for (const model of imageModels(installed, 'manage')) add(model.key, 'image_gen')
     for (const route of installed?.media ?? []) {
-      for (const model of route.models) allowed[mediaKey(route.providerId, model)] = true
+      for (const model of route.models) add(mediaKey(route.providerId, model), model.action)
     }
   }
-  for (const key of Object.keys(allowed)) if (excluded[key]) delete allowed[key]
   return allowed
 }
 
@@ -74,7 +78,7 @@ export async function mediaProviders(ctx: Context, catalog: Pick<Catalog, 'provi
     const specs = mediaSpecs(mini, id, 'manage')
     for (const { model, accounts, billing } of await miniMaxOffers(ctx, id, specs)) {
       add(id, id === 'minimax' ? 'MiniMax International' : 'MiniMax China',
-        { ...empty, ...model, billing, key: mediaKey(id, model), operation: model.action }, accounts.length > 0)
+        { ...empty, ...model, billing, accounts, key: mediaKey(id, model), operation: model.action }, accounts.length > 0)
     }
   }
   const qwen = catalog.provider('qwen')
@@ -83,9 +87,10 @@ export async function mediaProviders(ctx: Context, catalog: Pick<Catalog, 'provi
     for (const entry of qwen.media) {
       const service = services.find(s => s.id === entry.providerId)
       if (!service) continue
-      const ready = (await mediaAccounts(ctx, catalog, entry.providerId)).some(tokenPlanBase)
+      const accounts = (await mediaAccounts(ctx, catalog, entry.providerId)).filter(tokenPlanBase)
+        .map(({ account, label }) => ({ account, label }))
       for (const model of entry.models) add(entry.providerId, service.name,
-        { ...empty, ...model, key: mediaKey(entry.providerId, model), operation: model.action }, ready)
+        { ...empty, ...model, accounts, key: mediaKey(entry.providerId, model), operation: model.action }, accounts.length > 0)
     }
   }
   const services = gateways(catalog)
@@ -95,10 +100,11 @@ export async function mediaProviders(ctx: Context, catalog: Pick<Catalog, 'provi
     for (const entry of doc.media ?? []) {
       const service = services.find(s => s.owner === owner && s.id === entry.providerId)
       if (!service) continue
-      const ready = (await mediaAccounts(ctx, catalog, service.id)).some(a =>
+      const accounts = (await mediaAccounts(ctx, catalog, service.id)).filter(a =>
         owner === 'tokenrhythm' ? rhythmAccount(a) : a.source.gateway?.owner === owner)
+        .map(({ account, label }) => ({ account, label }))
       for (const model of entry.models) add(service.id, service.name,
-        { ...empty, ...model, key: mediaKey(service.id, model), operation: model.action }, ready)
+        { ...empty, ...model, accounts, key: mediaKey(service.id, model), operation: model.action }, accounts.length > 0)
     }
   }
   const tavily = catalog.provider('tavily')

@@ -14,7 +14,7 @@ function model(key: string, operation: Operation): MediaModel {
     maxImages: 0, mask: false, markup: false }
 }
 
-async function harness(t: TestContext) {
+async function harness(t: TestContext, selectAll = true) {
   const ctx = new Context()
   t.after(async () => { await ctx.fiber.dispose() })
   const excluded: Record<string, boolean> = {}
@@ -44,6 +44,7 @@ async function harness(t: TestContext) {
       local: { id: 'route-' + action, label: 'private-account', edit: false },
     })) },
   ]
+  if (selectAll) for (const provider of providers) for (const row of provider.models) excluded[row.key] = false
   const hide = installCapabilitySkills(ctx, async action => selectedMedia(ctx, providers, action))
   const list = mediaList(ctx, async () => providers, hide)
   await ctx.fiber.await()
@@ -63,6 +64,22 @@ async function harness(t: TestContext) {
   }
   return { ctx, resolutions, vision, excluded, defaults, step, load, list }
 }
+
+test('an empty profile keeps native services and only exposes external AI skills after opt-in', async t => {
+  const { ctx, excluded, list } = await harness(t, false)
+  const names = async () => (await ctx.skills.list()).map(s => s.name).sort()
+  const native = [capabilities.search.name, capabilities.fetch.name, capabilities.transcribe.name].sort()
+  assert.deepEqual(await names(), native)
+  assert.equal(await ctx.skills.get(capabilities.image_gen.name), undefined)
+  excluded['custom-image_gen'] = false
+  ctx.emit('openvulcan/media-updated')
+  assert.deepEqual(await names(), [...native, capabilities.image_gen.name].sort())
+  excluded['custom-image_gen'] = true
+  ctx.emit('openvulcan/media-updated')
+  assert.deepEqual(await names(), native)
+  const data = await list.help({ action: 'image_gen' }, 'unavailable') as { models: MediaChoice[] }
+  assert.deepEqual(data.models, [])
+})
 
 test('one skill per operation reads only relevant choices and native services across providers', async t => {
   const { ctx, load } = await harness(t)

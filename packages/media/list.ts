@@ -1,10 +1,11 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Extension } from '../toolbox/index.ts'
-import { mediaDefaults } from './access.ts'
+import { mediaAccountChoice, mediaDefaults } from './access.ts'
 import { capabilities } from './capabilities.ts'
 import type { MediaModel, MediaProvider } from './catalog.ts'
 import { operations, type Operation } from './manifest.ts'
 import { miniMaxTools } from './minimax.ts'
+import { aiSelected, needsAiSelection } from './selection.ts'
 
 type Target = { service: 'web' | 'speechToText' }
   | { tool: 'image_gen' | 'video_gen' | 'speech_gen' | 'media_read' | 'media_run'; route?: string }
@@ -37,12 +38,18 @@ export function actionFilter(params: Record<string, unknown>) {
 // 技能加载和显式查询读取同一份实时选择，不向模型提供账号凭据。
 export function selectedMedia(ctx: Context, providers: MediaProvider[], action?: Operation): MediaChoice[] {
   const excluded = ctx.openvulcanControl.mediaExcluded.get()
+  const preferences = ctx.openvulcanControl.mediaPreferences.get()
   const defaults = mediaDefaults(ctx)
   const result: MediaChoice[] = []
   for (const { id, models } of providers) {
     for (const model of models) {
       const kind = model.operation ?? 'image_gen'
-      if (model.unavailable || excluded[model.key] || (action && kind !== action)) continue
+      if (model.unavailable || (action && kind !== action)) continue
+      if (needsAiSelection(id, kind, model.local)) {
+        if (!aiSelected(model.key, kind, excluded, preferences)) continue
+        const chosen = mediaAccountChoice(ctx, model.key)
+        if (chosen && !model.accounts?.some(a => a.account === chosen)) continue
+      }
       result.push({ action: kind, provider: id, model: model.id, name: model.name,
         default: defaults[kind] === model.key, ...(kind === 'video_gen' && model.billing && { billing: model.billing }),
         ...target(id, model) })

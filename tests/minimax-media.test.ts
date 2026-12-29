@@ -381,7 +381,7 @@ test('MiniMax plan video is model-scoped and never retries a failed subscription
     type: 'oauth', region: source.id, access: 'plan-access', refresh: 'rotation', expires: Date.now() + 3600000,
   })
   const model = 'MiniMax-Hailuo-2.3'
-  const tool = miniMaxExtension(ctx, catalog, () => catalogMedia(catalog), 'video_gen')
+  const tool = miniMaxExtension(ctx, catalog, () => catalogMedia(catalog, 'native'), 'video_gen')
   const cards = async () => (await mediaProviders(ctx, catalog)).find(p => p.id === source.id)!.models
     .filter(m => m.operation === 'video_gen')
   assert.deepEqual((await cards()).map(m => [m.id, m.billing]), [[model, 'plan']])

@@ -247,7 +247,7 @@ async function checkTokenRhythm(page, home) {
   for (const action of ['image_gen', 'video_gen']) {
     await media.locator('[data-media-node="' + action + '"]').click()
     const active = media.locator('[data-media-view="' + action + '"] [data-provider=tokenrhythm]')
-    await active.getByRole('checkbox', { checked: true }).first().waitFor()
+    await active.getByRole('checkbox', { checked: false }).first().waitFor()
     assert.equal(await active.locator('[data-connect]').count(), 0)
   }
   await page.screenshot({ path: path.join(home, 'rhythm-video.png') })
@@ -296,7 +296,7 @@ async function checkWebProviders(page, home) {
   await media.locator('[data-media-list=available]').click()
   const hailuo = media.locator('[data-provider=minimax][data-model="MiniMax-Hailuo-2.3"]')
   await hailuo.getByText('Plan', { exact: true }).waitFor()
-  await hailuo.getByRole('checkbox', { checked: true }).waitFor()
+  await hailuo.getByRole('checkbox', { checked: false }).waitFor()
   await page.screenshot({ path: path.join(home, 'minimax-plan-video.png') })
 
   await open('transcribe')
@@ -314,7 +314,7 @@ async function checkWebProviders(page, home) {
   await media.locator('[data-media-list=available]').click()
   for (const action of ['transcribe', 'speech']) {
     await open(action)
-    await step.getByRole('checkbox', { checked: true }).waitFor()
+    await step.getByRole('checkbox', { checked: false }).waitFor()
     const choice = media.locator('#ov-voice-provider')
     if (await choice.count()) {
       const before = await choice.inputValue()
@@ -323,7 +323,7 @@ async function checkWebProviders(page, home) {
       const id = await option.getAttribute('value')
       await choice.selectOption(id)
       await step.getByText('Default model', { exact: true }).waitFor()
-      await step.locator('input:disabled').waitFor()
+      await step.getByRole('checkbox', { checked: false }).waitFor()
       await choice.and(page.locator(':enabled')).waitFor()
       await choice.selectOption(before)
       await step.locator('input:enabled').waitFor()
@@ -332,7 +332,7 @@ async function checkWebProviders(page, home) {
   }
   await open('audio_read')
   const planAudio = media.locator('[data-provider=stepfun-plan-cn][data-model="stepaudio-2.5-chat"]')
-  await planAudio.getByRole('checkbox', { checked: true }).waitFor()
+  await planAudio.getByRole('checkbox', { checked: false }).waitFor()
   assert.equal(await media.getByRole('switch').count(), 0)
   const preferred = 'stepfun-plan-cn/media/audio_read/stepaudio-2.5-chat'
   await media.locator('#ov-preferred-model').selectOption(preferred)
@@ -373,7 +373,8 @@ async function checkWebProviders(page, home) {
   const row = media.locator('[data-provider=tavily]')
   for (const id of ['search', 'fetch']) {
     await open(id)
-    await row.getByRole('checkbox', { checked: true }).waitFor()
+    await row.waitFor()
+    assert.equal(await row.getByRole('checkbox').count(), 0)
     await web(id).selectOption({ label: names[id] })
     await media.locator('.ov-web-provider img').waitFor()
     await web(id).and(page.locator(':enabled')).waitFor()
@@ -398,20 +399,11 @@ async function checkWebProviders(page, home) {
     assert.equal(await web(id).inputValue(), 'deepseek-' + id + '-api')
     await web(id).selectOption(id === 'search' ? '' : 'http')
     await media.locator('.ov-web-provider img').waitFor({ state: 'detached' })
-    await row.getByRole('checkbox', { checked: true }).click()
-    await row.getByRole('checkbox', { checked: false }).waitFor()
-    await web(id).locator('option').filter({ hasText: names[id] }).waitFor({ state: 'detached' })
-    await row.getByRole('checkbox').click()
+    assert.equal(await row.getByRole('checkbox').count(), 0)
     await web(id).locator('option').filter({ hasText: names[id] }).waitFor({ state: 'attached' })
   }
-  // Reset the earlier image exclusions through the UI before checking an uncustomized uninstall.
-  // 通过界面还原之前取消的生图选项，再检查无自定义配置时的卸载。
   await open('image_gen')
-  const excluded = media.locator('[data-provider=openai]').getByRole('checkbox', { checked: false })
-  for (let count = await excluded.count(); count > 0; count--) {
-    await excluded.first().click()
-    await excluded.nth(count - 1).waitFor({ state: 'detached' })
-  }
+  assert.equal(await media.locator('[data-provider=openai]').getByRole('checkbox', { checked: true }).count(), 0)
   await closeSettings(page)
   console.log('MiniMax and Step Plan login, automatic audio listing and default selection and bidirectional native web provider selection passed')
 }

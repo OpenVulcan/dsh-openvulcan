@@ -80,7 +80,7 @@ Unter **Skill hinzufügen** kannst du ein Verzeichnis auf dem DSH-Host, ein `.tg
 
 Für Bilderzeugung, Transkription und Websuche kannst du jeweils einen eigenen Anbieter wählen und dein Chatmodell beibehalten.
 
-In den multimodalen Einstellungen sind die Modelle aktiver Konten automatisch ausgewählt. Wählen Sie pro Aufgabe mehrere Modelle und ein Standardmodell. Skills wie `openvulcan-video-gen` laden automatisch die ausgewählten Modelle und das Standardmodell für die jeweilige Aufgabe. Mit `openvulcan-media-list` sehen Sie die gesamte Auswahl.
+Markieren Sie ein Modell in den multimodalen Einstellungen oder legen Sie es als Standard fest, um es für die KI freizugeben. Neue Modelle sind deaktiviert. Sie können mehrere Modelle pro Aufgabe wählen und das Konto für jedes Modell wechseln. Suche und Seitenabruf verwenden die Diensteinstellungen von DSH. Skills wie `openvulcan-video-gen` laden automatisch die ausgewählten Modelle und das Standardmodell für die jeweilige Aufgabe. Mit `openvulcan-media-list` sehen Sie die gesamte Auswahl.
 
 ![Tavily als Suchdienst für DSH](docs/screenshots/multimodal.png)
 

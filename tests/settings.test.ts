@@ -115,7 +115,7 @@ test('one revision changes both the media default and its selection without rewr
   view.value = { models: {}, mediaPreferences: { audio_read: key } }
   await selectMedia(remote, await readSettings(remote), 'audio_read', key, 'exclude')
   assert.deepEqual(batches, [
-    [{ op: 'unset', path: ['mediaExcluded', key] }, { op: 'set', path: ['mediaPreferences', 'audio_read'], value: key }],
+    [{ op: 'set', path: ['mediaExcluded', key], value: false }, { op: 'set', path: ['mediaPreferences', 'audio_read'], value: key }],
     [{ op: 'set', path: ['mediaExcluded', key], value: true }, { op: 'unset', path: ['mediaPreferences', 'audio_read'] }],
   ])
 })
@@ -133,7 +133,7 @@ test('a cleared inherited media default stays cleared and restoring it removes t
   await selectMedia(remote, await readSettings(remote), 'video_gen', key, 'default')
   assert.deepEqual(batches, [
     [{ op: 'set', path: ['mediaPreferences', 'video_gen'], value: '' }],
-    [{ op: 'unset', path: ['mediaPreferences', 'video_gen'] }],
+    [{ op: 'set', path: ['mediaExcluded', key], value: false }, { op: 'unset', path: ['mediaPreferences', 'video_gen'] }],
   ])
 })
 

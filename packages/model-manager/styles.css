@@ -397,6 +397,7 @@ html[data-ov-skin] .ov-provider-preview .vk-ms-rail-meta {
 .ov-modal .ov-options button > span:not(:last-child) { overflow-wrap: anywhere; }
 .ov-supplier .ov-missing { padding: 16px 0 24px; font-size: 13px; }
 .ov-models .ov-aux { padding: 18px; }
+.ov-media .ov-row > select { width: min(28%, 14em); min-width: 0; text-overflow: ellipsis; }
 .ov-aux-controls {
   display: flex; align-items: flex-start; flex-wrap: wrap; gap: 10px; margin-top: 12px;
 }

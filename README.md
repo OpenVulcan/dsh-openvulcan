@@ -82,7 +82,7 @@ Use **Add skill** for a trusted skill directory on the DSH host, a `.tgz` archiv
 
 Choose providers separately for image generation, speech and web search. Your chat model can stay the same.
 
-Open **Multimodal models → Available**. Models supported by your active accounts are selected automatically. Keep multiple models per task and choose one default. Skills such as `openvulcan-video-gen` load the selected models and the default for that task automatically. Use `openvulcan-media-list` to see all selections.
+In **Multimodal models → Available**, check a model or set it as the default to let AI use it. New models start unchecked. You can select multiple models per task and choose an account for each. Search and fetch use DSH service settings. Skills such as `openvulcan-video-gen` load the selected models and the default for that task automatically. Use `openvulcan-media-list` to see all selections.
 
 ![Tavily Search selected in the shared DSH web search settings](docs/screenshots/multimodal.png)
 

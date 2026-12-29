@@ -36,7 +36,7 @@ async function fixture(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), 'ov-test-media-'))
   t.after(() => rm(home, { recursive: true, force: true }))
   const fs = new LocalFileSystem(new Context(), { cwd: tmpdir(), diffBasisMaxBytes: 1024 })
-  const store = { ns: section, revision: 1, value: { mediaManifest: '', mediaModels: {} as Record<string, boolean> } }
+  const store = { ns: section, revision: 1, value: { mediaManifest: '', mediaExcluded: {} as Record<string, boolean> } }
   const profile = { api: 'openai-completions', baseURL: 'https://example.invalid/v1', apiKeyEnv: 'TEST_LOCAL_MEDIA' }
   const env = new Map([[profile.apiKeyEnv, secret]])
   const records = new Map<string, CredentialRecord>()
@@ -63,7 +63,7 @@ async function fixture(t: TestContext) {
         assert.equal(revision, store.revision++)
         for (const op of ops) {
           if (op.path[0] === 'mediaManifest') store.value.mediaManifest = op.value ?? ''
-          else delete store.value.mediaModels[op.path[1]!]
+          else delete store.value.mediaExcluded[op.path[1]!]
         }
       },
     },
@@ -71,7 +71,10 @@ async function fixture(t: TestContext) {
     sandboxPolicy: { resolve: () => ({ mode: 'workspace-write', workspaceRoot: home }) },
   } as unknown as Context
   const exec = { signal: new AbortController().signal, agent: { session: {} } } as ToolRunContext
-  const flags = store.value.mediaModels
+  const flags = store.value.mediaExcluded
+  const control = { mediaExcluded: { get: () => flags }, mediaPreferences: { get: () => ({}) },
+    modelAccounts: { get: () => ({}) }, additionalModels: { get: () => ({}) } }
+  Object.assign(ctx, { get: (name: string) => name === 'openvulcanControl' ? control : undefined })
   const skills = () => mediaSkills(ctx, catalog, () => flags)
   const config = skills().find(s => s.name === 'media_config')!
   const run = skills().find(s => s.name === 'media_run')!
@@ -98,7 +101,7 @@ test('local rule parser rejects credentials, unbounded requests, unknown substit
   assert.throws(() => parseManifest({ version: 2, routes: [] }))
 })
 
-test('skill previews are read-only, revision and binding checked, approved changes are immediately available', async t => {
+test('preview checks revision and binding, saving and replacing a route require a separate opt-in', async t => {
   const { ctx, config, run, flags, exec, profile, store, save, env } = await fixture(t)
   assert(await config.available())
   assert(!await run.available())
@@ -115,6 +118,8 @@ test('skill previews are read-only, revision and binding checked, approved chang
   assert(!store.value.mediaManifest.includes(secret))
   const saved = (await localRoutes(ctx, catalog)).find(v => v.rule.id === search.id)!
   assert.equal(await apiKey(ctx, saved.account!), secret)
+  assert(!await run.available())
+  await assert.rejects(run.run({ id: search.id, prompt: 'Query' }, exec, noop), /unavailable or disabled/)
   flags[saved.key] = false
   assert(await run.available())
   const summary = await run.help({}, 'full-access')
@@ -134,7 +139,7 @@ test('skill previews are read-only, revision and binding checked, approved chang
   profile.baseURL = address
   const changes = await save({ ...search, path: 'search' })
   assert(!changes.some(c => c.key === saved.key))
-  assert(await run.available())
+  assert(!await run.available())
   assert.deepEqual(flags, {})
   env.clear()
   await assert.rejects(save(rule))
@@ -163,13 +168,14 @@ test('a local media route follows live multiselect and default changes without r
 })
 
 test('a removed media account cannot fall back to the default account or reuse an earlier preview', async t => {
-  const { ctx, save, run, exec, store, profile } = await fixture(t)
+  const { ctx, save, run, exec, store, profile, flags } = await fixture(t)
   const source = sources(ctx, catalog).find(s => s.id === id)!
   const extra = await add(ctx.credentials, id, source.binding, 'Second', { type: 'api_key', key: 'secondary-key' })
   const second = { ...search, account: extra.id }
   const routes = await save(second)
   const row = routes.find(r => r.rule.id === search.id)!
   assert.equal(await apiKey(ctx, row.account!), 'secondary-key')
+  flags[row.key] = false
   assert(await run.available())
   await remove(ctx.credentials, extra.id)
   assert(!await run.available())
@@ -200,9 +206,9 @@ test('configuration accepts templates for a built-in API entry and keeps local c
 })
 
 test('custom image and search routes issue only the selected request and decode into the workspace', async t => {
-  const { save, run, home, exec } = await fixture(t)
+  const { save, run, home, exec, flags } = await fixture(t)
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64')
-  await save(rule, search)
+  for (const route of await save(rule, search)) flags[route.key] = false
   const calls: string[] = []
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
     calls.push(url)
@@ -231,12 +237,12 @@ test('custom image and search routes issue only the selected request and decode 
 })
 
 test('multipart transcription and asynchronous job polling preserve credential and submit only once', async t => {
-  const { save, run, home, exec } = await fixture(t)
+  const { save, run, home, exec, flags } = await fixture(t)
   const speech: Rule = { ...search, action: 'transcribe', auth: 'x-api-key', protocol: 'multipart', path: 'submit',
     file: { format: 'wav', encoding: 'binary' }, body: { file: '$file', model: '$model' },
     poll: { job: 'job', path: 'jobs/{id}', state: 'status', done: 'ok', failed: ['error'] },
     result: { type: 'text', field: 'transcript' }, usdPerCall: 0.01 }
-  await save(speech)
+  for (const route of await save(speech)) flags[route.key] = false
   const calls: string[] = []
   await writeFile(join(home, 'in.wav'), 'RIFF0000WAVE')
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
@@ -273,7 +279,7 @@ test('Token Rhythm keeps chat, sync images and asynchronous video separate for o
   const { ctx, exec, home } = await fixture(t)
   const seed = seedCatalog()
   const source = sources(ctx, seed).find(s => s.id === 'tokenrhythm')!
-  const run = mediaSkills(ctx, seed, () => catalogMedia(seed)).find(s => s.name === 'media_run')!
+  const run = mediaSkills(ctx, seed, () => catalogMedia(seed, 'native')).find(s => s.name === 'media_run')!
   assert(source.managed && source.maintained && source.key && !source.oauth)
   assert(!await run.available!())
   const account = await add(ctx.credentials, source.id, source.binding, 'Rhythm', { type: 'api_key', key: secret })
@@ -347,7 +353,7 @@ test('Token Plan scopes media to the matching native key, polls only the regiona
   Object.assign(ctx.llm, { listConfigurableProviders: () => [route] })
   const stored = ctx.settings.describe()
   Object.assign(ctx.settings, { describe: () => [stored[0], { ns: 'pi', value: { providers: { [provider]: profile } } }] })
-  const run = mediaSkills(ctx, seed, () => catalogMedia(seed)).find(s => s.name === 'media_run')!
+  const run = mediaSkills(ctx, seed, () => catalogMedia(seed, 'native')).find(s => s.name === 'media_run')!
   const list = await mediaProviders(ctx, seed)
   const group = list.find(p => p.id === provider)!
   assert(group.models.length)
@@ -451,6 +457,7 @@ for (const [provider, base] of Object.entries({
     const run = mediaSkills(ctx, seed, () => catalogMedia(seed, excluded)).find(s => s.name === 'media_run')!
     const models = seed.provider('stepfun')!.media!.find(e => e.providerId === provider)!.models
     const key = (m: typeof models[number]) => provider + '/media/' + m.action + '/' + m.id
+    for (const m of models) excluded[key(m)] = false
     assert(!await run.available!())
     assert.equal(source.maintained, true)
     const row = await add(ctx.credentials, source.id, source.binding, 'Step', { type: 'api_key', key: secret })

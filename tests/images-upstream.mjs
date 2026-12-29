@@ -73,7 +73,7 @@ export function imageTurn(body, tools, response, log) {
     const result = JSON.parse(outputs.at(-1).output)
     const chosen = result.models.find(m => m.model === model)
     assert.equal(chosen?.preferred, true)
-    assert.equal(result.models.length, images.models.length - 1)
+    assert.deepEqual(result.models.map(m => m.model), [model])
     assert.deepEqual(chosen.pricing, images.prices[selected.price])
     assert(answer.includes(full ? 'full-access' : 'approval-required'))
   }
@@ -135,7 +135,9 @@ function localTurn(body, response, log) {
     return call('media_run', 'help', { action: 'search' })
   }
   if (outputs.length === 8) {
-    assert.deepEqual(JSON.parse(last).routes.map(r => r.model), ['demo-lookup', 'other-lookup'])
+    // A route saved by an AI cannot authorize itself.
+    // AI 保存的新线路需要用户手动启用。
+    assert.deepEqual(JSON.parse(last).routes.map(r => r.model), ['demo-lookup'])
     return next('skill', { name: 'openvulcan-media-list' })
   }
   if (outputs.length === 9) {
@@ -146,7 +148,7 @@ function localTurn(body, response, log) {
     const { models: choices, skills } = JSON.parse(last)
     assert.deepEqual(skills, { image_gen: 'openvulcan-image-gen' })
     assert(choices.every(m => m.action === 'image_gen'))
-    assert.equal(choices.filter(m => m.provider === 'openai').length, images.models.length - 1)
+    assert.deepEqual(choices.filter(m => m.provider === 'openai').map(m => m.model), [model])
     assert.deepEqual(choices.filter(m => m.default).map(m => m.model), [model])
     return next('skill', { name: 'openvulcan-video-gen' })
   }

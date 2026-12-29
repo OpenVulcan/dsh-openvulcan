@@ -80,7 +80,7 @@ Dans **Ajouter une compétence**, indiquez un dossier de la machine qui héberge
 
 Choisissez des fournisseurs différents pour la création d’images, la transcription et la recherche Web tout en gardant votre modèle de conversation.
 
-Les modèles de vos comptes actifs sont présélectionnés dans les paramètres multimodaux. Pour chaque tâche, sélectionnez plusieurs modèles et choisissez celui par défaut. Les compétences comme `openvulcan-video-gen` récupèrent automatiquement les modèles sélectionnés et le modèle par défaut pour la tâche. Utilisez `openvulcan-media-list` pour voir toute la sélection.
+Dans les paramètres multimodaux, cochez un modèle ou définissez-le par défaut pour autoriser son utilisation par l’IA. Les nouveaux modèles sont désactivés. Vous pouvez choisir plusieurs modèles par tâche et changer de compte pour chacun. La recherche et la récupération de pages utilisent les services choisis dans DSH. Les compétences comme `openvulcan-video-gen` récupèrent automatiquement les modèles sélectionnés et le modèle par défaut pour la tâche. Utilisez `openvulcan-media-list` pour voir toute la sélection.
 
 ![Tavily sélectionné pour la recherche web de DSH](docs/screenshots/multimodal.png)
 

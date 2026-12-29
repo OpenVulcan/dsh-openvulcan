@@ -16,6 +16,10 @@ export function mediaAccountEnabled(ctx: Context, id: string) {
   return accountEnabled(ctx.get?.('openvulcanControl')?.modelAccounts.get(), id)
 }
 
+export function mediaAccountChoice(ctx: Context, key: string) {
+  return ctx.get?.('openvulcanControl')?.mediaAccountChoices?.get()[key] || undefined
+}
+
 export function mediaDefaults(ctx: Context) {
   const preferences = ctx.get?.('openvulcanControl')?.mediaPreferences.get() ?? {}
   return { ...nativeMediaDefaults(ctx.settings.describe({ redactSecrets: true }), ctx.get?.('textToSpeech')?.snapshot().selected),
