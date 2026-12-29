@@ -28,6 +28,11 @@ export function library(data: Catalog): Row[] {
   return rows
 }
 
+export function canPrepare(skill: Pick<Skill, 'enabled' | 'official' | 'tools'>) {
+  return skill.enabled && !skill.official &&
+    skill.tools.some(tool => !tool.host && (tool.runtime === 'node' || tool.runtime === 'python'))
+}
+
 export function hasStatus({ skill }: Row, status: Status) {
   switch (status) {
     case 'allStates': return true

@@ -98,7 +98,9 @@ export function manage(ctx, store, refresh, standalone, runtime) {
                 const record = store.find(state, input.id)
                 if (!record.enabled || record.source.kind === 'official') throw new Error('Expected an enabled runtime skill.')
                 const pkg = { record, ...await store.open(record) }
-                for (const language of Object.keys(pkg.manifest.runtimes)) {
+                const managed = Object.entries(pkg.manifest.runtimes ?? {}).filter(([, spec]) => spec.dependencies !== 'host')
+                if (!managed.length) throw new Error('This skill has no managed runtime to prepare.')
+                for (const [language] of managed) {
                   await runtime.environments.resolve(pkg, language, state.registry, signal, plan)
                 }
               } else if (input.action === 'checkRelease') {

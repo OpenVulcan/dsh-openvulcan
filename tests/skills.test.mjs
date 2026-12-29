@@ -128,6 +128,34 @@ test('dependency preparation uses the configured runtime sources and streams the
   assert.equal(events.at(-1).phase, 'refresh')
 })
 
+test('prepare skips host languages without disturbing managed runtime downloads', async t => {
+  const { ctx, submit } = managementHost(t)
+  const runtimes = { python: { dependencies: 'host', host: 'dsh' }, node: { dependencies: 'locked' } }
+  const record = { id: 'test.mixed', enabled: true, source: { kind: 'local' } }
+  const store = {
+    state: async () => ({ skills: { [record.id]: record } }),
+    find: (state, id) => state.skills[id],
+    open: async () => ({ manifest: { runtimes } }),
+    forRegistry: () => store,
+    official: async () => [],
+  }
+  const prepared = []
+  manage(ctx, store, async () => [], undefined, { environments: {
+    async resolve(pkg, language) {
+      assert.notEqual(pkg.manifest.runtimes[language].dependencies, 'host')
+      prepared.push(language)
+    },
+  } })
+  const prepare = () => submit({ action: 'prepare', id: record.id })
+  assert.equal((await prepare()).status, 200)
+  assert.deepEqual(prepared, ['node'])
+  runtimes.node = { dependencies: 'host', host: 'dsh' }
+  assert.equal((await prepare()).status, 409)
+  runtimes.python = { dependencies: 'none' }
+  assert.equal((await prepare()).status, 200)
+  assert.deepEqual(prepared, ['node', 'python'])
+})
+
 test('official installs and pinned updates stream real bytes before the archive finishes', { timeout: 5000 }, async t => {
   const { ctx, submit } = managementHost(t)
   const store = new ManagedSkills([], await temporary(t))

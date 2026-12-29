@@ -5,7 +5,7 @@ import { resourceName, service, Sources } from './sources.tsx'
 import type { SkillText } from './locales.ts'
 import genericIcon from 'vulcanskills/assets/default.png'
 import codekitIcon from 'vulcanskills/assets/codekit.png'
-import { hasStatus, library, states, type Origin, type Row, type Status } from './library.ts'
+import { canPrepare, hasStatus, library, states, type Origin, type Row, type Status } from './library.ts'
 import { progressType, readSkillResponse, type InstallProgress } from './progress.ts'
 import styles from './page.css'
 
@@ -144,7 +144,7 @@ function Entry({ row, t, submit, disabled, progress }: {
     {(skill?.error || item?.error) && <p role="alert">{skill?.error || item?.error}</p>}
     {skill && expanded && <div className="ov-sk-details">
       <div className="ov-sk-actions">
-        {enabled && !item?.host && !tools.some(tool => tool.host) && tools.some(tool => tool.runtime === 'node' || tool.runtime === 'python') &&
+        {canPrepare(skill) &&
           <button type="button" disabled={disabled} onClick={() => submit({ action:'prepare', id })}>{t('prepare')}</button>}
         {tools.length > 1 && <label>{t('all')} <ModeSelect label={t('all')} {...{ mode, t, guide, disabled }}
           change={mode => submit({ action: 'packageMode', id, mode })} /></label>}
