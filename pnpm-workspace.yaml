@@ -1,9 +1,5 @@
 packages:
   - packages/openvulcan
-# Keep builds reproducible until the matching VulcanSkills runtime is published.
-# 运行时发布前固定本轮变更，升级 VulcanSkills 后移除补丁。
-patchedDependencies:
-  vulcanskills@0.1.2: patches/vulcanskills@0.1.2.patch
 allowBuilds:
   esbuild: true
   protobufjs: false
@@ -88,4 +84,4 @@ minimumReleaseAgeExclude:
   - '@deepseek-ai/dsh-storage-domain@0.4.0-rc.1'
   - '@deepseek-ai/dsh-storage@0.4.0-rc.1'
   - '@deepseek-ai/dsh-workspace@0.4.0-rc.1'
-  - 'vulcanskills@0.1.2'
+  - 'vulcanskills@0.1.3'
