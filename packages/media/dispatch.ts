@@ -10,7 +10,7 @@ import { boundedBody, downloadMedia, inputLimit, jsonLimit, resourceLimit } from
 import { imageFiles } from './access.ts'
 import { stepCharacters, asrPath, transcript } from './stepfun.ts'
 import { apiKey, type Resolved } from './local.ts'
-import { qwenCharacters, tokenPlanBase } from './qwen.ts'
+import { qwenCharacters, qwenBase } from './qwen.ts'
 
 type Params = Record<string, unknown>
 function read(value: unknown, path?: string): unknown {
@@ -40,6 +40,8 @@ function fileName(path: unknown, format: FileType) {
 export function matchesMedia(data: Buffer, format: FileType) {
   const at = (value: string, offset = 0) => data.toString('latin1', offset, offset + value.length) === value
   switch (format) {
+    case 'glb': return data.length >= 20 && at('glTF') && data.readUInt32LE(4) === 2 &&
+      data.readUInt32LE(8) === data.length && at('JSON', 16)
     case 'png': return at('\x89PNG\r\n\x1a\n')
     case 'jpg': return at('\xff\xd8\xff')
     case 'webp': return at('RIFF') && at('WEBP', 8)
@@ -73,10 +75,10 @@ export async function dispatch(ctx: Context, resolved: Resolved, params: Params,
   const { account, rule } = resolved
   if (!account || !exec.agent || exec.host !== undefined) throw new Error('Select an active local media account.')
   const vars = variables(rule, params)
-  const base = resolved.tokenPlan ? tokenPlanBase(account) : account.origin + account.basePath
-  if (!base) throw new Error('Token Plan media service unavailable.')
-  if (resolved.tokenPlan && rule.action === 'speech' && String(params.prompt).length > qwenCharacters) {
-    throw new Error('Token Plan text exceeds ' + qwenCharacters + ' characters.')
+  const base = resolved.dashScope ? qwenBase(account) : account.origin + account.basePath
+  if (!base) throw new Error('DashScope media service unavailable.')
+  if (resolved.dashScope && rule.action === 'speech' && String(params.prompt).length > qwenCharacters) {
+    throw new Error('DashScope text exceeds ' + qwenCharacters + ' characters.')
   }
   if (resolved.stepAudio && rule.action === 'speech' && String(params.prompt).length > stepCharacters) {
     throw new Error('StepAudio text exceeds ' + stepCharacters + ' characters.')
@@ -108,7 +110,8 @@ export async function dispatch(ctx: Context, resolved: Resolved, params: Params,
     const headers: Record<string, string> = rule.auth === 'bearer' ? { Authorization: 'Bearer ' + key } : { [rule.auth]: key }
     const sse = resolved.stepAudio && path === asrPath
     if (sse) headers.Accept = 'text/event-stream'
-    if (resolved.tokenPlan && payload && rule.poll) headers['X-DashScope-Async'] = 'enable'
+    if (resolved.dashScope && payload && rule.poll) headers['X-DashScope-Async'] = 'enable'
+    if (resolved.dashScope && (rule.action === 'transcribe' || rule.action === 'audio_read')) headers['X-DashScope-SSE'] = 'disable'
     if (resolved.rhythmVideo && payload && rule.model !== 'wan3.0-video') headers['Idempotency-Key'] = randomUUID()
     if (typeof payload === 'string') headers['Content-Type'] = 'application/json'
     check()

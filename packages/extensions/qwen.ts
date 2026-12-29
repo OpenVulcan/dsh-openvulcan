@@ -5,7 +5,7 @@ import { SpeechSynthesisError } from '@deepseek-ai/dsh-text-to-speech'
 import type { SynthesisProvider, SynthesisProviderId } from '@deepseek-ai/dsh-text-to-speech/types'
 import { downloadMedia } from '../media/minimax.ts'
 import { qwenCharacters, qwenGeneration, qwenRate, qwenSeconds, qwenSpeech,
-  qwenSynthesis, qwenTranscription, qwenVoices } from '../media/qwen.ts'
+  qwenSynthesis, qwenTranscription, voicesFor } from '../media/qwen.ts'
 import { boundedJSON, object } from './http.ts'
 
 type Authorize = () => Promise<{ base: string; key: string }>
@@ -17,11 +17,11 @@ async function request(authorize: Authorize, path: string, body: object, signal:
     signal: AbortSignal.any([signal, AbortSignal.timeout(120_000)]) })
   if (!response.ok) {
     await response.body?.cancel()
-    throw new Error('Token Plan speech request rejected.')
+    throw new Error('DashScope speech request rejected.')
   }
   const data = await boundedJSON(response)
   if (!object(data) || !object(data.output) || JSON.stringify(data.output).includes(key)) {
-    throw new Error('Invalid Token Plan speech response.')
+    throw new Error('Invalid DashScope speech response.')
   }
   return data.output
 }
@@ -42,19 +42,20 @@ export function qwenRecognizer(id: string, name: string, model: string, authoriz
         return { text: data.text, audioSeconds: seconds, inferenceSeconds: (performance.now() - started) / 1000 }
       } catch {
         signal.throwIfAborted()
-        throw new SpeechTranscriptionError('service-error', 'Token Plan transcription did not complete.')
+        throw new SpeechTranscriptionError('service-error', 'DashScope transcription did not complete.')
       }
     },
   }
 }
 
 export function qwenSpeaker(id: string, name: string, model: string, authorize: Authorize): SynthesisProvider {
+  const qwenVoices = voicesFor(model)
   return { info: { id: id as SynthesisProviderId, name, location: 'cloud', voices: qwenVoices,
     audio: { encoding: 'pcm-s16le', sampleRate: qwenRate }, maxCharacters: qwenCharacters },
     async *synthesize(input, signal) {
       signal.throwIfAborted()
       if (!qwenVoices.includes(input.voice) || !input.text.trim() || input.text.length > qwenCharacters) {
-        throw new SpeechSynthesisError('text-rejected', 'Invalid Token Plan speech input.')
+        throw new SpeechSynthesisError('text-rejected', 'Invalid DashScope speech input.')
       }
       try {
         const body = qwenSynthesis(model, input.text, input.voice, 'pcm')
@@ -68,7 +69,7 @@ export function qwenSpeaker(id: string, name: string, model: string, authorize: 
         yield pcm
       } catch {
         signal.throwIfAborted()
-        throw new SpeechSynthesisError('service-error', 'Token Plan speech did not complete.')
+        throw new SpeechSynthesisError('service-error', 'DashScope speech did not complete.')
       }
     },
   }

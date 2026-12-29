@@ -10,6 +10,9 @@ export const mediaIcons: Record<MediaNode, string> = {
   audio_read: 'M3 10v4m4-7v10m5-14v18m5-14v10m4-7v4',
   image_gen: 'M12 4H3v16h17v-9M3 17l5-5 4 4 3-3 5 5M18 2v6m-3-3h6',
   video_gen: 'M3 6h12v12H3Zm12 4 6-3v10l-6-3',
+  audio_gen: 'M3 10v4m4-8v12m4-15v18m4-9v6m4-5v2M18 2v8m-4-4h8',
+  music_gen: 'M9 18V5l12-2v13M9 18a3 3 0 1 1-3-3h3m12 1a3 3 0 1 1-3-3h3',
+  model_3d: 'M12 2 3 7v10l9 5 9-5V7ZM3 7l9 5 9-5m-9 5v10',
   speech: 'M3 9h4l5-4v14l-5-4H3Zm13 0q3 3 0 6m3-9q5 6 0 12',
   transcribe: 'M9 6a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0Zm-3 6a6 6 0 0 0 12 0m-6 6v3M9 21h6',
 }

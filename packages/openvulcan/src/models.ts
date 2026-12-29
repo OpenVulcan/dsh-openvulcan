@@ -2,6 +2,7 @@ import type {} from '@deepseek-ai/dsh-settings'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 import type { Context } from '@deepseek-ai/cordis'
 import { localRoutes } from '../../media/local.ts'
+import { utilityService } from '../../media/utilities.ts'
 import { mediaSkills } from '../../media/skills.ts'
 import { mediaList, selectedMedia } from '../../media/list.ts'
 import { installCapabilitySkills } from '../../media/capabilities.ts'
@@ -28,6 +29,9 @@ export function apply(ctx: Context) {
   let refresh: (() => void) | undefined
   let listMedia: ((support: boolean) => Promise<MediaProvider[]>) | undefined
   const catalog = installCatalog(ctx, () => { refresh?.(); plans?.refresh() }, async support => listMedia?.(support) ?? [])
+  ctx.inject(['credentials', 'settings'], child => {
+    child.provide('openvulcanUtilities', utilityService(child, catalog))
+  })
   ctx.inject(['credentials', 'settings', 'fs', 'workingDirectory', 'sandboxPolicy'], child => {
     const media = () => catalogMedia(catalog, config.mediaExcluded.get(), config.mediaPreferences.get())
     const { register, invalidate } = child.openvulcanToolbox

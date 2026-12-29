@@ -17,7 +17,7 @@ const families = [
   { id: 'moonshotai', name: 'Moonshot AI', entries: ['moonshotai', 'moonshotai-cn', 'kimi-coding'] },
   { id: 'opencode', name: 'OpenCode', entries: ['opencode', 'opencode-go'] },
   { id: 'qwen-token-plan', name: 'Qwen', entries: ['qwen-token-plan', 'qwen-token-plan-cn',
-    'qwen-token-plan-individual', 'qwen-token-plan-individual-cn'] },
+    'qwen-token-plan-individual', 'qwen-token-plan-individual-cn', 'modelstudio'] },
   { id: 'xiaomi', name: 'Xiaomi', entries: ['xiaomi', 'xiaomi-token-plan-ams', 'xiaomi-token-plan-cn', 'xiaomi-token-plan-sgp'] },
   { id: 'zai', name: 'Z.AI', entries: ['zai', 'zai-coding-cn'] },
 ]

@@ -4,6 +4,9 @@ import type { MediaChoice } from './list.ts'
 import { operations, type Operation } from './manifest.ts'
 
 export const capabilities = {
+  audio_gen: { name: 'openvulcan-audio-gen', description: 'Generate sound effects, ambient audio or dialogue from a text prompt with a selected external audio model.' },
+  music_gen: { name: 'openvulcan-music-gen', description: 'Create original music from a prompt with a selected external music model.' },
+  model_3d: { name: 'openvulcan-3d-gen', description: 'Generate a 3D asset from a text description and save it as a GLB file.' },
   image_gen: { name: 'openvulcan-image-gen', description: 'Generate images from text or reference images, or edit an existing image.' },
   video_gen: { name: 'openvulcan-video-gen', description: 'Generate a video from text, an initial frame or reference images, or check a video job.' },
   speech: { name: 'openvulcan-speech-gen', description: 'Synthesize speech or narration from text and save an audio file.' },

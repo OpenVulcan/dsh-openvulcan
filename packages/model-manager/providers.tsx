@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { studioId, studioOrigin, workspacePattern } from '../accounts/studio.ts'
 import type { SettingsNamespaceView } from '@deepseek-ai/dsh-settings/types'
 import type { AccountDirectory, AccountSource } from '../accounts/contracts.ts'
 import { platformId, isStepPlan, signInMethod } from '../accounts/contracts.ts'
@@ -44,6 +45,7 @@ export function Providers(props: Props) {
   const [query, search] = useState('')
   const [label, setLabel] = useState('')
   const [key, setKey] = useState('')
+  const [workspace, setWorkspace] = useState('')
   const [failed, fail] = useState(false)
   const [adding, add] = useState(props.account)
   const source = info?.sources.find(s => s.id === target)
@@ -53,6 +55,8 @@ export function Providers(props: Props) {
   const method = managed && signInMethod(managed)
   const login = managed && (!managed.key || authorize) ? method : undefined
   const requiresKey = managed?.key && !login
+  const studio = managed?.id === studioId
+  const missing = (requiresKey && !key.trim()) || (studio && !workspacePattern.test(workspace.trim()))
   const chat = !managed && target === planId
   const row = target ? profiles.get(target) : undefined
   // Freeze the form's settings revision when the user selects an entry.
@@ -123,6 +127,7 @@ export function Providers(props: Props) {
     track(undefined)
     setLabel('')
     setKey('')
+    setWorkspace('')
     setAuthorize(false)
     fail(false)
   }
@@ -198,13 +203,13 @@ export function Providers(props: Props) {
         {t('retry')}</button></p>}
     </fieldset> : managed ? <form className="ov-editor ov-add-account" onSubmit={async e => {
       e.preventDefault()
-      if (busy || !label.trim() || (requiresKey && !key.trim())) return
+      if (busy || !label.trim() || missing) return
       lock(true)
       fail(false)
       try {
         const request = accounts({ action: 'add', provider: managed.id, binding: managed.binding,
           ...(managed.id === planId && { owner: planOwner, language: t('languageTag') }),
-          label, method: login, key: requiresKey ? key : undefined })
+          label, method: login, key: requiresKey ? key : undefined, workspaceId: studio ? workspace.trim() : undefined })
         setKey('')
         const next = await request
         if (managed.id === planId) {
@@ -226,7 +231,8 @@ export function Providers(props: Props) {
       } catch { fail(true) }
       finally { lock(false) }
     }}>
-      <p>{managed.endpoint}</p>
+      <p>{studio ? (workspacePattern.test(workspace.trim()) ? studioOrigin(workspace.trim()) :
+        'https://{WorkspaceId}.cn-beijing.maas.aliyuncs.com') : managed.endpoint}</p>
       {managed.key && method && <div className="ov-actions ov-methods">
         <button type="button" disabled={busy} aria-pressed={!authorize} onClick={() => setAuthorize(false)}>{t('accountKey')}</button>
         <button type="button" disabled={busy} aria-pressed={authorize} onClick={() => { setAuthorize(true); setKey('') }}>
@@ -238,12 +244,16 @@ export function Providers(props: Props) {
         <input autoComplete="off" value={label} onChange={e => setLabel(e.target.value)}
           required maxLength={48} disabled={busy} />
       </label>
+      {studio && <label>{t('studioWorkspace')}
+        <input autoComplete="off" required placeholder="ws-…" pattern={workspacePattern.source} value={workspace}
+          onChange={e => setWorkspace(e.target.value.trim())} disabled={busy} />
+      </label>}
       {requiresKey && <label>{t('accountKey')}
         <input type="password" autoComplete="off" required value={key}
           onChange={e => setKey(e.target.value)} disabled={busy} />
       </label>}
       <div className="ov-actions">
-        <button className="ov-primary" type="submit" disabled={busy || !label.trim() || (requiresKey && !key.trim())}>
+        <button className="ov-primary" type="submit" disabled={busy || !label.trim() || missing}>
           {t(login || managed.id === planId ? 'accountContinue' : 'addAccount')}</button>
       </div>
       {failed ? <p role="alert">{t('accountFail')}</p> :

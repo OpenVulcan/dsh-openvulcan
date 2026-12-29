@@ -41,7 +41,7 @@ import tokenrhythm from './icons/tokenrhythm.svg'
 // Bundle vetted icons locally. Never load provider-supplied markup or remote URLs.
 // 内置经过核对的本地图标，不加载供应商传入的标记或远程地址。
 const icons: Record<string, string> = { openai, [codexId]: codex, deepseek, anthropic, google,
-  'google-vertex': vertex, moonshotai, minimax, qwen, 'qwen-token-plan': qwen, xiaomi, xai, zai,
+  'google-vertex': vertex, moonshotai, minimax, qwen, 'qwen-token-plan': qwen, modelstudio: qwen, xiaomi, xai, zai,
   'opencode-go': go, 'cloudflare-ai-gateway': cloudflare, 'cloudflare-workers-ai': cloudflare,
   openrouter, tavily, stepfun, typesafe, tokenrhythm, 'open-design': design,
   'amazon-bedrock': amazonBedrock, 'ant-ling': antLing, azure, baseten, cerebras, cloudflare,

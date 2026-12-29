@@ -88,6 +88,7 @@ export interface AccountRow {
   id: string
   provider: string
   label: string
+  workspaceId?: string
   ready: boolean
   blocked: boolean
   hasKey?: boolean

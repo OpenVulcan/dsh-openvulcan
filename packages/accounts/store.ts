@@ -4,11 +4,13 @@ import { randomUUID } from 'node:crypto'
 import { object } from '../provider-chatgpt/protocol.ts'
 import { planId } from '../provider-chatgpt/contracts.ts'
 import { platformKey } from './deepseek.ts'
+import { studioId, studioWorkspace } from './studio.ts'
 import { accountPrefix, originalScope, platformId, type AccountSource } from './contracts.ts'
 
 type Store = Pick<CredentialProvider, 'listRecords' | 'readRecord' | 'deleteRecord' | 'modifyRecord'>
 
 export interface Profile {
+  workspaceId?: string
   id: string
   provider: string
   label: string
@@ -31,11 +33,13 @@ function saved(id: string, record: CredentialRecord | undefined) {
   const { version, provider, binding, name, auth } = record.payload
   if (version !== 1 || typeof provider !== 'string' || !provider || typeof binding !== 'string' ||
     (auth !== undefined && (!object(auth) || (auth.type !== 'api_key' && auth.type !== 'oauth')))) throw new Error('Invalid account.')
-  return { profile: { id, provider, binding, label: label(name) }, auth: auth as Credential | undefined }
+  const workspace = provider === studioId ? { workspaceId: studioWorkspace(record.payload.workspaceId) } : {}
+  return { profile: { id, provider, binding, label: label(name), ...workspace }, auth: auth as Credential | undefined }
 }
 
 function pack(row: Profile, auth?: Credential): CredentialRecord {
   return { kind: 'grant', payload: { version: 1, name: row.label, provider: row.provider, binding: row.binding,
+    ...(row.provider === studioId && { workspaceId: studioWorkspace(row.workspaceId) }),
     ...(auth && { auth: JSON.parse(JSON.stringify(auth)) }) } }
 }
 

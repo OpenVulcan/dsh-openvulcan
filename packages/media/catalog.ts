@@ -8,7 +8,8 @@ import { gateways } from '../accounts/services.ts'
 import { mediaAccounts, type Resolved } from './local.ts'
 import { tavilyAccounts } from '../extensions/tavily.ts'
 import { mediaKey, mediaSpecs, miniMaxOffers } from './minimax.ts'
-import { tokenPlanBase } from './qwen.ts'
+import { qwenBase } from './qwen.ts'
+import { studioId } from '../accounts/studio.ts'
 import { rhythmAccount } from './tokenrhythm.ts'
 import { builtinProviders } from '@earendil-works/pi-ai/providers/all'
 
@@ -87,21 +88,21 @@ export async function mediaProviders(ctx: Context, catalog: Pick<Catalog, 'provi
     for (const entry of qwen.media) {
       const service = services.find(s => s.id === entry.providerId)
       if (!service) continue
-      const accounts = (await mediaAccounts(ctx, catalog, entry.providerId)).filter(tokenPlanBase)
+      const accounts = (await mediaAccounts(ctx, catalog, entry.providerId)).filter(qwenBase)
         .map(({ account, label }) => ({ account, label }))
       for (const model of entry.models) add(entry.providerId, service.name,
         { ...empty, ...model, accounts, key: mediaKey(entry.providerId, model), operation: model.action }, accounts.length > 0)
     }
   }
   const services = gateways(catalog)
-  for (const owner of ['stepfun', 'tokenrhythm']) {
+  for (const owner of ['stepfun', 'tokenrhythm', studioId]) {
     const doc = catalog.provider(owner)
     if (doc?.provider !== owner) continue
     for (const entry of doc.media ?? []) {
       const service = services.find(s => s.owner === owner && s.id === entry.providerId)
       if (!service) continue
       const accounts = (await mediaAccounts(ctx, catalog, service.id)).filter(a =>
-        owner === 'tokenrhythm' ? rhythmAccount(a) : a.source.gateway?.owner === owner)
+        owner === 'tokenrhythm' ? rhythmAccount(a) : owner === studioId ? qwenBase(a) : a.source.gateway?.owner === owner)
         .map(({ account, label }) => ({ account, label }))
       for (const model of entry.models) add(service.id, service.name,
         { ...empty, ...model, accounts, key: mediaKey(service.id, model), operation: model.action }, accounts.length > 0)

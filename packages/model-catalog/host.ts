@@ -7,6 +7,7 @@ import type {} from '@deepseek-ai/dsh-experimental-speech-to-text'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { applyManifest, localInfo } from '../media/local.ts'
+import { utilityChoices } from '../media/utilities.ts'
 import type { MediaProvider } from '../media/catalog.ts'
 import { planId } from '../provider-chatgpt/contracts.ts'
 import { Catalog, type Index, type Snapshot } from './runtime.ts'
@@ -71,6 +72,9 @@ export function installCatalog(ctx: Context, onChange: () => void, media: (suppo
           const raw = await request.text()
           if (Buffer.byteLength(raw) > maxImportBytes) return new Response(null, { status: 413 })
           const body = JSON.parse(raw)
+          if (body.action === 'utility-models') {
+            return Response.json(await utilityChoices(child, catalog), { headers: { 'Cache-Control': 'no-store' } })
+          }
           if (body.action === 'voice-providers') {
             return Response.json(voiceProviders(child), { headers: { 'Cache-Control': 'no-store' } })
           }

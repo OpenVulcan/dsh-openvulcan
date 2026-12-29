@@ -481,6 +481,7 @@ for (const { gateway } of services) {
 let requests = 0
 for (const service of services) {
   const row = { id: 'ov-account-' + service.id, label: 'Work', provider: service.id, binding: service.binding }
+  if (service.id === 'modelstudio') row.workspaceId = 'ws-qa'
   const key = 'key-' + service.id
   // Browser approval on Step Plan yields an API key, unlike an OpenDesign account grant.
   // Step Plan 网页授权发放 API 密钥，OpenDesign 账号则持有专属授权凭据。
@@ -517,7 +518,9 @@ for (const service of services) {
       assert.equal(r.headers.get('x-goog-api-key'), key)
     } else {
       assert(suffix)
-      assert.equal(r.url.split('?')[0], service.gateway.baseURL + root + suffix, route)
+      const base = service.id === 'modelstudio'
+        ? 'https://ws-qa.cn-beijing.maas.aliyuncs.com/compatible-mode/v1' : service.gateway.baseURL
+      assert.equal(r.url.split('?')[0], base + root + suffix, route)
       assert.equal(r.body.model, model.id, route)
       assert(r.body.stream, route)
       assert.equal(r.headers.get('authorization'), 'Bearer ' + key, route)

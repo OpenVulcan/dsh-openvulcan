@@ -3,6 +3,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { credentialKey, credentialRef, isCredentialRefName, normalizeApiKey } from '@deepseek-ai/dsh-credentials'
 import { sources, type Source } from '../accounts/native.ts'
 import { officialId } from '../accounts/deepseek.ts'
+import { studioId, studioOrigin } from '../accounts/studio.ts'
 import { accountRecords, isolated, type Profile } from '../accounts/store.ts'
 import { mediaAccountEnabled } from './access.ts'
 import { section } from '../core/catalog.ts'
@@ -14,7 +15,7 @@ type CatalogSource = Pick<Catalog, 'info'>
 interface Binding { key: string; binding: string }
 interface Stored { manifest: LocalInfo['manifest']; bindings: Record<string, Binding> }
 export interface Account extends Target { source: Source; profile?: Profile; binding: string }
-export interface Resolved { stepAudio?: true; tokenPlan?: true; rhythmVideo?: true; rule: Rule; key: string; account?: Account }
+export interface Resolved { stepAudio?: true; dashScope?: true; rhythmVideo?: true; rule: Rule; key: string; account?: Account }
 
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 function snapshot(ctx: Context) {
@@ -73,7 +74,9 @@ export async function mediaAccounts(ctx: Context, catalog: CatalogSource, provid
       if (!mediaAccountEnabled(ctx, profile.id)) continue
       const auth = await isolated(ctx.credentials, profile).read(profile.id)
       if (auth?.type === 'api_key' && typeof auth.key === 'string' && normalizeApiKey(auth.key).ok) {
-        result.push({ ...common, profile, account: profile.id, label: profile.label })
+        const studio = source.gateway?.owner === studioId ? studioOrigin(profile.workspaceId) : undefined
+        result.push({ ...common, profile, account: profile.id, label: profile.label,
+          ...(studio && { origin: studio, binding: hash([binding, studio]) }) })
       }
     }
   }

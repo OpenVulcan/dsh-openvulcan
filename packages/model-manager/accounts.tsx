@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { studioOrigin } from '../accounts/studio.ts'
 import { accountPath, platformId, isStepPlan, type AccountDirectory, type AccountRow, type AccountSource, type Challenge } from '../accounts/contracts.ts'
 import { commitProfile, removeProfile, type ModelRemote, type Profile } from '../harness/providers.ts'
 import { planId } from '../provider-chatgpt/contracts.ts'
@@ -316,6 +317,9 @@ function AccountCard({ entry, info, base, current, disabled, title, profile, rem
         detach={canDetach ? () => open('detach') : undefined} remove={canRemove ? () => open('remove') : undefined} />}
     </div>
     {email && <div className="ov-account-identity" title={email}>{email}</div>}
+    {row?.workspaceId && <div className="ov-account-identity" title={studioOrigin(row.workspaceId)}>
+      {t('studioWorkspace')} · {row.workspaceId}
+    </div>}
     <AccountUsage state={usage} t={t} spec={spec} source={base}>
       {personal && base && info && <>
         <UsageLogin id={id} binding={base.binding} info={info} state={usage} t={t} disabled={locked} run={run} />
@@ -344,7 +348,9 @@ function AccountCard({ entry, info, base, current, disabled, title, profile, rem
     {editor && <AccountDialog t={t} busy={locked} close={() => open()}
       title={editor === 'rename' ? renameTitle : t(actionLabel) + ' · ' + name}>
       {editor === 'credential' && <fieldset className="ov-card-controls" disabled={locked}>
-        {base?.endpoint && !row?.blocked && <small className="ov-endpoint">{base.endpoint}</small>}
+        {base?.endpoint && !row?.blocked && <small className="ov-endpoint">
+          {row?.workspaceId ? studioOrigin(row.workspaceId) : base.endpoint}
+        </small>}
         {chat ? <AccountControls t={t} plan={plan} /> : row && info &&
           <ExtraAccess row={row} info={info} source={base} run={run} t={t} />}
         {!chat && !row?.blocked && !acceptsKey && !canSignIn && <p>{t('externalCredential')}</p>}

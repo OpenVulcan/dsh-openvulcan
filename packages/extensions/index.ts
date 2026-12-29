@@ -12,7 +12,8 @@ import { tokenPlanRegion, type Catalog, type MediaEntry } from '../model-catalog
 import { tavilyAccounts, tavilyProvider } from './tavily.ts'
 import { miniMaxSearch } from './search.ts'
 import { mediaAccounts, apiKey, type Account } from '../media/local.ts'
-import { tokenPlanBase } from '../media/qwen.ts'
+import { qwenBase } from '../media/qwen.ts'
+import { studioId } from '../accounts/studio.ts'
 import { qwenSpeaker, qwenRecognizer } from './qwen.ts'
 import { stepSpeaker, stepRecognizer } from './stepfun.ts'
 import { miniMaxSpeaker } from './speech.ts'
@@ -42,12 +43,12 @@ export function installNativeExtensions(ctx: Context, catalog: ExtensionCatalog,
     const wanted = new Map<string, { owner: Context; title?: string; mount(): () => void | Promise<void> }>()
     const entries = catalog.info().providers.flatMap(p => p.installed?.media ?? [])
     for (const entry of entries) {
-      const qwen = tokenPlanRegion(entry.providerId)
+      const qwen = entry.providerId === studioId || tokenPlanRegion(entry.providerId)
       if (entry.providerId.startsWith('stepfun-') || qwen) {
         const provider = entry.providerId
         const active = entry.models.filter(m => (m.action === 'speech' || m.action === 'transcribe') && selected(provider, m))
         if (!active.length) continue
-        const speechBase = (a: Account) => qwen ? tokenPlanBase(a)
+        const speechBase = (a: Account) => qwen ? qwenBase(a)
           : a.source.gateway?.owner === 'stepfun' ? a.origin + a.basePath : undefined
         const speaker = qwen ? qwenSpeaker : stepSpeaker
         const recognizer = qwen ? qwenRecognizer : stepRecognizer

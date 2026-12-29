@@ -3,6 +3,7 @@ import type { Visibility } from '../core/catalog.ts'
 import { tokenPlanRegion, type Catalog, type MediaEntry } from '../model-catalog/runtime.ts'
 import { mediaAccounts, type Account, type Resolved } from './local.ts'
 import { mediaKey } from './minimax.ts'
+import { studioId, studioOrigin, studioPath } from '../accounts/studio.ts'
 import type { Rule, Target } from './manifest.ts'
 
 // Token Plan uses a separate regional DashScope API. Never redirect a custom profile's key.
@@ -19,10 +20,22 @@ export function tokenPlanBase(account: Account) {
   return endpoints[region][1] + '/api/v1/'
 }
 
+export function qwenBase(account: Account) {
+  if (account.provider !== studioId) return tokenPlanBase(account)
+  if (account.source.gateway?.owner !== studioId || account.source.id !== studioId ||
+    account.basePath !== studioPath + '/' || !account.profile || account.profile.id !== account.account ||
+    account.profile.provider !== studioId || account.origin !== studioOrigin(account.profile.workspaceId)) return
+  return account.origin + '/api/v1/'
+}
+
 export const qwenGeneration = 'services/aigc/multimodal-generation/generation'
 export const qwenSpeech = 'services/audio/tts/SpeechSynthesizer'
 export const qwenRate = 24000
 export const qwenVoices = ['longanhuan_v3.6', 'longanlingxin']
+export function voicesFor(model: string) {
+  return model.startsWith('qwen-audio-3.1-tts-')
+    ? ['longanhuan_v3.1', 'longanlingxin_v3.1', 'longanfengyue_v3.1', 'xunanchuan_v3.1'] : qwenVoices
+}
 export const qwenSeconds = 300
 export const qwenCharacters = 500
 
@@ -36,6 +49,8 @@ export function qwenSynthesis(model: string, text: string, voice: string, format
 }
 
 type Model = MediaEntry['models'][number]
+const poll = { job: 'output.task_id', path: 'tasks/{id}', state: 'output.task_status', done: 'SUCCEEDED',
+  failed: ['FAILED', 'CANCELED', 'UNKNOWN'] }
 export function qwenRule(account: Target, model: Model): Rule {
   const { action, id, name } = model
   const base = { provider: account.provider, account: account.account, action, model: id, name,
@@ -44,7 +59,21 @@ export function qwenRule(account: Target, model: Model): Rule {
     case 'transcribe': return { ...base, path: qwenGeneration, body: qwenTranscription(id, '$file'),
       file: { format: 'wav', encoding: 'data-url' }, result: { type: 'text', field: 'output.text' } }
     case 'speech': return { ...base, path: qwenSpeech, body: qwenSynthesis(id, '$prompt', '$option.voice', 'mp3'),
-      options: { voice: qwenVoices }, result: { type: 'url', field: 'output.audio.url', format: 'mp3' } }
+      options: { voice: voicesFor(id) }, result: { type: 'url', field: 'output.audio.url', format: 'mp3' } }
+    case 'audio_read': return { ...base, path: qwenGeneration, file: { format: 'wav', encoding: 'data-url' },
+      body: { model: id, input: { messages: [{ role: 'user', content: [
+        { type: 'text', text: '$prompt' }, { type: 'input_audio', input_audio: { data: '$file', format: 'wav' } },
+      ] }] }, parameters: { incremental_output: false } },
+      result: { type: 'text', field: 'output.choices.0.message.content.0.text' } }
+    case 'audio_gen': return { ...base, path: qwenSpeech,
+      body: { model: id, input: { text_prompt: '$prompt', format: 'mp3' } },
+      result: { type: 'url', field: 'output.audio.url', format: 'mp3' } }
+    case 'music_gen': return { ...base, path: 'services/aigc/music-generation/music-synthesis', poll,
+      body: { model: id, input: { prompt: '$prompt' } },
+      result: { type: 'url', field: 'output.audio_url', format: 'mp3' } }
+    case 'model_3d': return { ...base, path: 'services/aigc/video-generation/3d-generation', poll,
+      body: { model: id, input: { prompt: '$prompt' }, parameters: { texture_quality: 'standard' } },
+      result: { type: 'url', field: 'output.results.0.model_url', format: 'glb' } }
     case 'image_gen': return { ...base, path: qwenGeneration,
       body: { model: id, input: { messages: [{ role: 'user', content: [{ text: '$prompt' }] }] },
         parameters: { size: '$option.size' } },
@@ -59,24 +88,24 @@ export function qwenRule(account: Target, model: Model): Rule {
           parameters: { resolution: '$option.resolution', duration: '$option.duration',
             ...(frame ? {} : { ratio: '$option.ratio' }) } },
         options: { resolution: ['720P', '1080P'], duration: [5, 10], ...(frame ? {} : { ratio: ['16:9', '9:16', '1:1'] }) },
-        poll: { job: 'output.task_id', path: 'tasks/{id}', state: 'output.task_status', done: 'SUCCEEDED',
-          failed: ['FAILED', 'CANCELED', 'UNKNOWN'] },
+        poll,
         result: { type: 'url', field: 'output.video_url', format: 'mp4' } }
     }
-    default: throw new Error('Unsupported Token Plan media action.')
+    default: throw new Error('Unsupported DashScope media action.')
   }
 }
 
 export async function qwenRoutes(ctx: Context, catalog: Pick<Catalog, 'info'>, flags: Visibility) {
   const routes: Resolved[] = []
-  const entries = catalog.info().providers.find(p => p.id === 'qwen')?.installed?.media ?? []
+  const entries = catalog.info().providers.flatMap(p =>
+    (p.id === 'qwen' || p.id === studioId) ? p.installed?.media ?? [] : [])
   for (const entry of entries) {
     const active = entry.models.filter(model => flags[mediaKey(entry.providerId, model)] === true)
     if (!active.length) continue
     for (const account of await mediaAccounts(ctx, catalog, entry.providerId)) {
-      if (!tokenPlanBase(account)) continue
+      if (!qwenBase(account)) continue
       for (const model of active) routes.push({ account, key: mediaKey(entry.providerId, model),
-        tokenPlan: true, rule: qwenRule(account, model) })
+        dashScope: true, rule: qwenRule(account, model) })
     }
   }
   return routes

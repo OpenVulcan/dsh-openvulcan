@@ -14,7 +14,8 @@ import { withLimits } from './services.ts'
 import { accountProfile, linkedNativeStore, nativeAccount, sources, type Source } from './native.ts'
 import { ProviderLogin } from './login.ts'
 import { platformId, platformKey, platformQuota, type PlatformLogin } from './deepseek.ts'
-import { accountRecords, add, isolated, label, newProfile, planKey, remove, rename, saveNew, setOriginalName, type Profile } from './store.ts'
+import { accountRecords, isolated, label, newProfile, planKey, remove, rename, saveNew, setOriginalName, type Profile } from './store.ts'
+import { studioId, studioWorkspace } from './studio.ts'
 
 interface Mounted {
   profile: Profile
@@ -61,7 +62,7 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
       source = { ...source, gateway: source.gateway && withLimits(source.gateway, limits),
         supplement: source.supplement && withLimits(source.supplement, limits) }
     }
-    const snapshot = JSON.stringify([source.config, source.gateway, source.supplement, source.reference, row.binding])
+    const snapshot = JSON.stringify([source.config, source.gateway, source.supplement, source.reference, row.binding, row.workspaceId])
     const previous = mounted.get(row.id)
     if (previous?.snapshot === snapshot) {
       if (previous.profile.label !== row.label) {
@@ -224,7 +225,9 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
           break
         }
         if (!value?.ok) throw new Error('Missing API key.')
-        const row = await add(store, source.id, source.binding, name(source.id), { type: 'api_key', key: value.value })
+        const row = newProfile(source.id, source.binding, name(source.id))
+        if (source.gateway?.owner === studioId) row.workspaceId = studioWorkspace(body.workspaceId)
+        await saveNew(store, row, { type: 'api_key', key: value.value })
         try { mount(row, source) }
         catch { unmount(row.id); await remove(store, row.id); throw new Error('Cannot mount account.') }
         rows.push(row)
@@ -346,7 +349,8 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
         const ready = !!item && (item.plan ? !!item.plan.subject : item.platform
           ? !!(await store.describeRecord(platformKey(row.id))).configured : !!auth)
         const planModels = item?.plan?.models.map(planListing)
-        return { id: row.id, provider: row.provider, label: row.label, ready, blocked: !item, planModels, hasKey: auth?.type === 'api_key' }
+          return { id: row.id, provider: row.provider, label: row.label, workspaceId: row.workspaceId,
+            ready, blocked: !item, planModels, hasKey: auth?.type === 'api_key' }
       })),
       pendingPlan, challenge: login.challenge, failed: login.failed, usageFailure: login.usageFailure,
     }

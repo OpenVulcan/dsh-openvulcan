@@ -31,6 +31,9 @@ export const Config = z.object({
   mediaPreferences: z.dict(z.string()).default({}).volatile(),
   mediaExcluded: z.dict(z.boolean()).default({}).volatile(),
   mediaAccountChoices: z.dict(z.string()).default({}).volatile(),
+  utilityModels: z.dict(z.object({
+    provider: z.string().required(), account: z.string().required(), model: z.string().required(),
+  })).default({}).volatile(),
   // Accept old profiles, but never use the old entry/model switches for discovery or execution.
   // 兼容旧配置。可用性和调用均不再读取两层媒体开关。
   mediaEntries: z.dict(z.boolean()).default({}).volatile(),
@@ -58,6 +61,7 @@ interface Control {
   mediaPreferences: { get(): Readonly<Record<string, string>> }
   mediaExcluded: { get(): Visibility }
   mediaAccountChoices: { get(): Readonly<Record<string, string>> }
+  utilityModels: { get(): Readonly<Record<string, import('../../media/utilities.ts').UtilityTarget>> }
   contextWindows: { get(): WindowPreferences }
   compactThreshold: { get(): number }
 }

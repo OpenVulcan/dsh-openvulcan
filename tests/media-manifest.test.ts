@@ -12,7 +12,9 @@ import { Context } from '@deepseek-ai/cordis'
 import { LocalFileSystem } from '@deepseek-ai/dsh-fs-local'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { CredentialRecord } from '@deepseek-ai/dsh-credentials'
-import { add, remove } from '../packages/accounts/store.ts'
+import { add, remove, newProfile, saveNew, rename } from '../packages/accounts/store.ts'
+import { studioWorkspace, studioOrigin, studioId } from '../packages/accounts/studio.ts'
+import { utilityService, type UtilityTarget } from '../packages/media/utilities.ts'
 import { sources } from '../packages/accounts/native.ts'
 import { section } from '../packages/core/catalog.ts'
 import { catalogMedia, mediaProviders } from '../packages/media/catalog.ts'
@@ -274,6 +276,161 @@ function publicDownloads(t: TestContext, files: Record<string, Buffer>) {
     syncBuiltinESMExports()
   })
 }
+
+async function studioFixture(t: TestContext) {
+  const { ctx, exec, home, flags } = await fixture(t)
+  const seed = seedCatalog()
+  const source = sources(ctx, seed).find(s => s.id === studioId)!
+  const accounts = await Promise.all(['alpha', 'beta'].map(async name => {
+    const row = { ...newProfile(studioId, source.binding, name), workspaceId: 'ws-' + name }
+    await saveNew(ctx.credentials, row, { type: 'api_key', key: 'fixture-' + name })
+    return row
+  }))
+  const targets: Record<string, UtilityTarget> = {}
+  const pinned: Record<string, string> = {}
+  const disabled: Record<string, boolean> = {}
+  const control = { ...ctx.get('openvulcanControl'), utilityModels: { get: () => targets },
+    mediaAccountChoices: { get: () => pinned }, modelAccounts: { get: () => disabled } }
+  Object.assign(ctx, { openvulcanControl: control, get: (name: string) => name === 'openvulcanControl' ? control : undefined })
+  const run = mediaSkills(ctx, seed, () => catalogMedia(seed, flags, {})).find(s => s.name === 'media_run')!
+  const list = () => run.help({}, 'full-access') as Promise<{ routes: {
+    id: string; action: string; model: string; account: string; output: string; file: string; prompt: boolean
+  }[] }>
+  return { ctx, source, seed, exec, home, flags, pinned, disabled, targets, list, run,
+    alpha: accounts[0]!, beta: accounts[1]!, utilities: utilityService(ctx, seed) }
+}
+
+test('Model Studio specialized models use the chosen account without AI access, implicit defaults or fallback', async t => {
+  const { ctx, source, exec, flags, disabled, targets, run, alpha, beta, utilities } = await studioFixture(t)
+  for (const invalid of ['', 'ws-a.b', 'ws-b/a', 'ws-@other', 'token-plan', 'ws-', 'ws-abc:8080']) {
+    assert.throws(() => studioWorkspace(invalid))
+  }
+  await rename(ctx.credentials, beta, 'second')
+  const choices = await utilities.list()
+  assert(choices.every(c => !source.gateway?.models.some(m => m.id === c.model)))
+  assert(!JSON.stringify(choices).includes('fixture-'))
+  assert.deepEqual(flags, {})
+  assert(!await run.available())
+  const first = choices.find(c => c.kind === 'embedding' && c.account === alpha.id)!
+  const second = choices.find(c => c.model === first.model && c.account === beta.id)!
+  assert.equal(second.label, 'second')
+  const { signal } = exec
+  const calls: string[] = []
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    const target = new URL(url)
+    const row = [alpha, beta].find(r => studioOrigin(r.workspaceId) === target.origin)!
+    assert.equal(new Headers(init.headers).get('Authorization'), 'Bearer fixture-' + row.label)
+    assert.equal(init.redirect, 'error')
+    calls.push(row.id)
+    const body = JSON.parse(String(init.body))
+    assert(choices.some(c => c.model === body.model && c.account === row.id))
+    if (target.pathname.endsWith('/embeddings')) {
+      assert.deepEqual(body.input, ['a', 'b'])
+      return Response.json({ data: [{ index: 1, embedding: [2] }, { index: 0, embedding: [1] }] })
+    }
+    if (target.pathname.endsWith('/text-rerank')) {
+      assert.deepEqual(body.input, { query: 'q', documents: ['a'] })
+      return Response.json({ output: { results: [{ index: 0, relevance_score: 0.8 }] } })
+    }
+    assert.equal(target.pathname, '/compatible-mode/v1/systemone')
+    assert.equal(body.questions.ok.type, 'noul')
+    return Response.json({ answers: { ok: { noul: true } } })
+  })
+  await assert.rejects(utilities.embed(['a', 'b'], signal))
+  await assert.rejects(utilities.rerank('q', ['a'], signal, first))
+  targets.embedding = first
+  assert.deepEqual(await utilities.embed(['a', 'b'], signal), [[1], [2]])
+  targets.embedding = second
+  await utilities.embed(['a', 'b'], signal)
+  assert.deepEqual(await utilities.rerank('q', ['a'], signal, choices.find(c => c.kind === 'rerank' && c.account === alpha.id)),
+    [{ index: 0, relevance_score: 0.8 }])
+  assert.deepEqual(await utilities.decide('state', { ok: { type: 'noul' } }, signal,
+    choices.find(c => c.kind === 'decision' && c.account === beta.id)), { ok: { noul: true } })
+  disabled[beta.id] = false
+  await assert.rejects(utilities.embed(['a', 'b'], signal))
+  assert(!(await utilities.list('embedding')).some(c => c.account === beta.id))
+  delete disabled[beta.id]
+  await remove(ctx.credentials, beta.id)
+  await assert.rejects(utilities.embed(['a', 'b'], signal))
+  assert.deepEqual(calls, [alpha.id, beta.id, alpha.id, beta.id])
+})
+
+test('Model Studio checks per-model opt-in and account binding before dispatch and covers signed media formats', async t => {
+  const { ctx, seed, exec, home, flags, pinned, disabled, list, run, alpha, beta } = await studioFixture(t)
+  const provider = (await mediaProviders(ctx, seed)).find(p => p.id === studioId)!
+  assert(provider.models.length && provider.models.every(m => m.accounts?.length === 2))
+  assert.deepEqual((await list()).routes, [])
+  const image = provider.models.find(m => m.operation === 'image_gen')!
+  const id = image.key + '/' + beta.id
+  const params = { id, prompt: 'Test', output: 'result.png' }
+  await assert.rejects(run.run(params, exec, noop), /unavailable or disabled/)
+  flags[image.key] = false
+  pinned[image.key] = alpha.id
+  await assert.rejects(run.run(params, exec, noop), /unavailable or disabled/)
+  pinned[image.key] = beta.id
+  assert.deepEqual((await list()).routes.map(r => r.id), [id])
+  disabled[beta.id] = false
+  assert.deepEqual((await list()).routes, [])
+  delete disabled[beta.id]
+  await assert.rejects(run.run(params, exec, () => { pinned[image.key] = alpha.id }), /selection changed/)
+  for (const m of provider.models) { flags[m.key] = false; pinned[m.key] = beta.id }
+  const { routes } = await list()
+  assert.equal(routes.length, provider.models.length)
+  const files: Record<string, Buffer> = { png: Buffer.from('89504e470d0a1a0a', 'hex'),
+    mp4: Buffer.from('000000186674797069736f6d', 'hex'), mp3: Buffer.from('ID3test'),
+    glb: Buffer.from('676c54460200000018000000040000004a534f4e7b7d2020', 'hex') }
+  await writeFile(join(home, 'input.png'), files.png!)
+  await writeFile(join(home, 'input.wav'), 'RIFF0000WAVE')
+  publicDownloads(t, files)
+  const cdn = 'https://cdn.example.com/'
+  const jobs = new Map<string, object>()
+  const submitted = new Set<string>()
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    const request = new Request(url, init)
+    const base = studioOrigin(beta.workspaceId) + '/api/v1/'
+    assert(url.startsWith(base))
+    assert.equal(request.headers.get('authorization'), 'Bearer fixture-beta')
+    if (request.method === 'GET') {
+      const result = jobs.get(url)
+      assert(result && jobs.delete(url))
+      return Response.json({ output: { task_status: 'SUCCEEDED', ...result } })
+    }
+    const body = JSON.parse(String(init.body))
+    const model = provider.models.find(m => m.id === body.model)!
+    assert(!submitted.has(body.model))
+    submitted.add(body.model)
+    if (['music_gen', 'model_3d', 'video_gen'].includes(model.operation!)) {
+      assert.equal(request.headers.get('X-DashScope-Async'), 'enable')
+      const music = model.operation === 'music_gen'
+      const tripo = model.operation === 'model_3d'
+      assert(url.endsWith(music ? '/music-generation/music-synthesis' : tripo ? '/video-generation/3d-generation'
+        : '/video-generation/video-synthesis'))
+      const task_id = 'job-' + submitted.size
+      jobs.set(base + 'tasks/' + task_id, music ? { audio_url: cdn + 'mp3' } :
+        tripo ? { results: [{ model_url: cdn + 'glb' }] } : { video_url: cdn + 'mp4' })
+      return Response.json({ output: { task_id } })
+    }
+    if (model.operation === 'speech' || model.operation === 'audio_gen') {
+      if (model.operation === 'speech') assert(body.input.voice.endsWith('_v3.1'))
+      else assert.deepEqual(body.input, { text_prompt: 'Fixture', format: 'mp3' })
+      return Response.json({ output: { audio: { url: cdn + 'mp3' } } })
+    }
+    if (model.operation === 'transcribe') return Response.json({ output: { text: 'ok' } })
+    const content = model.operation === 'audio_read' ? [{ text: 'ok' }] : [{ image: cdn + 'png' }]
+    return Response.json({ output: { choices: [{ message: { content } }] } })
+  })
+  await Promise.all(routes.map(async (route, index) => {
+    const output = route.output && 'asset-' + index + '.' + route.output
+    const value = await run.run({ id: route.id, ...(route.prompt && { prompt: 'Fixture' }),
+      ...(route.file && { file: 'input.' + route.file }), ...(output && { output }) }, exec, noop) as { result?: string }
+    if (output) assert.deepEqual(await readFile(join(home, output)), files[route.output])
+    else assert.equal(value.result, 'ok')
+  }))
+  assert.equal(jobs.size, 0)
+  assert.equal(submitted.size, routes.length)
+  flags[image.key] = true
+  await assert.rejects(run.run(params, exec, noop), /unavailable or disabled/)
+})
 
 test('Token Rhythm keeps chat, sync images and asynchronous video separate for one managed credential', async t => {
   const { ctx, exec, home } = await fixture(t)

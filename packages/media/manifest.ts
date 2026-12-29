@@ -1,9 +1,10 @@
 // A profile can add routes, never replace signed documents or select a network origin.
 // 用户清单仅增加独立线路，不能改写签名文档或指定凭据发送到哪个域名。
-export const operations = ['image_gen', 'video_gen', 'vision', 'video_read', 'audio_read',
+export const operations = ['image_gen', 'video_gen', 'audio_gen', 'music_gen', 'model_3d', 'vision', 'video_read', 'audio_read',
   'search', 'fetch', 'speech', 'transcribe'] as const
 export type Operation = typeof operations[number]
 export const fileTypes = {
+  glb: 'model/gltf-binary',
   png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp',
   mp3: 'audio/mpeg', wav: 'audio/wav', mp4: 'video/mp4', webm: 'video/webm',
 } as const
@@ -49,6 +50,12 @@ export function example(target?: Target, action: Operation = 'image_gen'): Rule 
     case 'video_gen': return { ...base, path: 'videos', body: { model: '$model', prompt: '$prompt' },
       poll: { job: 'id', path: 'videos/{id}', state: 'status', done: 'completed', failed: ['failed', 'cancelled'] },
       result: { type: 'url', field: 'url', format: 'mp4' } }
+    case 'audio_gen':
+    case 'music_gen': return { ...base, path: action === 'music_gen' ? 'music' : 'audio/generations',
+      body: { model: '$model', prompt: '$prompt' },
+      result: { type: 'url', field: 'url', format: 'mp3' } }
+    case 'model_3d': return { ...base, path: 'models/generations', body: { model: '$model', prompt: '$prompt' },
+      result: { type: 'url', field: 'url', format: 'glb' } }
     case 'speech': return { ...base, path: 'audio/speech', body: { model: '$model', input: '$prompt', voice: '$option.voice' },
       options: { voice: ['default'] }, result: { type: 'binary', format: 'mp3' } }
     case 'transcribe': return { ...base, path: 'audio/transcriptions', protocol: 'multipart',
@@ -151,7 +158,7 @@ function validate(rule: Rule) {
   check(result.type === 'binary' ? !poll && result.field === undefined
     : selector(result.field) || result.type === 'json' && result.field === undefined, 'result.field')
   const output = rule.action === 'image_gen' ? 'image' : rule.action === 'video_gen' ? 'video' :
-    rule.action === 'speech' ? 'audio' : undefined
+    ['speech', 'audio_gen', 'music_gen'].includes(rule.action) ? 'audio' : rule.action === 'model_3d' ? 'model' : undefined
   check(output ? result.format && Object.hasOwn(fileTypes, result.format) &&
     fileTypes[result.format].startsWith(output + '/') && ['base64', 'url', 'binary'].includes(result.type)
     : !result.format && ['text', 'json'].includes(result.type), 'result.format')

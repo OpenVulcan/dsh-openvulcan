@@ -15,6 +15,7 @@ import { planId, planName } from '../provider-chatgpt/contracts.ts'
 import { isStepPlan, qwenUsage, supplementCatalogs, type AccountSource } from './contracts.ts'
 import { tokenPlanRegion, type Catalog, type UsageSpec } from '../model-catalog/runtime.ts'
 import type { Profile } from './store.ts'
+import { studioId, studioOrigin, studioPath } from './studio.ts'
 import { isMiniMax, miniMaxLogin } from './minimax.ts'
 import { localAuth } from './login.ts'
 import { compileGateway, gateways, type Gateway } from './services.ts'
@@ -178,6 +179,10 @@ export function accountProfile(source: Source) {
 }
 
 export function nativeAccount(ctx: Context, row: Profile, source: Source, store: CredentialStore, signal: AbortSignal) {
+  if (source.gateway?.owner === studioId) {
+    const endpoint = studioOrigin(row.workspaceId)
+    source = { ...source, endpoint, gateway: { ...source.gateway, baseURL: endpoint + studioPath } }
+  }
   const { id } = row
   const displayName = source.name + ' · ' + row.label
   async function requireCredential() {

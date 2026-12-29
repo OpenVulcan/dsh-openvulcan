@@ -4,12 +4,13 @@ import type { Translate } from './locales.ts'
 export const mediaGroups = [
   { title: 'mediaFind', items: ['search', 'fetch'] },
   { title: 'mediaUnderstand', items: ['vision', 'video_read', 'audio_read'] },
-  { title: 'mediaCreate', items: ['image_gen', 'video_gen'] },
+  { title: 'mediaCreate', items: ['image_gen', 'video_gen', 'audio_gen', 'music_gen', 'model_3d'] },
   { title: 'mediaVoice', items: ['speech', 'transcribe'] },
 ] as const
 
 export type MediaNode = typeof mediaGroups[number]['items'][number]
 export const mediaLabels = {
+  audio_gen: 'mediaAudioGen', music_gen: 'mediaMusic', model_3d: 'media3d',
   search: 'mediaSearch', fetch: 'mediaFetch',
   vision: 'mediaVision', video_read: 'mediaVideoRead', audio_read: 'mediaAudioRead',
   image_gen: 'mediaImage', video_gen: 'mediaVideo', speech: 'mediaSpeech', transcribe: 'mediaTranscribe',

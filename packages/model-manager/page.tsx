@@ -21,6 +21,8 @@ import { codexId, accountRouteIds, originalAccountId, platformId, type AccountSo
 import { availableEntries, brand, brandsFor, configuredGroups, moveProvider, providerRail, type Service } from './brands.ts'
 import { Providers } from './providers.tsx'
 import { Auxiliary } from './auxiliary.tsx'
+import { UtilityModels } from './utility-models.tsx'
+import type { UtilityTarget } from '../media/utilities.ts'
 import { pickerGroups } from './selector.ts'
 import { ProviderIcon } from './icon.tsx'
 import type { ModelWorkspace } from './navigation.ts'
@@ -236,8 +238,8 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
   const profile = entry && profiles.get(entry.id)
   const pi = view?.namespaces.find(n => n.ns === piNamespace)
   const control = view?.namespaces.find(n => n.ns === section)
-  const choices = control?.value as { mediaAccountChoices?: Record<string, string> } | undefined
-  function chooseTarget(field: 'mediaAccountChoices', key: string, value?: string) {
+  const choices = control?.value as { mediaAccountChoices?: Record<string, string>; utilityModels?: Record<string, UtilityTarget> } | undefined
+  function chooseTarget(field: 'mediaAccountChoices' | 'utilityModels', key: string, value?: UtilityTarget | string) {
     if (!control) return
     void write(async () => {
       const path = [field, key]
@@ -340,6 +342,8 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
     {panel === 'auxiliary' && directory && view && auxiliary && <Auxiliary t={t} remote={remote} directory={directory}
       groups={pickerGroups(directory.groups, view.models, info, view.modelAccounts, view.selectorServices)} inputs={library?.inputs}
       ns={auxiliary} disabled={busy || !view.writable} write={write} />}
+    {panel === 'auxiliary' && control && <UtilityModels t={t} disabled={busy || !view?.writable} revision={control.revision}
+      selected={choices?.utilityModels} save={(kind, row) => chooseTarget('utilityModels', kind, row)} />}
     {panel === 'picker' && view && <PickerView t={t} batch={batch} brands={brandsFor(configured, info, '')} caption={caption}
       choose={(id, route, account) => {
         setQuery('')

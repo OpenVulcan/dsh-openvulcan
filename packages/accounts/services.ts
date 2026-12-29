@@ -4,6 +4,7 @@ import type { PiAiProviderProfile, ResolvedPiAiProviderProfile } from '@deepseek
 import type { Catalog, ModelSpec, ModelApi } from '../model-catalog/runtime.ts'
 import { resolveProfiles } from './resolver.mjs'
 import { designLogin } from './open-design.ts'
+import { studioId, studioPath } from './studio.ts'
 
 // Endpoints and authentication stay in code. A signed update can change the catalog, never the credential destination.
 // 地址和认证由插件固定。签名清单可以更新模型，不能更改密钥接收方。
@@ -12,6 +13,7 @@ const messages = 'anthropic-messages'
 const responses = 'openai-responses'
 type Service = { owner: string; id: string; name: string; baseURL: string; apis: ModelApi[]; entry?: string }
 const services: Service[] = [
+  { owner: studioId, id: studioId, name: 'Model Studio API · CN', baseURL: 'https://cn-beijing.maas.aliyuncs.com' + studioPath, apis: [chat] },
   { owner: 'commandcode', id: 'commandcode', name: 'CommandCode', baseURL: 'https://api.commandcode.ai/provider/v1', apis: [chat, messages, responses] },
   { owner: 'open-design', id: 'open-design', name: 'OpenDesign API', baseURL: 'https://amr-link.open-design.ai/v1', apis: [chat, messages, responses] },
   { owner: 'open-design', id: 'open-design-account', name: 'OpenDesign Account', entry: 'open-design',

@@ -21,6 +21,10 @@ function MediaDirectory({ provider, t }: { provider: Provider; t: Translate }) {
     providerId: entry.providerId, id: model.id, name: model.name, purpose: t(mediaLabels[model.action]),
   })))
   const images = provider.images
+  for (const item of provider.utilities ?? []) {
+    rows.push({ key: item.kind + '/' + item.id, providerId: provider.provider, id: item.id, name: item.name,
+      purpose: t(item.kind) })
+  }
   if (images) for (const model of images.models) {
     rows.push({ key: 'images/' + model.id, providerId: images.binding.providerId, id: model.id, name: model.name,
       purpose: model.actions.map(action => t(action === 'edit' ? 'editImage' : 'generateImage')).join(' · ') })
