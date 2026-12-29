@@ -2,6 +2,7 @@ import type { en } from '../locales.ts'
 
 export const pt: typeof en = {
   languageTag: 'pt',
+  pluginUpdate: 'Atualizar para v{version}',
   qwenLogin: 'Entrar com Account OAuth',
   qwenHint: 'Use a conta desta chave e confira as permissões. As chamadas ao modelo continuam usando a chave de API.',
   qwenNotLinked: 'Entre para ver o uso do plano.',

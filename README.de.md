@@ -48,7 +48,7 @@ Wähle in den Einstellungen **Projektgruppen → Gruppiert**. Markiere mehrere A
 
 Im Vulcan-Layout ist das Suchfeld für Projekte und Sitzungen unter der Schaltfläche für neue Sitzungen immer sichtbar. Mit den Schaltflächen daneben änderst du die Ansicht und fügst Arbeitsbereiche hinzu. Wähle in den allgemeinen Einstellungen ein Design aus. Über die obere Leiste änderst du Schriftgröße, Lesebreite und Sprache. Die anderen Komponenten funktionieren auch mit der ursprünglichen DSH-Oberfläche.
 
-Das Symbol über den Einstellungen öffnet die Modellverwaltung. Die Fußleiste zeigt Kontonutzung, Gesprächsrunden und Kontextbelegung. Das GitHub-Symbol führt zu diesem Repository.
+Das Symbol über den Einstellungen öffnet die Modellverwaltung. Die Fußleiste zeigt Kontonutzung, Gesprächsrunden und Kontextbelegung. Das GitHub-Symbol führt zu diesem Repository. Wenn eine kompatible npm-Version verfügbar ist, öffnet der Update-Hinweis unten rechts die Plugin-Details zum Bestätigen des Updates.
 
 ## Anbieter und Konten
 

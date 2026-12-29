@@ -48,7 +48,7 @@ Choose **Settings → Project groups → Group by project**. Select several work
 
 In the Vulcan layout, project and session search stays open below **New Session**. The buttons next to it change the view and add a workspace. Pick a theme in **Settings → General** and adjust text size, reading width and language from the top bar. You can also keep the native DSH interface and use the other components.
 
-Use the icon above Settings to open the model library. The chat footer shows account usage, turns and context. Click the GitHub icon to open this repository.
+Use the icon above Settings to open the model library. The chat footer shows account usage, turns and context. Click the GitHub icon to open this repository. When a compatible npm release is available, click the update notice at the bottom right to review it in Plugins.
 
 ## Providers and accounts
 

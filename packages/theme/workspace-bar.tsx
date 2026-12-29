@@ -1,6 +1,7 @@
 import { Menu, Toast, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { settingsPanelId, type settingsNavigation } from '../settings/navigation.ts'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import type { Update, WatchUpdates } from '../openvulcan/src/updates.ts'
+import { settingsPanelId, type SettingsContext, type settingsNavigation } from '../settings/navigation.ts'
 import { ModelsIcon } from '../settings/page.tsx'
 import { release, repository } from '../openvulcan/src/repository.ts'
 import { isVulcanTheme } from './themes.ts'
@@ -201,11 +202,15 @@ export function WorkspaceBar(props: Props) {
   </header>
 }
 
-export function WorkspaceStatus({ useTheme }: Pick<ProjectProps, 'useTheme'>) {
+export function WorkspaceStatus({ useTheme, watch, t, locale }: Pick<ProjectProps, 'useTheme'> &
+  { watch: WatchUpdates; t: Translate; locale: SettingsContext['locale'] }) {
   const enabled = useTheme(state => isVulcanTheme(state.active.id))
-  const link = useRef<HTMLAnchorElement>(null)
+  useSyncExternalStore(useCallback(fn => locale.subscribe(fn), [locale]), () => locale.getSnapshot().revision)
+  const [update, setUpdate] = useState<Update>()
+  useEffect(() => watch(setUpdate), [watch])
+  const releaseGroup = useRef<HTMLSpanElement>(null)
   useLayoutEffect(() => {
-    const target = link.current
+    const target = releaseGroup.current
     const frame = target?.closest('[data-shell-bottom]')?.parentElement
     if (!target || !frame) return
     const measure = () => frame.style.setProperty('--ov-repo-width', target.getBoundingClientRect().width + 'px')
@@ -214,13 +219,25 @@ export function WorkspaceStatus({ useTheme }: Pick<ProjectProps, 'useTheme'>) {
     measure()
     return () => { observer.disconnect(); frame.style.removeProperty('--ov-repo-width') }
   }, [enabled])
-  if (!enabled) return null
+  const label = update && t('pluginUpdate').replace('{version}', update.version)
+  const action = update && <button type="button" data-ov-update="" onClick={update.open}
+    title={'OpenVulcan · ' + label} aria-label={'OpenVulcan · ' + label}>
+    <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor"
+      strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M12 16V3m-5 5 5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" />
+    </svg>
+    <span>{!enabled && 'OpenVulcan · '}{label}</span>
+  </button>
+  if (!enabled) return action ? <div data-ov-native-update="">{action}</div> : null
   return <footer data-ov-status="">
-    <a ref={link} href={repository} target="_blank" rel="noopener noreferrer" title={repository}>
-      <svg width="14" height="14" aria-hidden="true" viewBox="0 0 16 16" fill="currentColor">
-        <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82A7.65 7.65 0 0 1 8 3.87c.68 0 1.36.09 2 .26 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
-      </svg>
-      {release}
-    </a>
+    <span data-ov-release="" ref={releaseGroup}>
+      {action}
+      <a href={repository} target="_blank" rel="noopener noreferrer" title={repository}>
+        <svg width="14" height="14" aria-hidden="true" viewBox="0 0 16 16" fill="currentColor">
+          <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82A7.65 7.65 0 0 1 8 3.87c.68 0 1.36.09 2 .26 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
+        </svg>
+        {release}
+      </a>
+    </span>
   </footer>
 }

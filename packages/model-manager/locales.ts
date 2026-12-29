@@ -7,6 +7,7 @@ import { ru } from './locales/ru.ts'
 
 export const en = {
   languageTag: 'en',
+  pluginUpdate: 'Update to v{version}',
   qwenLogin: 'Account OAuth sign-in',
   qwenHint: 'Sign in with the account that owns this key. Review the permissions on the authorization page. Model calls still use your API key.',
   qwenNotLinked: 'Sign in to check plan usage.',
@@ -398,6 +399,7 @@ export type Translate = (key: keyof typeof en) => string
 
 export const zh: typeof en = {
   languageTag: 'zh',
+  pluginUpdate: '可更新至 v{version}',
   qwenLogin: 'Account OAuth登录',
   qwenHint: '请登录此密钥所属账号，并核对授权页面的权限。模型调用仍使用原 API Key。',
   qwenNotLinked: '登录后可查询套餐用量。',

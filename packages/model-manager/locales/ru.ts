@@ -2,6 +2,7 @@ import type { en } from '../locales.ts'
 
 export const ru: typeof en = {
   languageTag: 'ru',
+  pluginUpdate: 'Обновить до v{version}',
   qwenLogin: 'Вход через Account OAuth',
   qwenHint: 'Войдите в аккаунт владельца ключа и проверьте разрешения. Модель продолжит использовать API-ключ.',
   qwenNotLinked: 'Войдите для просмотра расхода по тарифу.',

@@ -25,9 +25,13 @@ import { GroupsPage } from '../../project-groups/page.tsx'
 import { SidebarLayer } from '../../project-groups/sidebar.tsx'
 import groupStyles from '../../project-groups/groups.css'
 import { installAppearance, type AppearanceContext } from '../../theme/appearance.tsx'
+import { WorkspaceStatus } from '../../theme/workspace-bar.tsx'
+import { watchUpdates, type WatchUpdates, type UpdateContext } from './updates.ts'
+import statusStyles from './status.css'
 
 type Navigation = ConstructorParameters<typeof ModelWorkspace>[0]
 interface Client extends Navigation {
+  inject(names: ['pluginNavigation', 'remoteAccess'], setup: (scope: UpdateContext) => void): Feature
   inject(names: ['slots', 'locale', 'workspaces', 'contextMenus'], setup: (scope: Client & ProjectServices) => void): Feature
   inject(names: ['slots', 'settingsNavigation'], setup: (scope: Pick<Client, 'slots'> & { settingsNavigation: NonNullable<ReturnType<Navigation['get']>> }) => void): Feature
   configForms: {
@@ -56,6 +60,8 @@ interface Client extends Navigation {
     bind(namespace: string): Translate
   }
   slots: {
+    register(slot: { name: 'shell.bottom'; priority: number; inject(): Omit<Parameters<typeof WorkspaceStatus>[0], 'useTheme'> },
+      component: typeof WorkspaceStatus): () => void
     entriesOfSlot(name: 'sidebar.workspaces'): readonly { store?: { create(): ViewStore } }[]
     subscribe(name: 'sidebar.workspaces', notify: () => void): () => void
     inject(name: string, setup: () => () => void): void
@@ -92,7 +98,7 @@ export function apply(ctx: Client & SettingsContext) {
   // 热更新后宿主可能仍按旧路径返回主包图标。只修正本包组件行，不影响导航或其他插件。
   ctx.effect(() => {
     const sheet = document.createElement('style')
-    sheet.textContent = [
+    sheet.textContent = statusStyles + '\n' + [
       ['openvulcan-environment', environmentLogo],
       ['openvulcan-skills', skillsLogo],
       [projectSection, groupsLogo],
@@ -100,8 +106,17 @@ export function apply(ctx: Client & SettingsContext) {
     ].map(([id, logo]) => `[data-plugin-row$=":${id}"] span[aria-hidden="true"] > img[alt=""] { content: url("${logo}"); }`).join('\n')
     document.head.appendChild(sheet)
     return () => sheet.remove()
-  }, 'OpenVulcan component artwork')
+  }, 'OpenVulcan component artwork and update indicator')
   const t = ctx.locale.bind(section)
+  const watch: WatchUpdates = notify => {
+    const instance = ctx.inject(['pluginNavigation', 'remoteAccess'], scope => watchUpdates(scope, notify))
+    return () => { void instance.dispose() }
+  }
+  // shell.bottom has one occupant. A host contribution with default priority wins.
+  // 底栏是单占位插槽，优先使用宿主已有的实现。
+  ctx.slots.inject('shell.bottom', () => ctx.slots.register({
+    name: 'shell.bottom', priority: 100, inject: () => ({ watch, t, locale: ctx.locale }),
+  }, WorkspaceStatus))
   const account = ctx.locale.bind('settings.account')
   ctx.effect(() => installFeedback(() => account('contactUs')), 'OpenVulcan feedback links')
   // DSH loads one client per package. Each subplugin has its own Cordis

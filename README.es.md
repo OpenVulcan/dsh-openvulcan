@@ -48,7 +48,7 @@ En los ajustes, elige **Grupos de proyectos → Por grupos**. Selecciona varios 
 
 En el diseño Vulcan, el buscador de proyectos y sesiones siempre está visible bajo el botón de nueva sesión. Los botones de al lado permiten cambiar la vista y añadir espacios de trabajo. Elige un tema en los ajustes generales y cambia el tamaño de letra, el ancho de lectura y el idioma desde la barra superior. También puedes usar los demás componentes con la interfaz original de DSH.
 
-El icono situado encima de Ajustes abre la gestión de modelos. La barra inferior muestra el consumo de la cuenta, los turnos y el uso del contexto. El icono de GitHub abre este repositorio.
+El icono situado encima de Ajustes abre la gestión de modelos. La barra inferior muestra el consumo de la cuenta, los turnos y el uso del contexto. El icono de GitHub abre este repositorio. Si hay una versión compatible en npm, pulsa el aviso de la esquina inferior derecha para revisar la actualización en Complementos.
 
 ## Proveedores y cuentas
 

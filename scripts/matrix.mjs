@@ -20,6 +20,7 @@ import { checkMacWorkspace, checkTheme, restoreTheme } from './theme-check.mjs'
 import { checkUsage as checkUsagePage } from './usage-check.mjs'
 import { checkQwen } from './qwen-check.mjs'
 import { checkPackages } from './packages-check.mjs'
+import { checkUpdates } from './update-check.mjs'
 
 const environmentOnly = process.argv.includes('--environment')
 const skillsOnly = process.argv.includes('--skills')
@@ -27,7 +28,8 @@ const iconsOnly = process.argv.includes('--icons')
 const usageOnly = process.argv.includes('--usage')
 const qwenOnly = process.argv.includes('--qwen')
 const packagesOnly = process.argv.includes('--packages')
-const selected = process.argv.slice(2).filter(arg => !['--environment', '--skills', '--icons', '--qwen', '--packages', '--usage'].includes(arg))
+const updatesOnly = process.argv.includes('--updates')
+const selected = process.argv.slice(2).filter(arg => !['--environment', '--skills', '--icons', '--qwen', '--packages', '--usage', '--updates'].includes(arg))
 const targets = selected.length ? selected : versions
 assert(targets.every(v => versions.includes(v)), 'Unsupported matrix version')
 const manifest = JSON.parse(readFileSync('packages/openvulcan/package.json'))
@@ -981,6 +983,7 @@ async function check(version, browser) {
   assert.equal(createHash('sha256').update(readFileSync(archive)).digest('hex'), sha256)
   const { cli, web, home } = harness(version)
   if (packagesOnly) return checkPackages({ cli, web, home, browser, button, modelButton, settings, manifest })
+  if (updatesOnly) return checkUpdates({ cli, web, home, browser, button, modelButton, manifest })
   if (!environmentOnly && !skillsOnly && !iconsOnly && !qwenOnly && !usageOnly) await dynamic(path.join(base, version), path.join(home, 'test-catalog'), node)
   const config = () => cli('web', '--dump-config')
   assert(!config().includes(runtimeName))

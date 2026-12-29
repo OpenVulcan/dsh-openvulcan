@@ -48,7 +48,7 @@ Dans les paramètres, choisissez **Groupes de projets → Par groupe**. Sélecti
 
 Avec Vulcan, le champ de recherche de projets et de sessions reste visible sous le bouton de nouvelle session. Les boutons voisins permettent de changer de vue et d’ajouter un espace de travail. Choisissez un thème dans les paramètres généraux. La barre supérieure permet de régler la taille du texte, la largeur de lecture et la langue. Vous pouvez aussi conserver l’interface de DSH et utiliser les autres composants.
 
-L’icône au-dessus des paramètres ouvre la gestion des modèles. La barre inférieure affiche la consommation du compte, le nombre de tours et le contexte utilisé. L’icône GitHub ouvre ce dépôt.
+L’icône au-dessus des paramètres ouvre la gestion des modèles. La barre inférieure affiche la consommation du compte, le nombre de tours et le contexte utilisé. L’icône GitHub ouvre ce dépôt. Quand une version compatible est disponible sur npm, cliquez sur l’avis en bas à droite pour consulter la mise à jour dans la page du plugin.
 
 ## Fournisseurs et comptes
 

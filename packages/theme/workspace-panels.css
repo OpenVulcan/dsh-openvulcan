@@ -28,7 +28,8 @@
       font-size: var(--ov-ui-caption, 12px);
       color: var(--vk-ink-2);
       padding-inline: var(--ov-status-padding);
-      > a {
+      [data-ov-release] { display: inline-flex; align-items: center; height: 100%; gap: 12px; }
+      [data-ov-release] > a {
         display: inline-flex; align-items: center; gap: 6px; height: 100%;
         color: inherit; white-space: nowrap; text-decoration: none;
         &:hover, &:focus-visible { color: var(--vk-signal); }

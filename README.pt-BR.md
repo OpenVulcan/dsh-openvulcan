@@ -48,7 +48,7 @@ Nas configurações, escolha **Grupos de projetos → Por grupo**. Selecione vá
 
 No layout Vulcan, o campo de busca de projetos e sessões fica sempre visível abaixo do botão de nova sessão. Os botões ao lado permitem alterar a visualização e adicionar um espaço de trabalho. Escolha um tema nas configurações gerais e ajuste o tamanho da fonte, a largura de leitura e o idioma na barra superior. Também é possível manter a interface nativa do DSH e usar os outros componentes.
 
-O ícone acima de Configurações abre o gerenciador de modelos. A barra inferior mostra o consumo da conta, os turnos da conversa e o uso do contexto. O ícone do GitHub abre este repositório.
+O ícone acima de Configurações abre o gerenciador de modelos. A barra inferior mostra o consumo da conta, os turnos da conversa e o uso do contexto. O ícone do GitHub abre este repositório. Quando houver uma versão compatível no npm, clique no aviso no canto inferior direito para conferir a atualização na página do plugin.
 
 ## Provedores e contas
 

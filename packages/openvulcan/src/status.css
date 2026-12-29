@@ -1,0 +1,28 @@
+[data-ov-native-update] {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  height: 28px;
+  padding-inline: 14px;
+  font-size: 12px;
+}
+
+[data-ov-update] {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 100%;
+  padding: 0 3px;
+  font: inherit;
+  color: var(--vk-signal, var(--dsw-alias-state-business-primary));
+  white-space: nowrap;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  &:hover { text-decoration: underline; }
+  &:focus-visible { outline: 1px solid currentColor; outline-offset: -2px; }
+}
+
+@media (max-width: 1099px) {
+  [data-ov-release] [data-ov-update] span { display: none; }
+}

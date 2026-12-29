@@ -5,7 +5,7 @@ import type { Translate } from '../model-manager/locales.ts'
 import { connectTheme, saveAppearance, type Form, type ThemeContext } from './controller.ts'
 import { VULCAN_THEME_IDS, type Appearance, type VulcanThemeId } from './options.ts'
 import { PALETTES } from './themes.ts'
-import { WorkspaceBar, WorkspaceProject, WorkspaceStatus } from './workspace-bar.tsx'
+import { WorkspaceBar, WorkspaceProject } from './workspace-bar.tsx'
 import bar from './workspace-bar.css'
 import panels from './workspace-panels.css'
 import styles from './appearance.css'
@@ -109,11 +109,6 @@ export function installAppearance(ctx: AppearanceContext, t: Translate, settings
     const label = ctx.slots.entriesOfSlot('sidebar.panellist').find(entry => entry.options.id === id)?.options.label
     return typeof label === 'function' ? label() : label
   }
-  // shell.bottom has one occupant. A host contribution with default priority wins.
-  // 底栏是单占位插槽，优先使用宿主已有的实现。
-  ctx.slots.inject('shell.bottom', () => ctx.slots.register<Parameters<typeof WorkspaceStatus>[0], 'useTheme'>({
-    name: 'shell.bottom', priority: 100, inject: () => ({}),
-  }, WorkspaceStatus))
   const actions = 'conversation.session.header.actions'
   ctx.slots.inject(actions, () => ctx.slots.register<Parameters<typeof WorkspaceProject>[0], 'sessionId' | 'useTheme' | 'useWorkspaces'>({
     name: actions, id: 'openvulcan-project', order: -10,
