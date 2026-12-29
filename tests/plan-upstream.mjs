@@ -92,11 +92,17 @@ function stream(body, headers) {
   if (tools?.length && history.includes('Environment integration probe')) {
     assert(!JSON.stringify(body).includes('ov-private-fixture-38'), 'Credential returned to the model')
     assert(!tools.some(tool => tool.name === 'env'))
-    assert.equal(tools.filter(tool => tool.name === 'vulcan_tools_call').length, 1)
+    const program = tools.some(tool => tool.name === 'run_code')
+    if (program) assert(history.includes('tools.vulcan_tools_call'))
+    else assert.equal(tools.filter(tool => tool.name === 'vulcan_tools_call').length, 1)
     const results = body.input.filter(x => x.type === 'function_call_output' && x.call_id.startsWith('call_environment_'))
-    const next = (name, args) => sse(toolRequest({ id: 'resp_env_' + results.length, model: body.model,
+    const request = (name, args) => sse(toolRequest({ id: 'resp_env_' + results.length, model: body.model,
       status: 'completed', usage: { input_tokens: 100, output_tokens: 10, total_tokens: 110 } },
     'call_environment_' + results.length, name, JSON.stringify(args)))
+    const next = (name, args) => program ? request('run_code', {
+      code: 'inspect(JSON.stringify(await tools.' + name + '(' + JSON.stringify(args) + ')))',
+      description: 'Verify environment integration using ' + name,
+    }) : request(name, args)
     const call = (type, params = {}) => next('vulcan_tools_call', { name: 'env', type, params })
     if (!results.length) return next('skill', { name: 'openvulcan-environment' })
     if (results.length === 1) {
@@ -116,14 +122,14 @@ function stream(body, headers) {
     if (step === 2) assert(output.includes('Saved'))
     if (step === 3) assert(output.includes('injectedAs') && output.includes('DSH_OV_OV_REGION') && output.includes('east') && output.includes('OV_PRIVATE'))
     if (step === 4) assert(output.includes('Declined'))
-    const shell = tools.find(t => t.name === 'pwsh') ?? tools.find(t => t.name === 'bash')
-    log({ endpoint: 'environment-step', step, shell: shell?.name, masked: output.includes('[redacted]') })
+    const shell = ['pwsh', 'bash'].find(name => program ? history.includes('tools.' + name) : tools.some(t => t.name === name))
+    log({ endpoint: 'environment-step', step, shell, program, masked: output.includes('[redacted]') })
     if (step === 4) {
       assert(shell, 'No local shell tool in environment fixture')
-      const command = shell.name === 'pwsh'
+      const command = shell === 'pwsh'
         ? '[Console]::Write($env:OV_PRIVATE); [Console]::Error.Write($env:TEST_TOKEN)'
         : 'printf "%s" "$OV_PRIVATE"; printf "%s" "$TEST_TOKEN" >&2'
-      return next(shell.name, { command, description: 'Output verification' })
+      return next(shell, { command, description: 'Output verification' })
     }
     if (step === 5) {
       assert(!output.includes('synthetic-only'))
