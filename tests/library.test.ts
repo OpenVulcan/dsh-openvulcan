@@ -220,8 +220,13 @@ test('default change atomically replaces the route and clears a previous effort'
     { op: 'unset', path: ['reasoningEffort'] },
   ] }])
   await setDefault(remote, snapshot, managed.id, model.id, 'high')
-  assert.deepEqual(writes.at(-1)?.ops.find(op => op.path.includes('reasoningEffort')),
+  assert.deepEqual(writes.findLast(w => w.ns === 'agent-default-model')?.ops.find(op => op.path.includes('reasoningEffort')),
     { op: 'set', path: ['reasoningEffort'], value: 'high' })
+  const path = ['reasoningDefaults', managed.id + '/' + model.id]
+  assert.deepEqual(writes.at(-1)?.ops, [{ op: 'set', path, value: 'high' }])
+  const saved = { ...snapshot, reasoningDefaults: { [managed.id + '/' + model.id]: 'high' } }
+  await setDefault(remote, saved, managed.id, model.id)
+  assert.deepEqual(writes.at(-1)?.ops, [{ op: 'unset', path }])
 })
 
 test('stale models, unsupported reasoning, inherited effort and read-only profiles fail before writing', async () => {

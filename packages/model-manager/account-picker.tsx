@@ -12,7 +12,7 @@ import { UsageButton } from './usage.tsx'
 import type { ModelWorkspace } from './navigation.ts'
 import { brand } from './brands.ts'
 import { ReasoningScale } from './reasoning-scale.tsx'
-import { effortScale } from './levels.ts'
+import { effortScale, savedLevel } from './levels.ts'
 import { pickerInputs, PickerModelLabel, type LabelOwner } from './model-label.tsx'
 import scaleStyles from './vulcan-picker.css'
 import { statStyles } from 'openvulcan:stat-pill'
@@ -33,6 +33,7 @@ interface ModelDirectory {
 export interface Props {
   session: string
   inputs: ReturnType<typeof pickerInputs>
+  catalog: PickerCatalog
   modelDirectory: ModelDirectory; translate: Translate; workspace: ModelWorkspace
   directory: PickerAccounts; preferences: Preferences
 }
@@ -107,14 +108,15 @@ function useChoices({ modelDirectory: { store }, translate: t, directory, prefer
     ...(source?.managed || source?.hasProfile === false ? [] : [{ id: originalId!, label: original ?? t('originalAccount'), blocked: false, ready: true }]),
     ...extra,
   ].filter(row => !flags || !state.current || modelAdmitted(flags, row.id, state.current.model, base, originalAccountId(row.id, info))) : []
-  return { ...state, info, base, choices, caption: selected?.label ?? original ?? t('originalAccount') }
+  return { ...state, info, base, choices, defaults: flags?.reasoningDefaults, caption: selected?.label ?? original ?? t('originalAccount') }
 }
 
 function AccountOption(props: Props & Options) {
   const { translate: t, workspace, locked, openPane, dismiss } = props
-  const { choices, caption, base, current, groups } = useChoices(props)
+  const { choices, caption, base, current, groups, defaults } = useChoices(props)
   const model = groups.find(g => g.id === current?.provider)?.models.find(m => m.id === current?.model)
-  const scale = current && effortScale(base ?? current.provider, model?.reasoning, current.reasoningEffort, t)
+  const saved = current && savedLevel(current, model?.reasoning, defaults)
+  const scale = current && effortScale(base ?? current.provider, model?.reasoning, current.reasoningEffort, t, saved ?? undefined)
   async function choose(index: number) {
     const snapshot = props.modelDirectory.store.getSnapshot()
     if (locked || !current || snapshot.pending || snapshot.current !== current || !scale || index === scale.selected) return
@@ -122,7 +124,7 @@ function AccountOption(props: Props & Options) {
     if (!level) return
     try {
       const result = await props.modelDirectory.select({ provider: current.provider, model: current.model,
-        ...(index === scale.standard ? {} : { reasoningEffort: level.id }) })
+        ...(level.id === undefined || (!saved && index === scale.standard) ? {} : { reasoningEffort: level.id }) })
       if (result.ok) return
     } catch { /* The menu owner displays failures even after the original option unmounts. */ }
     props.reportFailure(t('effortFailed'))
@@ -219,7 +221,7 @@ export function installPicker(scope: Scope, translate: Translate, workspace: Mod
     return () => sheet.remove()
   }, 'OpenVulcan model picker styles')
   const inject = (session: string) => ({
-    session, inputs, modelDirectory: scope.modelDirectories.directoryFor(session), translate, workspace, preferences, directory,
+    session, inputs, catalog: scope.modelDirectories.catalogState, modelDirectory: scope.modelDirectories.directoryFor(session), translate, workspace, preferences, directory,
   })
   for (const name of ['conversation.composer.dock', 'conversation.hero.options']) {
     scope.slots.inject(name, () => scope.slots.register({ name, id: 'openvulcan-usage', order: -1, inject }, UsageDock))

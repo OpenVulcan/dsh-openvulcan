@@ -148,12 +148,13 @@ interface Props {
   row: LibraryRow
   provider: string
   effort?: string
+  stored?: string
   editable: boolean
   busy: boolean
   onSave(effort?: string): void
 }
 
-export function Details({ t, catalog, row, provider, effort, editable, busy, onSave, windowSetting, speed, options, node }: Props) {
+export function Details({ t, catalog, row, provider, effort, stored, editable, busy, onSave, windowSetting, speed, options, node }: Props) {
   const [details, setDetails] = useState<ModelDetails>()
   const [failed, setFailed] = useState(false)
   const [retry, setRetry] = useState(0)
@@ -205,7 +206,7 @@ export function Details({ t, catalog, row, provider, effort, editable, busy, onS
               </select>
             </label>}
             {editable && <button type="button" className="ov-primary"
-              disabled={busy || (row.isDefault && level === (effort ?? '')) ||
+              disabled={busy || (row.isDefault && level === (stored ?? '') && level === (catalog.default.reasoningEffort ?? '')) ||
                 (!!level && !choices.some(option => option.id === level))}
               onClick={() => onSave(level || undefined)}>{t('setDefault')}</button>}
           </div>

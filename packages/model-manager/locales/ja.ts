@@ -299,7 +299,7 @@ export const ja: typeof en = {
   defaultLabel: '既定',
   setDefault: '既定にする',
   saved: '新しいチャットでこのモデルを使用します。',
-  forNew: '新しいチャットに適用します。既存の選択は維持されます。',
+  forNew: '新規チャットとこのモデルへの切り替え時に適用されます。既存のチャットの選択は維持されます。',
   effort: '推論レベル',
   automatic: 'プロバイダー既定',
   capacity: 'コンテキストウィンドウ',

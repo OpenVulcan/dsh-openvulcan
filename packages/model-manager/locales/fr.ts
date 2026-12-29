@@ -299,7 +299,7 @@ export const fr: typeof en = {
   defaultLabel: 'Par défaut',
   setDefault: 'Définir par défaut',
   saved: 'Ce modèle sera utilisé pour les nouveaux chats.',
-  forNew: 'Pour les nouveaux chats. Les autres gardent leur sélection.',
+  forNew: 'Ce niveau s’applique aux nouvelles conversations et au passage à ce modèle. Les conversations en cours gardent leur sélection.',
   effort: 'Raisonnement',
   automatic: 'Défaut du fournisseur',
   capacity: 'Fenêtre de contexte',

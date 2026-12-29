@@ -5,6 +5,7 @@ import { section } from '../core/catalog.ts'
 import { groupsFor, readLibrary, type Directory, type LibraryRow, type ModelLibrary } from '../harness/directory.ts'
 import type { MediaNode } from './media-tree.ts'
 import { EntryMedia, MediaManager } from './media.tsx'
+import { savedLevel } from './levels.ts'
 import { readSettings, selectMedia, setContextWindow, setDefault, setModel, setModels, setProviderOrder } from '../harness/settings.ts'
 import type { Translate } from './locales.ts'
 import { planProvider, usePlan } from './plan.tsx'
@@ -490,7 +491,8 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
             const targetModel = expanded && view.writable && (limits && control && base
               ? serviceTarget(control, base.id + '/' + row.id, limits)
               : profile && nativeTarget(profile, row.id))
-            const effort = row.isDefault ? directory.default.reasoningEffort : undefined
+            const stored = view.reasoningDefaults?.[provider + '/' + row.id]
+            const effort = savedLevel({ provider, model: row.id }, row.reasoning, view.reasoningDefaults, directory.default)
             return <div key={row.key} className="ov-item">
               <div className="ov-row vk-mcat-catalog-row" data-selected={picked || undefined}>
                 {checkbox}
@@ -533,7 +535,7 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
                   bounds, preference: view.windows[row.key], writable: view.writable,
                   change: value => void write(() => setContextWindow(remote, view, row.key, bounds, value), t('windowSaved')),
                 }}
-                effort={effort} editable={view.writable && !!view.defaults} busy={busy}
+                effort={effort} stored={stored} editable={view.writable && !!view.defaults} busy={busy}
                 onSave={level => void write(() => setDefault(remote, view, provider, row.id, level), t('saved'))} />}
             </div>
           }}</ModelTable>}

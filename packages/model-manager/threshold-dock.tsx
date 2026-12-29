@@ -5,6 +5,7 @@ import { serviceFor, currentThreshold, defaultThreshold, formatNode, quickNodes,
 import type { Directory } from '../harness/directory.ts'
 import { readSettings } from '../harness/settings.ts'
 import type { Props } from './account-picker.tsx'
+import { withSwitchLevel } from './levels.ts'
 import { fetchDetails } from './details.tsx'
 import type { Translate } from './locales.ts'
 import { writeThreshold } from './threshold-settings.tsx'
@@ -76,10 +77,11 @@ function guard(props: Props) {
   const abort = new AbortController()
   const original = directory.select
   let pending = Promise.resolve()
-  const change = async (input: Selection) => {
-    const previous = directory.store.getSnapshot().current
-    const route = routeOf(props, input)
+  const change = async (requested: Selection) => {
+    const { current: previous, groups } = directory.store.getSnapshot()
     const config = props.preferences.getSnapshot().value
+    const input = withSwitchLevel(requested, previous, groups, config?.reasoningDefaults, props.catalog.getSnapshot().value?.default)
+    const route = routeOf(props, input)
     if (!previous || routeOf(props, previous) === route || (config &&
       !config.thresholdSessions?.[props.session] && !config.thresholdDefaults?.[route] &&
       !config.thresholdDefaults?.[routeOf(props, previous)])) return original.call(directory, input)

@@ -299,7 +299,7 @@ export const pt: typeof en = {
   defaultLabel: 'Padrão',
   setDefault: 'Definir como padrão',
   saved: 'Novos chats usarão este modelo.',
-  forNew: 'Somente para novos chats. Os atuais mantêm a seleção.',
+  forNew: 'Este nível é usado em novas conversas e ao mudar para este modelo. Conversas em andamento mantêm a seleção.',
   effort: 'Raciocínio',
   automatic: 'Padrão do provedor',
   capacity: 'Janela de contexto',

@@ -18,6 +18,7 @@ const defaultNs = 'agent-default-model'
 
 export interface Snapshot {
   defaults?: Pick<SettingsNamespaceView, 'revision' | 'base' | 'user'>
+  reasoningDefaults?: Readonly<Record<string, string>>
   providerOrder?: string[]
   selectorServices?: Visibility
   inheritedServices?: Visibility
@@ -39,8 +40,12 @@ function preferences(value: SettingsNamespaceView['value']) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error('OpenVulcan settings unavailable')
   }
-  const { models, providerOrder = [], selectorServices = {}, modelAccounts = {}, contextWindows = {},
+  const { models, reasoningDefaults = {}, providerOrder = [], selectorServices = {}, modelAccounts = {}, contextWindows = {},
     mediaPreferences = {}, mediaExcluded = {} } = value
+  if (!reasoningDefaults || typeof reasoningDefaults !== 'object' || Array.isArray(reasoningDefaults)
+    || Object.values(reasoningDefaults).some(level => typeof level !== 'string' || !level)) {
+    throw new Error('Invalid reasoning defaults.')
+  }
   if (!Array.isArray(providerOrder) || !providerOrder.every((id): id is string => typeof id === 'string' && !!id)) {
     throw new Error('Invalid provider order.')
   }
@@ -65,6 +70,7 @@ function preferences(value: SettingsNamespaceView['value']) {
     throw new Error('Invalid OpenVulcan context window preferences.')
   }
   return {
+    reasoningDefaults: reasoningDefaults as Record<string, string>,
     mediaPreferences: mediaPreferences as Record<string, string>,
     mediaExcluded: mediaExcluded as Visibility,
     providerOrder, selectorServices: selectorServices as Visibility,
@@ -197,4 +203,14 @@ export async function setDefault(remote: Pick<DirectoryRemote, 'settings' | 'mod
   }
   const result = await remote.settings.mutate(defaultNs, changes, revision)
   if (!result.ok) throw new Error(result.error.message)
+  // DSH replaces its single default on every model switch. Persist only explicit
+  // settings-page choices per account route, never a temporary session adjustment.
+  // DSH 切换模型会覆盖全局默认项。按账号路由单独保留设置页选择，不记录临时调档。
+  const key = provider + '/' + model
+  if (current.reasoningDefaults?.[key] !== effort) {
+    const path = ['reasoningDefaults', key]
+    const saved = await remote.settings.mutate(section, [effort === undefined
+      ? { op: 'unset', path } : { op: 'set', path, value: effort }], current.revision)
+    if (!saved.ok) throw new Error(saved.error.message)
+  }
 }

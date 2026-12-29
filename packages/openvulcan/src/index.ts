@@ -22,6 +22,7 @@ export const Config = z.object({
   }))).default({}).volatile(),
   serviceLimits: z.dict(z.object({ contextWindow: tokens, maxTokens: tokens })).default({}).volatile(),
   thresholdNodes: z.array(tokens).default(initialNodes).volatile(),
+  reasoningDefaults: z.dict(z.string()).default({}).volatile(),
   thresholdDefaults: z.dict(tokens).default({}).volatile(),
   thresholdSessions: z.dict(z.object({ route: z.string().required(), tokens: z.number().step(1).min(0).max(Number.MAX_SAFE_INTEGER).required() })).default({}).volatile(),
   providerOrder: z.array(z.string()).default([]).volatile(),

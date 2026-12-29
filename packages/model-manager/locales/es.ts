@@ -299,7 +299,7 @@ export const es: typeof en = {
   defaultLabel: 'Predeterminado',
   setDefault: 'Usar por defecto',
   saved: 'Los chats nuevos usarán este modelo.',
-  forNew: 'Solo para chats nuevos. Los demás mantienen su selección.',
+  forNew: 'Este nivel se aplica a los chats nuevos y al cambiar a este modelo. Los chats activos conservan su selección.',
   effort: 'Razonamiento',
   automatic: 'Por defecto del proveedor',
   capacity: 'Ventana de contexto',

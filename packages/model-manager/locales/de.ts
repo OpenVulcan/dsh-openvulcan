@@ -299,7 +299,7 @@ export const de: typeof en = {
   defaultLabel: 'Standard',
   setDefault: 'Als Standard',
   saved: 'Neue Chats nutzen dieses Modell.',
-  forNew: 'Nur für neue Chats. Bestehende bleiben unverändert.',
+  forNew: 'Neue Chats und der Wechsel zu diesem Modell nutzen diese Stufe. Aktive Chats behalten ihre Auswahl.',
   effort: 'Denkaufwand',
   automatic: 'Anbietervorgabe',
   capacity: 'Kontextfenster',
