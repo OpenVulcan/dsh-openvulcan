@@ -8,13 +8,16 @@ const readers = new Set(['xlsx_read_range', 'xlsx_read_ranges', 'docx_read_block
 function readerFor(file) {
   if (file.path.toLowerCase().endsWith('.xlsx')) return 'xlsx_read_ranges'
   if (file.path.toLowerCase().endsWith('.docx')) return 'docx_read_blocks'
-  if (file.path.toLowerCase().endsWith('.pdf')) return 'start_page' in file ? 'pdf_extract_text' : 'pdf_inspect'
+  if (file.path.toLowerCase().endsWith('.pdf')) {
+    if (!('start_page' in file || 'end_page' in file)) return 'pdf_inspect'
+    return 'include_values' in file ? 'document_readback' : 'pdf_extract_text'
+  }
 }
 
 // Count actual files requested, including each item in a batch. A truncated
 // result cannot establish that any individual file was read successfully.
 // 按文件统计批量回读。日志结果被截断时，单项状态记为未知。
-function readRequests(events) {
+function readRequests(events, toolErrors = new Set()) {
   const requests = []
   const pending = new Map()
   for (const { type, seq, data } of events) {
@@ -26,16 +29,18 @@ function readRequests(events) {
       if (!batch && !readers.has(args.action)) continue
       const inputs = batch ? args.arguments?.files : [args.arguments]
       if (!Array.isArray(inputs)) continue
-      const items = inputs.filter(item => item && (!batch || typeof item.path === 'string'))
+      const start = batch ? args.arguments.start_file ?? 1 : 1
+      const items = inputs.slice(start - 1).filter(item => item && (!batch || typeof item.path === 'string'))
         .map(input => ({ seq, action: batch ? readerFor(input) : args.action, input }))
       requests.push(...items)
-      pending.set(data.callId, { batch, items })
+      pending.set(data.callId, { batch, items, seq })
     }
     if (type !== 'tool/result') continue
     const { toolCallId, isError, content } = data.message
     const read = pending.get(toolCallId)
     if (!read) continue
     pending.delete(toolCallId)
+    if (isError) toolErrors.add(read.seq)
     if (!read.batch || isError) {
       for (const item of read.items) item.ok = !isError
       continue
@@ -88,24 +93,52 @@ function canonical(value) {
   return value
 }
 
+// A mixed PDF is one file on failure, but satisfies two independent checks on success.
+// 混合回读失败时只计一份文件，成功时分别记录字段和正文，便于识别后续单独补读。
+function checksFor({ action, input }) {
+  if (action !== 'document_readback') return [{ action, input }]
+  const { path, start_page, end_page, include_values } = input
+  return [
+    { action: 'pdf_inspect', input: { path, include_values } },
+    { action: 'pdf_extract_text', input: { path, start_page, end_page } },
+  ]
+}
+
 export function workMetrics(events) {
-  const reads = readRequests(events)
+  const toolErrors = new Set()
+  const reads = readRequests(events, toolErrors)
   const seen = new Map()
+  const lastSuccess = new Map()
+  const keyFor = ({ action, input }) => JSON.stringify([action, canonical(input)])
   const exactRepeats = []
   const repeatedRenders = []
   const unknown = new Set()
   const failed = []
-  for (const { seq, action, input, ok } of reads) {
-    if (ok === undefined) unknown.add(seq)
-    else if (!ok) failed.push({ seq, action })
-    else {
-      const key = JSON.stringify([action, canonical(input)])
+  for (const read of reads) {
+    const { seq, ok } = read
+    if (!ok) {
+      if (ok === undefined) unknown.add(seq)
+      else failed.push(read)
+      continue
+    }
+    for (const check of checksFor(read)) {
+      const { action } = check
+      const key = keyFor(check)
+      lastSuccess.set(key, seq)
       const repeats = action === 'document_render' ? repeatedRenders : exactRepeats
       if (seen.has(key)) repeats.push({ first: seen.get(key), next: seq, action })
       else seen.set(key, seq)
     }
   }
-  return { ...countRanges(reads), exactRepeats, repeatedRenders, failed, unknown: [...unknown] }
+  // A form-only retry cannot recover the text part of a failed mixed request.
+  // 仅补查字段不能算作同时恢复了失败的正文请求。
+  const failureCounts = {
+    toolCalls: toolErrors.size,
+    batchItems: failed.filter(read => !toolErrors.has(read.seq)).length,
+    unrecovered: failed.filter(read => !checksFor(read).every(check => lastSuccess.get(keyFor(check)) > read.seq)).length,
+  }
+  return { ...countRanges(reads), exactRepeats, repeatedRenders, failureCounts,
+    failed: failed.map(({ seq, action }) => ({ seq, action })), unknown: [...unknown] }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

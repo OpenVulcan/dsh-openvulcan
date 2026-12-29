@@ -150,6 +150,7 @@ export function apply(ctx, { noOffice }) {
       assert(existsSync(saved.output_path))
       const mixed = await action('document_readback', { files: [
         { path: edited }, { path, ranges: [{ sheet: 'Data', range: 'C1' }] },
+        { path: saved.output_path, include_values: true, start_page: 1, end_page: 1 },
         { path: at('office.pdf') }, { path: at('unavailable.docx') },
       ] })
       assert.equal(mixed.failed, 1)
@@ -158,6 +159,12 @@ export function apply(ctx, { noOffice }) {
       const table = blocks.find(block => block.kind === 'table')
       assert(table.row_count > 0 && table.cells_per_row > 0)
       assert.equal(mixed.results.find(item => item.path === path).data.ranges[0].cells[0].cached_value, 42)
+      const form = mixed.results.find(item => item.path === saved.output_path).data
+      assert.equal(form.page_count, 1)
+      const department = form.fields.find(field => field.name === 'Department')
+      assert.equal(department.value, 'Finance')
+      assert.equal(department.read_only, false)
+      assert(form.pages.some(page => page.page === 1 && page.text.includes('Vulcan Work')))
       assert(!Object.hasOwn(mixed.results.find(item => item.path === at('office.pdf')).data.fields[0], 'value'))
       assert(mixed.results.find(item => item.path === at('unavailable.docx')).error)
       assert(!ctx.tools.getRegistration('document_convert', agent))

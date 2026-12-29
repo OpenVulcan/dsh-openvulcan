@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import test from 'node:test'
-import { acceptWorkResult, attachOffice, hostRuntime } from '../packages/skills/host-runtime.mjs'
+import { acceptWorkResult, attachOffice, callScript, hostRuntime } from '../packages/skills/host-runtime.mjs'
 
 function session({ remote = false, office = 'dsh-office', declared = true } = {}) {
   const tools = new Set(['skill'])
@@ -42,6 +42,8 @@ test('stage identity stays private and belongs to the producing agent, digest, a
   assert.equal(await pending(agent, { ...record, source: { kind: 'local' } }), undefined)
   assert.equal(await pending(agent, record, { path: args.path + '.pdf' }), undefined)
   assert.equal(await pending(agent, record, args, 'pdf_inspect'), undefined)
+  assert.deepEqual(await pending(agent), { stage_identity: receipt.stage_identity })
+  acceptWorkResult(agent, record, 'pdf_fill_form', args, { intermediate_removed: false })
   assert.deepEqual(await pending(agent), { stage_identity: receipt.stage_identity })
   acceptWorkResult(agent, record, 'pdf_fill_form', args, { intermediate_removed: true })
   assert.equal(await pending(agent), undefined)
@@ -164,4 +166,34 @@ test('Office recommendations respect DSH blocks, errors and filtered projections
   }
   assert.equal((await call({}, { isError: true })).content, undefined)
   assert((await call()).content)
+})
+
+test('official Work resumes ordered readback pages in the same context before result retention', async () => {
+  const record = { id: 'openvulcan.work', source: { kind: 'official' } }
+  const args = { files: ['one', 'two', 'three'].map(path => ({ path })) }
+  const context = { signal: new AbortController().signal }
+  const calls = []
+  const runtime = { async call(id, tool, input, ctx) {
+    assert.equal(ctx, context)
+    assert.equal(input.files, args.files)
+    calls.push(input.start_file ?? 1)
+    if (!input.start_file) return { results: [{ path: 'one', data: {} }], next_file: 2 }
+    return { results: [{ path: 'two', error: 'invalid' }, { path: 'three', data: {} }], next: 'done' }
+  } }
+  const result = await callScript(runtime, record, 'document_readback', args, context)
+  assert.deepEqual(calls, [1, 2])
+  assert.equal(result.failed, 1)
+  assert.deepEqual(result.results.map(r => r.path), args.files.map(f => f.path))
+  assert.equal(result.next_file, undefined)
+  assert.equal(args.start_file, undefined)
+  for (const [source, tool] of [['local', 'document_readback'], ['official', 'xlsx_edit']]) {
+    const single = await callScript(runtime, { ...record, source: { kind: source } }, tool, args, context)
+    assert.equal(single.next_file, 2)
+  }
+  assert.deepEqual(calls, [1, 2, 1, 1])
+  const stuck = { call: () => ({ results: [], next_file: 1 }) }
+  await assert.rejects(callScript(stuck, record, 'document_readback', args, context), { code: 'invalid_result' })
+  const cancelled = { signal: AbortSignal.abort() }
+  await assert.rejects(callScript({ call: () => ({ results: [{ path: 'one' }], next_file: 2 }) },
+    record, 'document_readback', args, cancelled), { name: 'AbortError' })
 })

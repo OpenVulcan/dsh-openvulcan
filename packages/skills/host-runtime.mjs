@@ -86,6 +86,32 @@ function lookupStage(agent, record, tool, args) {
   }
 }
 
+// Continue only the official read-only batch. Every page goes through the same
+// validated runtime binding and sandbox, before DSH retains the full result.
+// 仅续读官方只读批次。每页沿用原校验与沙箱，合并后再交给 DSH 保存完整结果。
+export async function callScript(runtime, record, tool, args, context) {
+  const call = input => runtime.call(record.id, tool, input, context)
+  let page = await call(args)
+  if (record.id !== 'openvulcan.work' || record.source.kind !== 'official' ||
+      tool !== 'document_readback' || page?.next_file === undefined) return page
+  const results = []
+  let start = args.start_file ?? 1
+  while (true) {
+    const next = page?.next_file ?? args.files.length + 1
+    if (!Number.isInteger(next) || next <= start || next > args.files.length + 1 ||
+        !Array.isArray(page?.results) || page.results.length !== next - start ||
+        page.results.some((item, index) => item?.path !== args.files[start - 1 + index].path)) {
+      throw new SkillError('invalid_result', 'Work returned an inconsistent readback page.')
+    }
+    results.push(...page.results)
+    if (next > args.files.length) break
+    context.signal?.throwIfAborted()
+    start = next
+    page = await call({ ...args, start_file: start })
+  }
+  return { results, failed: results.filter(item => item.error).length, next: page.next }
+}
+
 export function acceptWorkResult(agent, record, tool, args, value) {
   if (record.id !== 'openvulcan.work' || record.source.kind !== 'official') return value
   if (args.intermediate === true && (tool === 'pdf_compose' || tool === 'xlsx_edit') &&
@@ -96,7 +122,7 @@ export function acceptWorkResult(agent, record, tool, args, value) {
     entries.set(value.output_path, { identity, digest: record.digest, producer: tool })
     return visible
   }
-  if (value?.intermediate_removed !== undefined && lookupStage(agent, record, tool, args)) {
+  if (value?.intermediate_removed === true && lookupStage(agent, record, tool, args)) {
     stages.get(agent).delete(args.path)
   }
   return value

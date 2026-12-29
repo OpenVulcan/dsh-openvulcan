@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { catalogSnapshot, dispatcherName, providerName, ManagedSkills, SkillRuntime,
   createSystemSkillStartup, SkillError } from 'vulcanskills/core'
 import { discovery, validateOperation, describeActions } from '../../skills/dispatcher.mjs'
-import { acceptWorkResult, attachOffice, hostRuntime } from '../../skills/host-runtime.mjs'
+import { acceptWorkResult, attachOffice, callScript, hostRuntime } from '../../skills/host-runtime.mjs'
 import { executeNative } from '../../skills/native-execution.mjs'
 
 import { exposeFeature } from './feature.ts'
@@ -68,7 +68,7 @@ function definition(ctx, runtime, record, binding, mode, results) {
       const session = exec.agent.session
       const cwd = await ctx.workingDirectory.ensure(exec.agent, exec.signal)
       const policy = ctx.sandboxPolicy.resolve({ session, parent: exec.parent?.token })
-      const value = await runtime.call(record.id, binding.tool.id, args, {
+      const value = await callScript(runtime, record, binding.tool.id, args, {
         ...hostRuntime(ctx, exec, cwd, undefined, blocks => forwardImages(args, blocks)),
         digest: record.digest, mode, cwd, signal: exec.signal,
         partition: JSON.stringify([session.header.id, policy]),
