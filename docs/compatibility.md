@@ -25,6 +25,15 @@ node scripts/matrix.mjs 0.4.1-alpha.1 --notifications
 - 新宿主默认通过 `run_code` 调用工具，环境变量回归按实际暴露的工具入口执行。原生模型列表跟随宿主，用户手动固定的已下线模型需自行检查。
 - 在目标 SDK 上完成类型检查及账号、媒体、脱敏和原生供应商定向测试，验证了模拟供应商请求、隔离 Web 环境变量流程、用量统计和主题恢复。Windows 与 macOS 布局使用 Chromium 模拟，未验证原生窗口拖动和真实账号登录。
 
+# dsh-openvulcan 0.1.50 · 系统通知
+
+| npm 安装名 | 版本 | SHA-256 |
+| --- | --- | --- |
+| `dsh-openvulcan` | 0.1.50 | `26d81e1900fcab282db2ccf20ef685d33b5abee7d99eb02c6f4b2f21572adc2c` |
+| `@openvulcan/dsh-openvulcan` | 0.1.50 | `30dd1a7f8c7094ef04bf5433277d93b52ddc109161b3081cc90c563d840392fe` |
+
+独立通知组件按设备保存偏好，默认关闭。已通过类型检查、279 项测试、DSH 0.4.0-rc.1 的双包升级和移除验证，以及 0.4.1-alpha.1 的通知交互回归。Windows 桌面版已用测试包验证系统投递，macOS 和 Linux 仅模拟界面与权限状态。
+
 # dsh-openvulcan 0.1.49 · 模型思考等级
 
 | npm 安装名 | 版本 | SHA-256 |

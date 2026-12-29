@@ -42,7 +42,9 @@ OpenVulcan ist ein quelloffenes Plugin. Du kannst deine vorhandenen Anbieterkont
 1. Öffne in den Einstellungen **Modellbibliothek → Anbieter hinzufügen**. Bei einem vorhandenen Anbieter wählst du **Zugang hinzufügen** für einen weiteren Dienst oder **Konto hinzufügen** für ein weiteres Konto beim selben Dienst.
 2. Melde dich an oder gib einen API-Schlüssel ein. Aktiviere ein Modell und wähle anschließend Modell und Konto im Modellmenü des Chat-Eingabefelds aus.
 
-Lass in der Plugin-Liste unter OpenVulcan die Hauptkomponente aktiviert. Modellverwaltung, Projektgruppen, Nutzungsstatistik, VulcanSkills, Umgebungsvariablen und Vulcan-Design lassen sich einzeln ein- und ausschalten.
+Lass in der Plugin-Liste unter OpenVulcan die Hauptkomponente aktiviert. Modellverwaltung, Projektgruppen, Nutzungsstatistik, Benachrichtigungen, VulcanSkills, Umgebungsvariablen und Vulcan-Design lassen sich einzeln ein- und ausschalten.
+
+Unter **Einstellungen → Benachrichtigungen** kannst du Meldungen für abgeschlossene und fehlgeschlagene Antworten im Hintergrund getrennt aktivieren. Ein Klick öffnet den Chat. Auf jedem Gerät sind Meldungen zunächst ausgeschaltet und Chattitel standardmäßig ausgeblendet.
 
 ## Projektgruppen und Design
 

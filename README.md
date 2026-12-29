@@ -42,7 +42,9 @@ OpenVulcan is an open-source plugin that works with your existing provider accou
 1. Open **Settings → Models → Model library → Add provider**. For an existing provider, use **Add entry** for a different service or **Add account** for another login on the same service.
 2. Sign in or enter an API key. Enable a model, then choose it and the account from the model menu in the chat composer.
 
-Under **Plugins → OpenVulcan → Settings**, leave the controller on. You can enable model management, project groups, usage statistics, VulcanSkills, environment variables and the Vulcan theme independently.
+Under **Plugins → OpenVulcan → Settings**, leave the controller on. You can enable model management, project groups, usage statistics, notifications, VulcanSkills, environment variables and the Vulcan theme independently.
+
+In **Settings → Notifications**, choose whether to be notified when a background reply finishes or fails. Click a notification to return to the chat. Notifications are off by default on each device, and chat titles stay hidden unless you choose to show them.
 
 ## Project groups and themes
 

@@ -42,7 +42,9 @@ OpenVulcan es un complemento de código abierto. Usa tus cuentas de proveedor si
 1. En los ajustes, abre **Biblioteca de modelos → Añadir proveedor**. Si ya tienes el proveedor, elige **Añadir acceso** para otro servicio o **Añadir cuenta** para otra cuenta del mismo servicio.
 2. Inicia sesión o introduce una clave de API. Activa un modelo y elige el modelo y la cuenta desde el menú del cuadro de chat.
 
-En la lista de complementos, abre los ajustes de OpenVulcan y mantén activo el componente principal. Puedes activar por separado la gestión de modelos, los grupos de proyectos, las estadísticas de uso, VulcanSkills, las variables de entorno y el tema Vulcan.
+En la lista de complementos, abre los ajustes de OpenVulcan y mantén activo el componente principal. Puedes activar por separado la gestión de modelos, los grupos de proyectos, las estadísticas de uso, las notificaciones, VulcanSkills, las variables de entorno y el tema Vulcan.
+
+En **Ajustes → Notificaciones**, elige si quieres recibir avisos al finalizar o fallar una respuesta en segundo plano. Pulsa el aviso para volver al chat. Las notificaciones están desactivadas por defecto en cada dispositivo y los títulos se ocultan salvo que elijas mostrarlos.
 
 ## Grupos de proyectos y temas
 

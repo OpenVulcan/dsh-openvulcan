@@ -42,7 +42,9 @@ OpenVulcan est une extension libre. Utilisez vos comptes existants sans avoir à
 1. Dans les paramètres, ouvrez **Bibliothèque de modèles → Ajouter un fournisseur**. Si le fournisseur est déjà configuré, choisissez **Ajouter un accès** pour un autre service ou **Ajouter un compte** pour le même service.
 2. Connectez-vous ou saisissez une clé API. Activez un modèle, puis choisissez le modèle et le compte dans le menu de la zone de saisie du chat.
 
-Dans la liste des extensions, ouvrez les paramètres d’OpenVulcan et laissez le composant principal actif. La gestion des modèles, les groupes de projets, les statistiques d’utilisation, VulcanSkills, les variables d’environnement et le thème Vulcan s’activent séparément.
+Dans la liste des extensions, ouvrez les paramètres d’OpenVulcan et laissez le composant principal actif. La gestion des modèles, les groupes de projets, les statistiques d’utilisation, les notifications, VulcanSkills, les variables d’environnement et le thème Vulcan s’activent séparément.
+
+Dans **Paramètres → Notifications**, choisissez de recevoir une alerte à la fin ou en cas d’échec d’une réponse en arrière-plan. Cliquez sur l’alerte pour revenir à la discussion. Par défaut, les notifications sont désactivées sur chaque appareil et les titres restent masqués.
 
 ## Groupes de projets et thèmes
 

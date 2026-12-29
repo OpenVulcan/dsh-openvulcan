@@ -42,7 +42,9 @@ O OpenVulcan é um plugin de código aberto. Use suas contas de provedor sem cri
 1. Nas configurações, abra **Biblioteca de modelos → Adicionar provedor**. Se o provedor já estiver cadastrado, escolha **Adicionar acesso** para outro serviço ou **Adicionar conta** para outra conta do mesmo serviço.
 2. Entre na conta ou informe uma chave de API. Ative um modelo e selecione o modelo e a conta no menu da caixa de mensagem do chat.
 
-Na lista de plugins, abra as configurações do OpenVulcan e mantenha o componente principal ativo. Você pode ativar separadamente o gerenciamento de modelos, os grupos de projetos, as estatísticas de uso, o VulcanSkills, as variáveis de ambiente e o tema Vulcan.
+Na lista de plugins, abra as configurações do OpenVulcan e mantenha o componente principal ativo. Você pode ativar separadamente o gerenciamento de modelos, os grupos de projetos, as estatísticas de uso, as notificações, o VulcanSkills, as variáveis de ambiente e o tema Vulcan.
+
+Em **Configurações → Notificações**, escolha se deseja receber avisos quando uma resposta em segundo plano terminar ou falhar. Clique no aviso para voltar à conversa. Por padrão, as notificações ficam desativadas em cada dispositivo e os títulos ficam ocultos.
 
 ## Grupos de projetos e temas
 
