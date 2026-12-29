@@ -3,7 +3,7 @@ import { accounts } from '../model-manager/accounts.tsx'
 import type { AccountDirectory } from '../accounts/contracts.ts'
 import { SettingsTabs } from '../settings/tabs.tsx'
 import { usagePath, type Pricing } from './prices.ts'
-import type { HistoryReply } from './history.ts'
+import type { HistoryReply, ScanProgress } from './history.ts'
 import { add, createRater, dayKey, directoryKey, empty, groups, mergeHistory, offsetDay, type Blocks, type GroupBy, type Result, type Row, type Totals } from './report.ts'
 import { account, Brand, compact, cost, Dialog, isPrice, local, money, numbers, Pages, pct, source, tierName, Trend, type Exchange, type Text } from './components.tsx'
 import { Matching, PriceList } from './pricing.tsx'
@@ -148,6 +148,40 @@ function Overview({ result, t, match, active, invalidMatches }: Text & {
   </>
 }
 
+function request(body: object, signal?: AbortSignal) {
+  return fetch(usagePath, { method: 'POST', headers: { 'X-OpenVulcan': '1', 'Content-Type': 'application/json' },
+    body: JSON.stringify(body), cache: 'no-store', redirect: 'error', signal })
+}
+
+function ReadingUsage({ t }: Text) {
+  const [scan, setScan] = useState<ScanProgress | null>(null)
+  useEffect(() => {
+    const controller = new AbortController()
+    const delay = 400
+    async function observe() {
+      try {
+        if (!document.hidden) {
+          const response = await request({ action: 'progress' }, controller.signal)
+          if (!response.ok) return
+          setScan(await response.json())
+        }
+      } catch { return } // The list request owns error reporting. 由主请求报告加载失败。
+      if (!controller.signal.aborted) timer = setTimeout(observe, delay)
+    }
+    let timer = setTimeout(observe, delay)
+    return () => { clearTimeout(timer); controller.abort() }
+  }, [])
+  const percent = scan && scan.total > 0 ? 100 * scan.completed / scan.total : undefined
+  return <div className="ou-loading">
+    <div className="ou-line"><span role="status">{t('wait')}</span>
+      {scan && percent != null && <span className="ou-push">{scan.completed.toLocaleString()} / {scan.total.toLocaleString()} <b>{Math.floor(percent)}%</b></span>}
+    </div>
+    <div role="progressbar" aria-label={t('wait')} aria-valuemin={0} aria-valuemax={scan?.total} aria-valuenow={scan?.completed}>
+      <div style={percent == null ? undefined : { width: percent + '%' }} />
+    </div>
+  </div>
+}
+
 export function UsagePage({ t }: Text) {
   const [tab, show] = useState<typeof tabs[number]>('overview')
   const [data, set] = useState<Pricing>()
@@ -164,8 +198,7 @@ export function UsagePage({ t }: Text) {
     working(true)
     try {
       const saving = action === 'save'
-      const [response, info] = await Promise.all([fetch(usagePath, { method:'POST', headers:{'X-OpenVulcan':'1','Content-Type':'application/json'},
-        body:JSON.stringify({action,...known.current,...extra}),cache:'no-store',redirect:'error' }), saving ? undefined : accounts().catch(()=>undefined)])
+      const [response, info] = await Promise.all([request({ action, ...known.current, ...extra }), saving ? undefined : accounts().catch(()=>undefined)])
       if (response.status === 409) { fail('conflict'); return 'conflict' }
       if (!response.ok) throw new Error('Usage unavailable.')
       const reply: { priceVersion: string } & (Pricing | HistoryReply | (HistoryReply & Pricing)) = await response.json()
@@ -199,7 +232,7 @@ export function UsagePage({ t }: Text) {
         onClick={()=>show(id)}>{t(id)}</button>)}
     </SettingsTabs>
     {error && <p role="alert">{t(error)}</p>}
-    {!data && busy && <p>{t('wait')}</p>}
+    {!data && busy && <ReadingUsage t={t} />}
     {data && result && <>
       {!directory && <p role="status">{t('unlinked')}</p>}
       {data.stale && <p role="status">{t('stale')}</p>}

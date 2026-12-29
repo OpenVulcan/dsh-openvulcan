@@ -37,6 +37,7 @@ export function apply(ctx: Context) {
         if (text.length > 65536) return new Response(null, { status: 413 })
         let body
         try { body = JSON.parse(text) } catch { return new Response(null, { status: 400 }) }
+        if (body?.action === 'progress') return Response.json(read.progress(), { headers: { 'Cache-Control': 'no-store' } })
         if (body?.action === 'save') return respond(await store.set(body.key, body.choice, body.revision))
         if (body?.action === 'refresh') await store.refresh(true)
         else if (body?.action !== 'list') return new Response(null, { status: 400 })

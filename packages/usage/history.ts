@@ -69,17 +69,20 @@ export type History = {
   cursor: string; failed: number; records: Sample[]; parts: [string, number][]; removed?: string[]
 }
 export type HistoryReply = History | Pick<History, 'cursor' | 'failed'>
+export type ScanProgress = { completed: number; total: number }
 
 export function historyReader(storage: Pick<SessionPersistence, 'list' | 'open'>) {
   let cache = new Map<string, Block>()
   let cursor = randomUUID()
   let previous: { cursor: string; tokens: Set<string> } | undefined
   let reading: Promise<(since?: string) => History> | undefined
+  let progress: ScanProgress | null = null
   async function scan() {
     const list = await storage.list()
     const next = new Map<string, Block>()
     let failed = 0
-    for (const { header, revision } of list) {
+    for (const [completed, { header, revision }] of list.entries()) {
+      progress = { completed, total: list.length }
       const old = cache.get(header.id)
       if (old && old.revision === revision) {
         next.set(header.id, old)
@@ -126,8 +129,12 @@ export function historyReader(storage: Pick<SessionPersistence, 'list' | 'open'>
       return result
     }
   }
-  return async (since?: string) => {
-    const reply = await (reading ??= scan().finally(() => { reading = undefined }))
+  async function read(since?: string) {
+    const reply = await (reading ??= scan().finally(() => { reading = undefined; progress = null }))
     return reply(since)
   }
+  // All readers share this scan. Observing it never opens another session.
+  // 读取进度只观察当前共享扫描，不会再次打开会话。
+  read.progress = () => progress
+  return read
 }

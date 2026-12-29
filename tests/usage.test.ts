@@ -203,11 +203,14 @@ test('usage endpoint acknowledges committed prices independently of history and 
   t.mock.method(globalThis,'fetch',async () => new Response(null,{status:503}))
   let handle!: (req: Request) => Promise<Response>
   let fail = false
+  let observed
   apply({
     inject() {},
     sessionPersistence: {
       async list() { if (fail) throw new Error('offline'); return [{ header:{id:'a'},revision:1 }] },
-      async open() { return { inheritedEventCount:0,read:async()=>({
+      async open() {
+        observed = await (await call({action:'progress'})).json()
+        return { inheritedEventCount:0,read:async()=>({
         events:[{type:'assistant/message',data:{turn:1,step:1,stream,usage,message:{}},time:100}]
       }),close:async()=>{} } },
     },
@@ -218,6 +221,8 @@ test('usage endpoint acknowledges committed prices independently of history and 
     method:'POST', headers:{'x-openvulcan':'1'},body:JSON.stringify(body),
   }))
   const first = await (await call({action:'list'})).json()
+  assert.deepEqual(observed, { completed: 0, total: 1 })
+  assert.equal(await (await call({action:'progress'})).json(), null)
   assert.equal(first.records.length,1)
   const poll = {action:'list', cursor:first.cursor, priceVersion:first.priceVersion}
   const same = await (await call(poll)).json()
@@ -227,6 +232,7 @@ test('usage endpoint acknowledges committed prices independently of history and 
   const saved = await (await call(edit)).json()
   assert(saved.revision && !saved.records)
   assert.equal((await call(poll)).status,500)
+  assert.equal(await (await call({action:'progress'})).json(), null)
   assert.equal((await call(edit)).status,409)
   assert.equal((await call({...edit,key:'bad'})).status,400)
   fail = false

@@ -24,6 +24,19 @@
   }
   .ou-brand { flex-wrap: nowrap; gap: 6px; }
   .ou-push, .ou-pages { margin-inline-start: auto; }
+  .ou-loading {
+    font-size: 12px; color: var(--ou-muted);
+    b { color: var(--ou-accent); margin-inline-start: 8px; }
+    [role=progressbar] {
+      height: 5px; margin-top: 7px; overflow: hidden; background: color-mix(in srgb, var(--ou-accent) 14%, var(--ou-panel));
+      border-radius: var(--ou-radius);
+      > div { height: 100%; background: var(--ou-accent); border-radius: inherit; }
+      &:not([aria-valuenow]) > div { width: 33.333%; animation: ou-scan 1.35s ease-in-out infinite alternate; }
+      @media (prefers-reduced-motion: reduce) {
+        &:not([aria-valuenow]) > div { animation: none; width: 100%; opacity: .45; }
+      }
+    }
+  }
   label { gap: 5px; cursor: pointer; }
   input[type=checkbox], meter { accent-color: var(--ou-accent); }
   button, select { cursor: pointer; }
@@ -145,3 +158,4 @@
   }
 }
 html[data-ov-skin] .ou-page { --ou-radius: 0px; padding-top: 10px; }
+@keyframes ou-scan { from { transform: translateX(0); } to { transform: translateX(200%); } }
