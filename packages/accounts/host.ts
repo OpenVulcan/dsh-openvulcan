@@ -6,7 +6,7 @@ import { planListing } from '../provider-chatgpt/adapter.ts'
 import { loginLifetime, type PlanAccount } from '../provider-chatgpt/account.ts'
 import { planId } from '../provider-chatgpt/contracts.ts'
 import { object } from '../provider-chatgpt/protocol.ts'
-import { supplementOwners, accountPath, usagePath, platformUsage, qwenPersonal, qwenUsage, signInMethod, type AccountDirectory } from './contracts.ts'
+import { codexId, supplementOwners, accountPath, usagePath, platformUsage, qwenPersonal, qwenUsage, signInMethod, type AccountDirectory } from './contracts.ts'
 import type { Catalog } from '../model-catalog/runtime.ts'
 import { accountUsage, qwenBinding, UsageLoginRequired } from './usage.ts'
 import { authorizeQwen, queryQwen, qwenKey, QwenGrantExpired, QwenPlanMissing, QwenUsage } from './qianwen.ts'
@@ -16,6 +16,7 @@ import { ProviderLogin } from './login.ts'
 import { platformId, platformKey, platformQuota, type PlatformLogin } from './deepseek.ts'
 import { accountRecords, isolated, label, newProfile, planKey, remove, rename, saveNew, setOriginalName, type Profile } from './store.ts'
 import { studioId, studioWorkspace } from './studio.ts'
+import { codexSpeeds, installCodexSpeed } from './codex-speed.ts'
 
 interface Mounted {
   profile: Profile
@@ -31,6 +32,7 @@ interface PlanRoute { plan: PlanAccount; activate(): void; dispose(): void }
 export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row: Profile, firstGrant?: () => Promise<void>) => PlanRoute,
   flags: () => Visibility) {
   const mounted = new Map<string, Mounted>()
+  const nativeSpeed = installCodexSpeed(ctx)
   const pending = new Map<string, { owner: string; route: PlanRoute; timer: NodeJS.Timeout }>()
   function release(id: string, keep = false) {
     const draft = pending.get(id)
@@ -428,6 +430,13 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
   return {
     refresh,
     service: (id: string) => mounted.get(id)?.profile.provider ?? id,
+    async speeds(id: string, model: string, signal: AbortSignal) {
+      const profile = mounted.get(id)?.profile
+      if ((profile?.provider ?? id) !== codexId || (!profile && !nativeSpeed())) return
+      const source = sources(ctx, catalog).find(s => s.id === codexId)
+      if (source?.usage?.protocol !== 'codex.v1' || (profile && profile.binding !== source.binding)) return
+      return codexSpeeds(ctx, profile, model, signal)
+    },
     lookup: (id: string) => mounted.get(id)?.plan,
     pendingPlan(id: string, owner: string | undefined) {
       const draft = pending.get(id)

@@ -11,6 +11,7 @@ import { planId, planName, type PlanModel } from './contracts.ts'
 import { effectiveWindow, type WindowPreferences } from './windows.ts'
 import { management, prepareHistory, type PreparedHistory } from './checkpoint.ts'
 import { api, object } from './protocol.ts'
+import { speeds, speedPayload } from './speed.ts'
 import type { PlanAccount } from './account.ts'
 
 const native = openaiProvider()
@@ -139,7 +140,11 @@ export class PlanAdapter extends LlmAdapter {
     const turn = request && this.turns.begin(request, generation, history?.user)
     const windows = this.windows()
     const offered = this.available()
-    const declared = offered.find(item => item.id === modelId)?.spec
+    const selected = offered.find(item => item.id === modelId)
+    const declared = selected?.spec
+    const speed = request && !request.purpose
+      ? this.ctx.openvulcanControl?.responseSpeeds?.get()[this.routeId + '/' + modelId] : undefined
+    const speedOptions = speeds(this.account.subject ?? '', selected?.tiers)
     const models = offered.map(model => {
       const { id, name, window } = model
       const entry = capabilities(model)
@@ -153,7 +158,8 @@ export class PlanAdapter extends LlmAdapter {
     })
     const threshold = this.threshold
     const active = () => !accountSignal.aborted && this.account.generation === generation &&
-      this.available().some(model => model.id === modelId && isDeepStrictEqual(model.spec, declared))
+      this.available().some(model => model.id === modelId && isDeepStrictEqual(model.spec, declared)
+        && (!speed || isDeepStrictEqual(model.tiers, selected?.tiers)))
     const provider: PiProvider = {
       id: this.routeId, name: this.label, baseUrl: api, getModels: () => models,
       auth: { apiKey: {
@@ -174,7 +180,7 @@ export class PlanAdapter extends LlmAdapter {
           onPayload(payload) {
             const body = planPayload(payload)
             if (history) body.input = history.restore(body.input)
-            return { ...body, context_management: management(model.contextWindow, request?.purpose,
+            return { ...speedPayload(body, speed, speedOptions), context_management: management(model.contextWindow, request?.purpose,
               threshold(request?.sessionId, modelId, model.contextWindow), history?.priorInput) }
           },
           onProviderStreamEvent(event, used) {

@@ -56,7 +56,7 @@ A biblioteca mantém o catálogo completo. **Apenas os modelos de chat ativados 
 
 Gerencie separadamente os planos do ChatGPT, o acesso à API da OpenAI e as assinaturas do Codex. Troque de conta no chat e consulte a cota restante quando o provedor disponibilizar os dados. Ocultar um serviço preserva a seleção de modelos de cada conta.
 
-A conta da API da OpenAI também serve para gerar imagens e transcrever áudio.
+A conta da API da OpenAI também serve para gerar imagens e transcrever áudio. Expanda um modelo do Codex ou ChatGPT para escolher Fast ou Ultrafast se sua conta permitir. A velocidade inicial é a padrão. Aumentá-la pode consumir mais créditos.
 
 O catálogo é somente para consulta. Os serviços mantidos pelo OpenVulcan ativam automaticamente novos modelos de conversa compatíveis. Nas configurações da entrada, desative modelos ou adicione outros pelo ID. As atualizações preservam a configuração original e os modelos desativados. As contas do OpenDesign aparecem após o login bem-sucedido.
 

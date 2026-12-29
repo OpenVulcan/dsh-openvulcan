@@ -11,11 +11,16 @@ import { PlanAccount } from '../packages/provider-chatgpt/account.ts'
 import { PlanAdapter, supported } from '../packages/provider-chatgpt/adapter.ts'
 import { planId } from '../packages/provider-chatgpt/contracts.ts'
 import { api } from '../packages/provider-chatgpt/protocol.ts'
+import { speeds } from '../packages/provider-chatgpt/speed.ts'
 import { planKey, add } from '../packages/accounts/store.ts'
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
 import { designLogin } from '../packages/accounts/open-design.ts'
 import { goSupplement, linkedNativeStore, nativeAccount, sources } from '../packages/accounts/native.ts'
 import { accountUsage } from '../packages/accounts/usage.ts'
+import { installCodexSpeed } from '../packages/accounts/codex-speed.ts'
+import { zstdDecompressSync } from 'node:zlib'
+import { PiAiAdapter } from '@deepseek-ai/dsh-llm-pi-ai'
+import { resolveProfiles } from '../packages/accounts/resolver.mjs'
 import { builtinProviders, getBuiltinModels, getAllBuiltinModels } from '@earendil-works/pi-ai/providers/all'
 
 const { privateKey, publicKey } = generateKeyPairSync('ed25519')
@@ -59,6 +64,7 @@ globalThis.fetch = async (url, init) => {
     discoveries++
     return Response.json({ models: [
       { slug: id, display_name: id, visibility: visible || auth === 'Bearer test-other' ? 'list' : 'hide',
+        service_tiers: [{ id: 'priority' }, { id: 'ultrafast' }],
         context_window: auth === 'Bearer test-other' ? 32000 : 48000 },
       { slug: 'hidden', visibility: 'hide' }, { slug: 'unlisted', display_name: 'other', visibility: 'list' },
     ] })
@@ -93,8 +99,11 @@ assert.equal(calls[0].model, id)
 assert.equal(calls[0].reasoning.effort, 'high')
 assert(calls[0].context_management[0].compact_threshold > 0 && !calls[0].store && calls[0].stream)
 assert(!('max_output_tokens' in calls[0]))
+assert(!('service_tier' in calls[0]))
 const other = new PlanAccount(store, supported, () => {}, live, planKey(alias))
-const extra = new PlanAdapter({}, other, () => ({}), () => ({}), () => 0, alias, 'ChatGPT · Work')
+const preferences = { [alias + '/' + id]: { owner: speeds(alternate.subject).owner, tier: 'priority' } }
+const extra = new PlanAdapter({ openvulcanControl: { responseSpeeds: { get: () => preferences } } },
+  other, () => ({}), () => ({}), () => 0, alias, 'ChatGPT · Work')
 const accountFlags = { [alias + '/' + id]: false }
 const isolatedExtra = new PlanAdapter({}, other, () => accountFlags, () => ({}), () => 0, alias)
 assert.deepEqual(await isolatedExtra.listModels(alias), [])
@@ -114,6 +123,10 @@ await account.command('refresh')
 await assert.rejects(async () => Array.fromAsync(stale.stream(options)))
 await Array.fromAsync(sameModel.stream({ ...options, provider: alias }))
 assert.deepEqual(sent, ['Bearer test-access', 'Bearer test-other'])
+assert.equal(calls.at(-1).service_tier, 'priority')
+preferences[alias + '/' + id].tier = 'ultrafast'
+await Array.fromAsync(sameModel.stream({ ...options, provider: alias }))
+assert.equal(calls.at(-1).service_tier, 'ultrafast')
 other.dispose()
 await assert.rejects(async () => Array.fromAsync(sameModel.stream({ ...options, provider: alias })))
 visible = true
@@ -121,7 +134,7 @@ await account.command('refresh')
 const retired = await adapter.prepareCall(planId, id)
 await live.importSnapshot('openai', release(3, []))
 await assert.rejects(async () => Array.fromAsync(retired.stream(options)))
-assert.equal(calls.length, 2)
+assert.equal(calls.length, 3)
 account.dispose()
 console.log('Dynamic signed model, authorization and retirement passed')
 
@@ -281,6 +294,68 @@ for (const rule of usages) {
   }
 }
 console.log('Signed quota routes and credential boundaries checked:', usages.length)
+{
+  const provider = 'openai-codex'
+  const profile = resolveProfiles({ [provider]: { transport: 'sse' } }).get(provider)
+  const model = profile.piProvider.getModels().find(m => m.api === 'openai-codex-responses').id
+  const profiles = new Map([[provider, profile]])
+  const accountId = 'codex-fixture'
+  const payload = { 'https://api.openai.com/auth': { chatgpt_account_id: accountId } }
+  const access = 'test.' + Buffer.from(JSON.stringify(payload)).toString('base64url') + '.test'
+  const auth = { type: 'oauth', access, refresh: 'fixture-refresh', expires: Date.now() + 3600000, accountId }
+  const preferences = {}
+  const config = { profiles: () => profiles, resolveApiKey: async () => undefined,
+    auth: { authContext: { env: async () => undefined, fileExists: async () => false },
+      credentials: { list: async () => [provider], read: async () => auth } } }
+  const adapter = new PiAiAdapter(config)
+  let cleanup
+  const enabled = installCodexSpeed({
+    llm: { adapters: new Map([[provider, { adapter }]]) },
+    openvulcanControl: { responseSpeeds: { get: () => preferences } },
+    credentials: { readRecord: async () => ({ kind: 'grant', payload: auth }) },
+    on() {}, effect(fn) { cleanup = fn() },
+  })
+  assert(enabled())
+  const bodies = []
+  let catalogs = 0
+  globalThis.fetch = async (url, init) => {
+    const request = new Request(url, init)
+    assert.equal(request.headers.get('authorization'), 'Bearer ' + access)
+    if (request.url.startsWith('https://chatgpt.com/backend-api/codex/models?client_version=')) {
+      assert.equal(request.headers.get('chatgpt-account-id'), accountId)
+      catalogs++
+      return Response.json({ models: [{ slug: model, visibility: 'list', service_tiers: [{ id: 'priority' }] }] })
+    }
+    assert.equal(request.url, 'https://chatgpt.com/backend-api/codex/responses')
+    bodies.push(request.headers.get('content-encoding') === 'zstd'
+      ? JSON.parse(zstdDecompressSync(await request.bytes())) : await request.json())
+    const event = { type: 'response.completed', response: { id: 'codex-test', model, status: 'completed', output: [] } }
+    return new Response('event: response.completed\ndata: ' + JSON.stringify(event) + '\n\n', {
+      headers: { 'Content-Type': 'text/event-stream' },
+    })
+  }
+  const run = async () => {
+    const call = await adapter.prepareCall(provider, model)
+    const chunks = await Array.fromAsync(call.stream({ provider, model, messages: options.messages }))
+    assert.equal(chunks.at(-1).type, 'finish', JSON.stringify(chunks))
+    return chunks.at(-1)
+  }
+  await run()
+  assert.equal(catalogs, 0)
+  assert(!('service_tier' in bodies.at(-1)))
+  preferences[provider + '/' + model] = { owner: speeds(accountId).owner, tier: 'priority' }
+  await run()
+  assert.equal(bodies.at(-1).service_tier, 'priority')
+  preferences[provider + '/' + model].tier = 'ultrafast'
+  assert.equal((await run()).reason.kind, 'error')
+  assert.equal(bodies.length, 2)
+  assert.equal(catalogs, 1)
+  cleanup()
+  assert.equal(config.profiles(), profiles)
+  await run()
+  assert(!('service_tier' in bodies.at(-1)))
+  console.log('Native Codex SSE speed, rejected tier and plugin cleanup checked')
+}
 const routes = new Map()
 globalThis.fetch = async () => { throw new Error('Unexpected network access') }
 for (const vendor of vendors) {

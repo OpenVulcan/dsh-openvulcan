@@ -10,6 +10,7 @@ import { installInline } from './inline.ts'
 import { actions, planId, route } from './contracts.ts'
 import { installAccounts } from '../accounts/host.ts'
 import { planKey } from '../accounts/store.ts'
+import { speeds } from './speed.ts'
 
 export function installPlan(ctx: Context, flags: () => Visibility, windows: () => WindowPreferences, catalog: Catalog,
   threshold: () => number) {
@@ -74,5 +75,10 @@ export function installPlan(ctx: Context, flags: () => Visibility, windows: () =
       if (plan.subject) void plan.command('refresh').catch(() => ctx.logger.warn('ChatGPT catalog refresh unavailable.'))
     }
   }
-  return { refresh, service: other.service }
+  return { refresh, service: other.service, async speeds(id: string, model: string, signal: AbortSignal) {
+    const current = id === planId ? account : other.lookup(id)
+    if (!current) return other.speeds(id, model, signal)
+    const spec = current.models.find(m => m.id === model)
+    if (current.subject && spec) return speeds(current.subject, spec.tiers)
+  } }
 }

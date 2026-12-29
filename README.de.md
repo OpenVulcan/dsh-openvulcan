@@ -56,7 +56,7 @@ Die Modellbibliothek enthält den ganzen Katalog. **DSH und native Plugins, die 
 
 Verwalte ChatGPT-Tarife, OpenAI-API-Zugänge und Codex-Abos getrennt. Wechsle im Chat zwischen kompatiblen Konten und prüfe das Restkontingent, sofern der Anbieter es meldet. Beim Ausblenden eines Dienstes bleibt die Modellauswahl der einzelnen Konten erhalten.
 
-Mit einem OpenAI-API-Konto kannst du auch Bilder erzeugen und Audio transkribieren.
+Mit einem OpenAI-API-Konto kannst du auch Bilder erzeugen und Audio transkribieren. Klappe ein Codex- oder ChatGPT-Modell auf, um je nach Konto Fast oder Ultrafast zu wählen. Voreingestellt ist Standard. Höhere Geschwindigkeiten können mehr Guthaben verbrauchen.
 
 Der Modellkatalog ist schreibgeschützt. Bei von OpenVulcan gepflegten Diensten werden neue kompatible Chatmodelle automatisch aktiviert. In den Einstellungen des Eintrags können Sie Modelle deaktivieren oder per ID hinzufügen. Vorhandene Einstellungen und deaktivierte Modelle bleiben bei Updates erhalten. OpenDesign-Konten erscheinen erst nach erfolgreicher Anmeldung.
 

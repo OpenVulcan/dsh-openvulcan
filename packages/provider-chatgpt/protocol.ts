@@ -1,6 +1,7 @@
 import { createHash, createPublicKey, randomBytes, verify } from 'node:crypto'
 import type { PlanModel } from './contracts.ts'
 import { readWindow } from './windows.ts'
+import { readTiers } from './speed.ts'
 
 export const api = 'https://api.openai.com/v1'
 const issuer = 'https://auth.openai.com'
@@ -163,7 +164,7 @@ export async function discover(grant: Grant, signal: AbortSignal) {
       invalidWindows++
       continue
     }
-    result.push({ id, name: required(entry.display_name), description: id, window })
+    result.push({ id, name: required(entry.display_name), description: id, window, tiers: readTiers(entry) })
   }
   return { models: result, invalidWindows }
 }

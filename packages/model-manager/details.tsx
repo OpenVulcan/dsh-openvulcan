@@ -7,6 +7,7 @@ import type { SettingsPathOpView } from '@deepseek-ai/dsh-settings/types'
 import { InputTypes, Mapping } from './capabilities.tsx'
 import { levelName } from './levels.ts'
 import type { Translate } from './locales.ts'
+import type { SpeedPreference, SpeedOptions } from '../provider-chatgpt/contracts.ts'
 
 export async function fetchDetails(provider: string, model: string, signal: AbortSignal): Promise<ModelDetails> {
   const response = await fetch(detailsPath, {
@@ -15,6 +16,56 @@ export async function fetchDetails(provider: string, model: string, signal: Abor
   })
   if (!response.ok) throw new Error('Model details unavailable.')
   return response.json()
+}
+
+interface SpeedSetting {
+  preference?: SpeedPreference
+  writable: boolean
+  change(value?: SpeedPreference): void
+}
+
+function SpeedPicker({ provider, model, setting, t, busy }: {
+  provider: string; model: string; setting: SpeedSetting; t: Translate; busy: boolean
+}) {
+  const [options, setOptions] = useState<SpeedOptions | null>()
+  const [failed, fail] = useState(false)
+  const [attempt, retry] = useState(0)
+  useEffect(() => {
+    const controller = new AbortController()
+    fail(false)
+    setOptions(undefined)
+    void fetch(detailsPath, {
+      method: 'POST', headers: { 'X-OpenVulcan': '1', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'speeds', provider, model }), signal: controller.signal, cache: 'no-store', redirect: 'error',
+    }).then(async response => {
+      if (!response.ok) throw new Error('Speed lookup failed.')
+      const result: SpeedOptions | null = await response.json()
+      if (!controller.signal.aborted) setOptions(result)
+    }).catch(() => { if (!controller.signal.aborted) fail(true) })
+    return () => controller.abort()
+  }, [provider, model, attempt])
+  const { preference, writable, change } = setting
+  if (failed) return <div className="ov-window"><p role="alert">{t('speedError')}</p>
+    <button type="button" onClick={() => retry(n => n + 1)}>{t('speedCheck')}</button>
+    {preference && <button type="button" disabled={busy || !writable} onClick={() => change()}>{t('speedStandard')}</button>}
+  </div>
+  if (!options) return null
+  const selected = preference?.owner === options.owner ? preference.tier : undefined
+  if (!options.tiers.length && !selected) return null
+  return <div className="ov-window">
+    <label>{t('responseSpeed')}
+      <select aria-label={t('responseSpeed')} disabled={!writable || busy} value={selected ?? ''}
+        onChange={event => {
+          const tier = options.tiers.find(value => value === event.target.value)
+          change(tier && { owner: options.owner, tier })
+        }}>
+        <option value="">{t('speedStandard')}</option>
+        {selected && !options.tiers.includes(selected) && <option value={selected} disabled>{t('inactive')}</option>}
+        {options.tiers.map(tier => <option key={tier} value={tier}>{t(tier === 'ultrafast' ? 'speedUltra' : 'speedFast')}</option>)}
+      </select>
+    </label>
+    <p>{t('speedHint')}</p>
+  </div>
 }
 
 interface WindowSetting {
@@ -91,6 +142,7 @@ interface Props {
   options?: Parameters
   node?: DefaultNode
   windowSetting?: WindowSetting
+  speed?: SpeedSetting
   t: Translate
   catalog: Directory
   row: LibraryRow
@@ -101,7 +153,7 @@ interface Props {
   onSave(effort?: string): void
 }
 
-export function Details({ t, catalog, row, provider, effort, editable, busy, onSave, windowSetting, options, node }: Props) {
+export function Details({ t, catalog, row, provider, effort, editable, busy, onSave, windowSetting, speed, options, node }: Props) {
   const [details, setDetails] = useState<ModelDetails>()
   const [failed, setFailed] = useState(false)
   const [retry, setRetry] = useState(0)
@@ -142,6 +194,7 @@ export function Details({ t, catalog, row, provider, effort, editable, busy, onS
         options={options} details={details} t={t} busy={busy} row={row} />}
       {node && !!details.contextWindow && <DefaultPicker setting={node} limit={details.contextWindow} t={t} />}
       <div className="ov-preferences">
+        {speed && <SpeedPicker provider={provider} model={row.id} setting={speed} t={t} busy={busy} />}
         {windowSetting && <WindowPicker setting={windowSetting} t={t} busy={busy} />}
         {(!!choices.length || editable) && <div>
           <div className="ov-actions">

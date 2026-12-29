@@ -12,7 +12,8 @@ import { DeepSeekAdapter, catalogModelInfo, isBuiltInCatalog, modelListingURL, P
   resolveListingTiming, type ModelOverride, type ModelListingOptions, type Options, type ListingView } from '@deepseek-ai/dsh-llm-deepseek'
 import { object } from '../provider-chatgpt/protocol.ts'
 import { planId, planName } from '../provider-chatgpt/contracts.ts'
-import { isStepPlan, qwenUsage, supplementCatalogs, type AccountSource } from './contracts.ts'
+import { codexId, isStepPlan, qwenUsage, supplementCatalogs, type AccountSource } from './contracts.ts'
+import { codexProvider } from './codex-speed.ts'
 import { tokenPlanRegion, type Catalog, type UsageSpec } from '../model-catalog/runtime.ts'
 import type { Profile } from './store.ts'
 import { studioId, studioOrigin, studioPath } from './studio.ts'
@@ -252,7 +253,8 @@ export function nativeAccount(ctx: Context, row: Profile, source: Source, store:
   // and limits. Only the registration and credential address belong to the alias.
   // 按原供应商编译协议、模型覆盖和限制，仅路由与凭据使用账号独立标识。
   const resolved = accountProfile(source)
-  const base = resolved.piProvider!
+  const base = row.provider === codexId && source.usage?.protocol === 'codex.v1'
+    ? codexProvider(ctx, resolved.piProvider!, row) : resolved.piProvider!
   const extra = source.supplement && !source.gateway ? compileGateway(source.supplement) : undefined
   const extensions = new Set(extra?.piProvider.getModels().map(m => m.id))
   const route = (model: string) => extra && extensions.has(model) ? extra.piProvider : base

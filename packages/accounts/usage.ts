@@ -62,7 +62,7 @@ function grant(value: unknown) {
 // Only the selected pi-ai Codex grant may authorize this request. Refresh inside
 // the same credential lock as inference, never with an API key or ChatGPT grant.
 // 只按所选 Codex 路由取凭据，在推理共用的凭据锁内刷新，禁止跨账号借用授权。
-export async function codexUsage(store: Store, row: Profile | undefined, signal: AbortSignal, path: string) {
+export async function codexSession(store: Store, row: Profile | undefined, signal: AbortSignal) {
   if (row && row.provider !== codexId) throw new UsageLoginRequired()
   const isolatedStore = row && isolated(store, row)
   async function read() {
@@ -92,6 +92,13 @@ export async function codexUsage(store: Store, row: Profile | undefined, signal:
   }
   const auth = expired ? await read() : current
   if (auth.accountId !== current.accountId || auth.expires <= Date.now()) throw new UsageLoginRequired()
+  return { auth, deadline, async verify() {
+    if ((await read()).accountId !== auth.accountId) throw new UsageLoginRequired()
+  } }
+}
+
+export async function codexUsage(store: Store, row: Profile | undefined, signal: AbortSignal, path: string) {
+  const { auth, deadline, verify } = await codexSession(store, row, signal)
   const response = await fetch('https://chatgpt.com' + path, {
     headers: { Authorization: 'Bearer ' + auth.access, 'ChatGPT-Account-Id': auth.accountId, Accept: 'application/json' },
     signal: deadline, cache: 'no-store', redirect: 'error',
@@ -99,7 +106,7 @@ export async function codexUsage(store: Store, row: Profile | undefined, signal:
   if (response.status === 401 || response.status === 403) throw new UsageLoginRequired()
   if (!response.ok) throw new Error('Codex usage unavailable.')
   const quota = parseUsage(JSON.parse(await readBody(response)))
-  if ((await read()).accountId !== auth.accountId) throw new UsageLoginRequired()
+  await verify()
   return quota
 }
 

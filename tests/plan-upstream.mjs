@@ -304,6 +304,13 @@ globalThis.fetch = async (input, init) => {
       current_weekly_total_count: 2000, current_weekly_usage_count: 1300,
     }] })
   }
+  if (url.startsWith('https://chatgpt.com/backend-api/codex/models?client_version=')) {
+    const request = new Request(input, init)
+    assert.equal(request.headers.get('authorization'), 'Bearer fixture-codex-access')
+    assert.equal(request.headers.get('chatgpt-account-id'), 'fixture-codex-id')
+    assert.equal(request.redirect, 'error')
+    return Response.json({ models: [{ slug: 'gpt-6.3-astra', visibility: 'list', service_tiers: [{ id: 'priority' }] }] })
+  }
   if (url === 'https://chatgpt.com/backend-api/wham/usage') {
     const request = new Request(input, init)
     assert.equal(request.headers.get('authorization'), 'Bearer fixture-codex-access')
@@ -408,6 +415,7 @@ globalThis.fetch = async (input, init) => {
       log({ endpoint: 'models' })
       return Response.json({ models: [
         { slug: 'gpt-6.3-astra', display_name: 'GPT-6.3 Astra', visibility: 'list',
+          service_tiers: [{ id: 'priority' }, { id: 'ultrafast' }],
           context_window: 272000, max_context_window: 872000 },
         { slug: 'gpt-6.2-sol', display_name: 'Hidden model', visibility: 'hide' },
         { slug: 'unknown-route', display_name: 'Unknown route', visibility: 'list' },

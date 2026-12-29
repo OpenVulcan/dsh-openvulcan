@@ -56,7 +56,7 @@ The model library keeps the full catalog. **Only enabled chat models appear in D
 
 Manage ChatGPT plans, OpenAI API access and Codex subscriptions separately. Switch between compatible accounts in chat and check remaining quota where available. Hiding a service preserves each account’s model choices.
 
-An OpenAI API account can also be used for image generation and transcription.
+An OpenAI API account can also be used for image generation and transcription. Expand a Codex or ChatGPT model to select Fast or Ultrafast if your account supports it. Standard is the default. Higher speeds may use more credits.
 
 The model catalog is read-only. New compatible chat models on OpenVulcan-managed services are enabled automatically. In **Entry models**, turn off a model or add one by ID without replacing the built-in list. Your choices survive catalog updates. OpenDesign accounts appear after sign-in succeeds.
 

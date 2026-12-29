@@ -25,7 +25,7 @@ export function apply(ctx: Context) {
   const config = ctx.openvulcanControl
   let plans: ReturnType<typeof installPlan> | undefined
   const library = installPublication(ctx, id => plans?.service(id) ?? id)
-  installDetails(ctx, library)
+  installDetails(ctx, library, (id, model, signal) => plans?.speeds(id, model, signal))
   let refresh: (() => void) | undefined
   let listMedia: ((support: boolean) => Promise<MediaProvider[]>) | undefined
   const catalog = installCatalog(ctx, () => { refresh?.(); plans?.refresh() }, async support => listMedia?.(support) ?? [])

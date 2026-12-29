@@ -8,6 +8,7 @@ import type { ServiceLimit } from '../../accounts/contracts.ts'
 import type { Addition } from '../../accounts/additions.ts'
 import type { Visibility } from '../../core/catalog.ts'
 import { automaticWindow, type WindowPreferences } from '../../provider-chatgpt/windows.ts'
+import { speedTiers, type SpeedPreference } from '../../provider-chatgpt/contracts.ts'
 import { appearanceDefaults, readingWidths, skinChoices } from '../../theme/options.ts'
 import { initialLayout } from '../../project-groups/layout.ts'
 
@@ -39,6 +40,9 @@ export const Config = z.object({
   mediaEntries: z.dict(z.boolean()).default({}).volatile(),
   mediaModels: z.dict(z.boolean()).default({}).volatile(),
   contextWindows: z.dict(z.number().step(1).min(automaticWindow)).default({}).volatile(),
+  responseSpeeds: z.dict(z.object({
+    owner: z.string().required(), tier: z.union([...speedTiers]).required(),
+  })).default({}).volatile(),
   compactThreshold: z.number().step(1).min(0).default(0).volatile(),
   skin: z.union(skinChoices).default(appearanceDefaults.skin).volatile(),
   readingWidth: z.union(readingWidths).default(appearanceDefaults.readingWidth).volatile(),
@@ -63,6 +67,7 @@ interface Control {
   mediaAccountChoices: { get(): Readonly<Record<string, string>> }
   utilityModels: { get(): Readonly<Record<string, import('../../media/utilities.ts').UtilityTarget>> }
   contextWindows: { get(): WindowPreferences }
+  responseSpeeds: { get(): Record<string, SpeedPreference> }
   compactThreshold: { get(): number }
 }
 

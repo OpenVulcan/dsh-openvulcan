@@ -3,8 +3,10 @@ import type {} from '@deepseek-ai/dsh-client-connection'
 import type {} from '@deepseek-ai/dsh-llm'
 import { modelKey } from '../core/catalog.ts'
 import { detailsPath, type ModelDetails } from './directory.ts'
+import type { SpeedOptions } from '../provider-chatgpt/contracts.ts'
 
-export function installDetails(ctx: Context, library: Context['llm']['listModels'] = id => ctx.llm.listModels(id)) {
+export function installDetails(ctx: Context, library: Context['llm']['listModels'] = id => ctx.llm.listModels(id),
+  speeds?: (id: string, model: string, signal: AbortSignal) => Promise<SpeedOptions | undefined> | undefined) {
   ctx.inject(['connection'], child => {
     child.effect(() => child.connection.fetch.register({
       path: detailsPath, methods: ['POST'], requestBody: 'buffered',
@@ -46,6 +48,10 @@ export function installDetails(ctx: Context, library: Context['llm']['listModels
           // 只查询当前已公布的路由，响应中不包含适配器配置。
           const listed = (await ctx.llm.listModels(provider)).find(item => item.id === model)
           if (!listed) return new Response(null, { status: 404 })
+          if (selection.action === 'speeds') {
+            const options = await speeds?.(provider, model, request.signal)
+            return Response.json(options ?? null, { headers: { 'Cache-Control': 'no-store' } })
+          }
           const info = await ctx.llm.resolveModelInfo(provider, model, request.signal)
           const details: ModelDetails = {
             contextWindow: info.context?.contextWindow,

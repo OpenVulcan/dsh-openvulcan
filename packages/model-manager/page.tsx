@@ -23,6 +23,7 @@ import { accountFirst, Providers } from './providers.tsx'
 import { Auxiliary } from './auxiliary.tsx'
 import { UtilityModels } from './utility-models.tsx'
 import type { UtilityTarget } from '../media/utilities.ts'
+import type { SpeedPreference } from '../provider-chatgpt/contracts.ts'
 import { pickerGroups } from './selector.ts'
 import { ProviderIcon } from './icon.tsx'
 import type { ModelWorkspace } from './navigation.ts'
@@ -238,8 +239,9 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
   const profile = entry && profiles.get(entry.id)
   const pi = view?.namespaces.find(n => n.ns === piNamespace)
   const control = view?.namespaces.find(n => n.ns === section)
-  const choices = control?.value as { mediaAccountChoices?: Record<string, string>; utilityModels?: Record<string, UtilityTarget> } | undefined
-  function chooseTarget(field: 'mediaAccountChoices' | 'utilityModels', key: string, value?: UtilityTarget | string) {
+  const choices = control?.value as { mediaAccountChoices?: Record<string, string>; utilityModels?: Record<string, UtilityTarget>
+    responseSpeeds?: Record<string, SpeedPreference> } | undefined
+  function chooseTarget(field: 'mediaAccountChoices' | 'utilityModels' | 'responseSpeeds', key: string, value?: UtilityTarget | SpeedPreference | string) {
     if (!control) return
     void write(async () => {
       const path = [field, key]
@@ -510,6 +512,10 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
               </div>
               {expanded && <Details key={JSON.stringify([row.key, row.isDefault, effort])} t={t}
                 catalog={directory} row={row} provider={provider}
+                speed={control && (isPlan || entry.id === codexId) ? {
+                  preference: choices?.responseSpeeds?.[provider + '/' + row.id], writable: view.writable,
+                  change: value => chooseTarget('responseSpeeds', provider + '/' + row.id, value),
+                } : undefined}
                 options={targetModel ? {
                   target: targetModel,
                   levels: targetModel.pi && profile

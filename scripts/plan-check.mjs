@@ -57,6 +57,18 @@ export async function login(page, home, { onlyLogin = false } = {}) {
   await card.locator('.vk-ms-usage-note').waitFor()
   assert.equal(await card.locator('.vk-ms-usage-facts').count(), 0)
   await page.screenshot({ path: join(home, 'plan.png') })
+  const model = page.locator('[data-service=openvulcan-chatgpt] button.ov-route').filter({ hasText: name })
+  await model.click()
+  const speed = page.getByLabel('Response speed', { exact: true })
+  await speed.waitFor()
+  assert.deepEqual(await speed.locator('option').allTextContents(), ['Standard', 'Fast', 'Ultrafast'])
+  await speed.selectOption('ultrafast')
+  await speed.locator('option:checked').filter({ hasText: 'Ultrafast' }).waitFor({ state: 'attached' })
+  await page.locator('.ov-details').screenshot({ path: join(home, 'chatgpt-speed.png') })
+  await speed.selectOption('')
+  await speed.locator('option:checked').filter({ hasText: 'Standard' }).waitFor({ state: 'attached' })
+  await model.click()
+  console.log('ChatGPT model speed choices and reset verified')
   if (onlyLogin) return
   const label = 'Pending ChatGPT account'
   await click(page.locator('[data-service=openvulcan-chatgpt]'), 'Add account')

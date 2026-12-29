@@ -2,7 +2,11 @@ import type { ModelSpec } from '../model-catalog/runtime.ts'
 import type { Model } from '../core/catalog.ts'
 import type { PlanWindow } from './windows.ts'
 
-export interface PlanModel extends Model { window?: PlanWindow; spec?: ModelSpec }
+export const speedTiers = ['priority', 'fast', 'ultrafast'] as const
+export type SpeedTier = typeof speedTiers[number]
+export interface SpeedOptions { owner: string; tiers: SpeedTier[] }
+export type SpeedPreference = { owner: string; tier: SpeedTier }
+export interface PlanModel extends Model { window?: PlanWindow; spec?: ModelSpec; tiers?: SpeedTier[] }
 
 export const planId = 'openvulcan-chatgpt'
 export const planName = 'ChatGPT'
