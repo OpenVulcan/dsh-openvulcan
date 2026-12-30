@@ -1,0 +1,120 @@
+import { randomUUID, createHash } from 'node:crypto'
+import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import type { Sample } from './prices.ts'
+
+export class HistoryChanged extends Error {}
+export type Block = { token: string; records: Sample[] }
+export type Update = { key: string; revision: string; previous?: string; records: Sample[] }
+export const digest = (id: string) => createHash('sha256').update(id).digest('hex')
+
+// Each block is a complete fold of one log. Replacement preserves retry semantics
+// and prevents double counting when the same session is restored or rescanned.
+// 一份会话日志只对应一个计量块。整块替换保留重试语义，恢复或重扫时不会重复累加。
+export class UsageLedger {
+  private readonly db: DatabaseSync
+  constructor(directory?: string, store?: string) {
+    if (directory) mkdirSync(directory, { recursive: true, mode: 0o700 })
+    const file = directory ? join(directory, 'history-' + digest(store ?? 'default') + '.sqlite') : ':memory:'
+    const db = this.db = new DatabaseSync(file)
+    try {
+      db.exec('PRAGMA busy_timeout=3000; PRAGMA secure_delete=ON')
+      const version = db.prepare('PRAGMA user_version').get()!.user_version
+      if (version !== 1 && version !== 0) throw new Error('Unsupported usage database version.')
+      if (!version) this.write(() => {
+        db.exec(`CREATE TABLE IF NOT EXISTS state (id INTEGER PRIMARY KEY CHECK(id=1), cursor TEXT NOT NULL, cutoff INTEGER NOT NULL);
+          CREATE TABLE IF NOT EXISTS usage (key TEXT PRIMARY KEY, revision TEXT NOT NULL, token TEXT NOT NULL, records TEXT NOT NULL);
+          PRAGMA user_version=1`)
+        db.prepare('INSERT OR IGNORE INTO state VALUES (1,?,0)').run(randomUUID())
+      })
+    } catch (error) { db.close(); throw error }
+  }
+
+  close() { this.db.close() }
+
+  private write<T>(run: () => T) {
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      const value = run()
+      this.db.exec('COMMIT')
+      return value
+    } catch (error) { this.db.exec('ROLLBACK'); throw error }
+  }
+
+  private state() {
+    return this.db.prepare('SELECT cursor,cutoff FROM state WHERE id=1').get() as {cursor: string; cutoff: number}
+  }
+
+  lookup() {
+    const read = this.db.prepare('SELECT revision,token FROM usage WHERE key=?')
+    return (key: string) => read.get(key) as { revision: string; token: string } | undefined
+  }
+
+  totals(keys: string[]) {
+    const read = this.db.prepare('SELECT records FROM usage WHERE key=?')
+    let requests = 0, tokens = 0
+    for (const key of keys) {
+      const records: Sample[] = JSON.parse(String(read.get(key)!.records))
+      for (const row of records) { requests++; tokens += row.total }
+    }
+    return {requests, tokens}
+  }
+
+  replace(updates: Update[]) {
+    if (!updates.length) return
+    this.write(() => {
+      const { cutoff } = this.state()
+      const current = this.lookup()
+      const put = this.db.prepare('INSERT OR REPLACE INTO usage VALUES (?,?,?,?)')
+      let changed = false
+      for (const entry of updates) {
+        const existing = current(entry.key)
+        // A concurrent reader may already have stored this exact fold.
+        // 并发扫描可能已写入同一版本，无需覆盖或使预览失效。
+        if (existing?.revision === entry.revision) continue
+        if (existing?.token !== entry.previous) throw new HistoryChanged()
+        const records = entry.records.filter(row => row.time >= cutoff)
+        put.run(entry.key, entry.revision, randomUUID(), JSON.stringify(records))
+        changed = true
+      }
+      if (changed) this.db.prepare('UPDATE state SET cursor=?').run(randomUUID())
+    })
+  }
+
+  snapshot(cache: Map<string, Block>, known?: string) {
+    this.db.exec('BEGIN')
+    try {
+      const { cursor } = this.state()
+      if (cursor === known) return { cursor, blocks: cache }
+      const blocks = new Map<string, Block>()
+      const read = this.db.prepare('SELECT records FROM usage WHERE key=?')
+      const index = this.db.prepare('SELECT key,token FROM usage').all() as {key: string; token: string}[]
+      for (const {key, token} of index) {
+        const old = cache.get(key)
+        blocks.set(key, old?.token === token ? old : { token, records: JSON.parse(String(read.get(key)!.records)) })
+      }
+      return { cursor, blocks }
+    } finally { this.db.exec('COMMIT') }
+  }
+
+  // Only an explicitly confirmed cleanup advances the boundary. Reapply it even
+  // to late imports from logs still present in DSH, including across restarts.
+  // 仅手动确认会推进清理边界。仍留在宿主中的旧日志，重启后也不能重新导入已清理的用量。
+  clear(expected: string, before: number) {
+    if (!Number.isSafeInteger(before) || before <= 0 || before > Date.now() + 1) throw new HistoryChanged()
+    this.write(() => {
+      const state = this.state()
+      if (state.cursor !== expected || before <= state.cutoff) throw new HistoryChanged()
+      const update = this.db.prepare('UPDATE usage SET records=?,token=? WHERE key=?')
+      const keys = this.db.prepare('SELECT key FROM usage').all()
+      const read = this.db.prepare('SELECT records FROM usage WHERE key=?')
+      for (const {key} of keys) {
+        const records: Sample[] = JSON.parse(String(read.get(key!)!.records))
+        const kept = records.filter(row => row.time >= before)
+        if (kept.length !== records.length) update.run(JSON.stringify(kept), randomUUID(), key!)
+      }
+      this.db.prepare('UPDATE state SET cutoff=?, cursor=?').run(before, randomUUID())
+    })
+  }
+}

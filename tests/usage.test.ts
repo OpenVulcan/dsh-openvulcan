@@ -106,7 +106,7 @@ test('meter replaces duplicate settlements and preserves billable retries, witho
   assert(!JSON.stringify(fold.records).includes('sensitive'))
 })
 
-test('skip fork prefixes, deduplicate scans, page through the log and evict deleted sessions',async()=>{
+test('skip fork prefixes, deduplicate scans, page through the log and retain deleted sessions',async()=>{
   let opens=0,closed=0,revision=1
   const events = Array.from({length:258},(_,step)=>({type:'assistant/message',data:{turn:1,step,stream,message:{}},time:1000}))
   const read = historyReader({
@@ -127,7 +127,7 @@ test('skip fork prefixes, deduplicate scans, page through the log and evict dele
   await read()
   assert.equal(closed,2)
   revision=0
-  assert.equal((await read()).records.length,0)
+  assert.equal((await read()).records.length,257)
 })
 
 test('incremental sessions handle replacement, failures, retries, deletion and missed snapshots', async () => {
@@ -173,8 +173,9 @@ test('incremental sessions handle replacement, failures, retries, deletion and m
   live.set('privateB',4)
   const broken = await read(change.cursor)
   assert.equal(broken.failed,1)
-  blocks = mergeHistory(blocks,broken)
-  assert.equal(compute(blocks.values()).rows.length,1)
+  assert.equal(broken.cursor,change.cursor)
+  assert.equal(broken.records.length,0)
+  assert.equal(compute(blocks.values()).rows.length,2)
   offline = false
   const repaired = await read(broken.cursor)
   blocks = mergeHistory(blocks,repaired)
@@ -182,11 +183,11 @@ test('incremental sessions handle replacement, failures, retries, deletion and m
   live.delete('privateA')
   const deleted = await read(repaired.cursor)
   assert.equal(deleted.records.length,0)
-  blocks = mergeHistory(blocks,deleted)
+  assert.equal(deleted.cursor,repaired.cursor)
   const catchUp = await read(first.cursor)
   assert.equal(catchUp.removed,undefined)
   assert.deepEqual(mergeHistory(undefined,catchUp),blocks)
-  assert.equal(compute(blocks.values()).rows.length,1)
+  assert.equal(compute(blocks.values()).rows.length,2)
 })
 
 test('usage endpoint acknowledges committed prices independently of history and isolates damaged files', async t => {
@@ -206,6 +207,7 @@ test('usage endpoint acknowledges committed prices independently of history and 
   let observed
   apply({
     inject() {},
+    on() {},
     sessionPersistence: {
       async list() { if (fail) throw new Error('offline'); return [{ header:{id:'a'},revision:1 }] },
       async open() {
@@ -251,6 +253,20 @@ test('usage endpoint acknowledges committed prices independently of history and 
   assert.equal(await readFile(file,'utf8'),'{')
   await writeFile(file,valid)
   assert.equal((await (await call(poll)).json()).revision,saved.revision)
+  assert.equal((await call({action:'clear',ticket:'invalid'})).status,409)
+  assert.equal((await call({action:'previewClear',before:Date.now()+60000,cursor:first.cursor})).status,400)
+  assert.equal((await call({action:'previewClear',before:'all',cursor:'stale'})).status,409)
+  const empty = await (await call({action:'previewClear',before:100,cursor:first.cursor})).json()
+  assert.equal(empty.requests,0)
+  assert(!empty.ticket)
+  const preview = await (await call({action:'previewClear',before:101,cursor:first.cursor})).json()
+  assert.equal(preview.requests,1)
+  assert.equal(preview.tokens,first.records[0].total)
+  const clear = {action:'clear',ticket:preview.ticket}
+  assert.equal((await call(clear)).status,204)
+  assert.equal((await call(clear)).status,409)
+  assert.equal((await (await call({action:'list'})).json()).records.length,0)
+  assert.equal(await readFile(file,'utf8'),valid)
 })
 
 test('Zen parser preserves actual model IDs, discounts, paired context tiers and missing bucket prices',()=>{

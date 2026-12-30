@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { digest, UsageLedger, type Block, type Update } from './ledger.ts'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import type { SessionPersistence, SessionPersistenceSnapshot } from '@deepseek-ai/dsh-session-persistence'
 import type { Sample } from './prices.ts'
@@ -64,30 +65,31 @@ export class UsageFold {
   }
 }
 
-type Block = { revision: SessionPersistenceSnapshot['revision']; token: string; records: Sample[] }
+
 export type History = {
   cursor: string; failed: number; records: Sample[]; parts: [string, number][]; removed?: string[]
 }
 export type HistoryReply = History | Pick<History, 'cursor' | 'failed'>
 export type ScanProgress = { completed: number; total: number }
 
-export function historyReader(storage: Pick<SessionPersistence, 'list' | 'open'>) {
-  let cache = new Map<string, Block>()
-  let cursor = randomUUID()
-  let previous: { cursor: string; tokens: Set<string> } | undefined
-  let reading: Promise<(since?: string) => History> | undefined
-  let progress: ScanProgress | null = null
-  async function scan() {
-    const list = await storage.list()
-    const next = new Map<string, Block>()
+type Storage = Pick<SessionPersistence, 'list' | 'open' | 'persistenceId'> & Partial<Pick<SessionPersistence, 'stat'>>
+
+const instances = new WeakMap<Storage, string>()
+// Revisions are comparable across processes only for a named persistence store.
+// 只有带稳定标识的存储，其日志版本才可以跨进程复用。
+export function usageSync(storage: Storage, ledger: UsageLedger) {
+  const instance = storage.persistenceId ?? instances.get(storage) ?? randomUUID()
+  instances.set(storage, instance)
+  return async (list: readonly SessionPersistenceSnapshot[], progress?: (n: number) => void) => {
+    const lookup = ledger.lookup()
+    const updates: Update[] = []
     let failed = 0
     for (const [completed, { header, revision }] of list.entries()) {
-      progress = { completed, total: list.length }
-      const old = cache.get(header.id)
-      if (old && old.revision === revision) {
-        next.set(header.id, old)
-        continue
-      }
+      progress?.(completed)
+      const key = digest(header.id)
+      const stamp = digest(JSON.stringify([instance, revision]))
+      const old = lookup(key)
+      if (old?.revision === stamp) continue
       try {
         const handle = await storage.open(header.id, 'read')
         const fold = new UsageFold()
@@ -100,15 +102,30 @@ export function historyReader(storage: Pick<SessionPersistence, 'list' | 'open'>
             offset += events.length
           }
         } finally { await handle.close() }
-        next.set(header.id, { revision, token: randomUUID(), records: fold.records })
+        if (storage.stat && (await storage.stat(header.id))?.revision !== revision) { failed++; continue }
+        updates.push({ key, revision: stamp, previous: old?.token, records: fold.records })
       } catch { failed++ }
     }
-    // Retain only the previous opaque membership, never a second copy of old logs.
-    // 上一代只保留匿名标识。错过多次变更的页面重新获取完整快照。
-    if (next.size !== cache.size || [...next].some(([id, block]) => block !== cache.get(id))) {
-      previous = { cursor, tokens: new Set([...cache.values()].map(b => b.token)) }
-      cursor = randomUUID()
-      cache = next
+    ledger.replace(updates)
+    return failed
+  }
+}
+
+export function historyReader(storage: Storage, ledger = new UsageLedger()) {
+  const sync = usageSync(storage, ledger)
+  let cache = new Map<string, Block>()
+  let cursor = ''
+  let previous: { cursor: string; tokens: Set<string> } | undefined
+  let reading: Promise<(since?: string) => History> | undefined
+  let progress: ScanProgress | null = null
+  async function scan() {
+    const list = await storage.list()
+    const failed = await sync(list, completed => { progress = { completed, total: list.length } })
+    const next = ledger.snapshot(cache, cursor)
+    if (next.cursor !== cursor) {
+      previous = cursor ? { cursor, tokens: new Set([...cache.values()].map(b => b.token)) } : undefined
+      cursor = next.cursor
+      cache = next.blocks
     }
     const replies = new Map<string, History>()
     return (since?: string) => {

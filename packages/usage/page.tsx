@@ -10,7 +10,7 @@ import { Matching, PriceList } from './pricing.tsx'
 import styles from './usage.css'
 
 const ranges = ['now','week','month','all','custom'] as const
-const tabs = ['overview','mapping','prices'] as const
+const tabs = ['overview','mapping','prices','manage'] as const
 const limit = 30
 type Mode = GroupBy | 'recent'
 const modes: Mode[] = ['recent','models','providers','accounts']
@@ -182,6 +182,70 @@ function ReadingUsage({ t }: Text) {
   </div>
 }
 
+function DataManagement({ t, result, cursor, disabled, reload, invalid }: Text & {
+  result: Result; cursor?: string; disabled: boolean; reload(): Promise<unknown>; invalid?: boolean
+}) {
+  const [period, setPeriod] = useState('90')
+  const [date, setDate] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [notice, notify] = useState<'error' | 'stalePreview' | 'cleared' | 'nothing'>()
+  const [plan, confirm] = useState<{ ticket: string; boundary: string; sum: Totals }>()
+  const today = new Date()
+  const boundary = period === 'custom' ? date : period === 'all' ? '' : dayKey(offsetDay(today, -Number(period)))
+  const before = period === 'all' ? 'all' : new Date(boundary+'T00:00:00').getTime()
+  const valid = before === 'all' || (Number.isFinite(before) && boundary <= dayKey(today) && dayKey(new Date(before)) === boundary)
+  async function run(ticket?: string) {
+    if (busy || disabled) return
+    setBusy(true)
+    notify(undefined)
+    try {
+      const reply = await request(ticket ? {action:'clear', ticket} : {action:'previewClear', before, cursor})
+      if (reply.status === 409) { confirm(undefined); notify('stalePreview'); return }
+      if (!reply.ok) throw new Error('Usage cleanup failed.')
+      if (ticket) {
+        confirm(undefined)
+        notify('cleared')
+        await reload()
+        return
+      }
+      const data = await reply.json()
+      const sum = result.rows.filter(row => row.time < data.before).reduce(add, empty())
+      if (sum.requests !== data.requests || sum.total !== data.tokens) { notify('stalePreview'); return }
+      if (!data.ticket) { notify('nothing'); return }
+      confirm({ticket:data.ticket, boundary, sum})
+    } catch { confirm(undefined); notify('error') }
+    finally { setBusy(false) }
+  }
+  return <section className="ou-box ou-inset ou-management">
+    <strong>{t('clearTitle')}</strong>
+    <p>{t('keep')}</p>
+    <div className="ou-line">
+      <label>{t('period')}<select value={period} disabled={busy} onChange={e=>{ setPeriod(e.target.value); notify(undefined) }}>
+        {[30,90,180,365].map(n=><option key={n} value={n}>{n} {t('days')}</option>)}
+        <option value="custom">{t('custom')}</option><option value="all">{t('clearAll')}</option>
+      </select></label>
+      {period !== 'all' && <label>{t('before')}{period === 'custom'
+        ? <input type="date" required value={date} disabled={busy} max={dayKey(today)} onChange={e=>{setDate(e.target.value); notify(undefined)}}/>
+        : <b>{boundary}</b>}</label>}
+      <button className="ou-btn ou-push" disabled={disabled || busy || !valid} onClick={()=>run()}>{t('preview')}</button>
+    </div>
+    <p>{t('clearHelp')}</p>
+    {notice && <p role="status">{t(notice)}</p>}
+    {plan && <Dialog title={t('clearTitle')} close={()=>{ if (!busy) confirm(undefined) }}>
+      <strong>{plan.boundary ? t('before')+' · '+plan.boundary : t('clearAll')}</strong>
+      <dl>
+        <dt>{t('requests')}</dt><dd>{plan.sum.requests.toLocaleString()}</dd>
+        <dt>{t('tokens')}</dt><dd>{plan.sum.total.toLocaleString()}</dd>
+        <dt>{t('cost')}</dt><dd>{cost(plan.sum,invalid ? NaN : undefined)}
+          {!!plan.sum.unknown && ' · '+plan.sum.unknown+' '+t('unpriced')}</dd>
+      </dl>
+      <p>{t('clearHelp')}</p><strong>{t('clearWarning')}</strong>
+      <footer><button className="ou-btn" disabled={busy} onClick={()=>confirm(undefined)}>{t('cancel')}</button>
+        <button className="ou-btn ou-danger" disabled={busy || disabled} onClick={()=>run(plan.ticket)}>{t('clearConfirm')}</button></footer>
+    </Dialog>}
+  </section>
+}
+
 export function UsagePage({ t }: Text) {
   const [tab, show] = useState<typeof tabs[number]>('overview')
   const [data, set] = useState<Pricing>()
@@ -236,10 +300,12 @@ export function UsagePage({ t }: Text) {
     {data && result && <>
       {!directory && <p role="status">{t('unlinked')}</p>}
       {data.stale && <p role="status">{t('stale')}</p>}
-      {!!failed && <p role="status">{failed} {t('partial')}</p>}
+      {!!failed && <p role="status">{failed} {t('partial')} · {t('savedHistory')}</p>}
       {data.invalidMatches && <p role="alert">{t('invalidMatches')}</p>}
       <Overview active={tab==='overview'} invalidMatches={data.invalidMatches} result={result} t={t} match={()=>show('mapping')}/>
       {tab==='mapping' && !data.invalidMatches && <Matching data={data} routes={result.routes} t={t} save={(key,choice,revision)=>load('save',{key,choice,revision})}/>}
+      {tab==='manage' && <DataManagement t={t} result={result} disabled={busy || !!failed || !!error}
+        cursor={known.current.cursor} invalid={data.invalidMatches} reload={load}/>}
       {tab==='prices' && <PriceList data={data} t={t} busy={busy} sync={()=>load('refresh')}/>}
     </>}
   </section>

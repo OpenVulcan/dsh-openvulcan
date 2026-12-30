@@ -68,6 +68,17 @@
     background: var(--ou-panel); border: 1px solid var(--ou-line); border-radius: var(--ou-radius);
   }
   .ou-inset { padding: 10px 14px; }
+  .ou-management { display: grid; gap: 12px; padding: 18px; }
+  .ou-selection { border-block: 1px solid var(--ou-line); background: var(--ou-ground); }
+  .ou-btn.ou-danger:not(:disabled) { color: var(--dsw-alias-state-danger-primary, #c3423a); }
+  .ou-dialog .ou-btn.ou-danger:not(:disabled) { color: white; background: #b62b28; border-color: transparent; }
+  .ou-dialog .ou-btn.ou-danger:not(:disabled):hover { background: #922321; }
+  &[data-ov-archive-page] {
+    td label { flex-wrap: nowrap; }
+    td label span { max-width: min(42vw,580px); white-space: normal; overflow-wrap: anywhere; }
+    td:last-child .ou-line { flex-wrap: nowrap; }
+    ul { margin: 0; padding-inline-start: 20px; max-height: 26vh; overflow: auto; overflow-wrap: anywhere; }
+  }
   .ou-stats { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); padding-block: 16px; }
   .ou-stats > div { display: grid; align-content: start; gap: 4px; padding-inline: 20px; }
   .ou-stats > div + div { border-inline-start: 1px solid var(--ou-line); }

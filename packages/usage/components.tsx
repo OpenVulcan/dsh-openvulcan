@@ -38,12 +38,12 @@ export function Dialog({ title, close, children }: { title: string; close(): voi
     dialog.showModal()
     return () => dialog.close()
   }, [])
-  return <dialog className="ou-dialog" ref={ref} aria-label={title} onCancel={close}>
+  return <dialog className="ou-dialog" ref={ref} aria-label={title} onCancel={event=>{event.preventDefault(); close()}}>
     <div className="ou-line"><strong>{title}</strong><button className="ou-btn" onClick={close}>×</button></div>
     {children}
   </dialog>
 }
-export function Pages({ index, count, change, t }: Text & { index: number; count: number; change(n: number): void }) {
+export function Pages({ index, count, change, t }: { t(key: 'prev'|'next'): string; index: number; count: number; change(n: number): void }) {
   return count > 1 ? <div className="ou-pages">
     <button className="ou-btn" aria-label={t('prev')} disabled={!index} onClick={() => change(index-1)}>‹</button>
     {index+1} / {count}
