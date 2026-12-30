@@ -42,7 +42,7 @@ OpenVulcan es un complemento de código abierto. Usa tus cuentas de proveedor si
 1. En los ajustes, abre **Biblioteca de modelos → Añadir proveedor**. Si ya tienes el proveedor, elige **Añadir acceso** para otro servicio o **Añadir cuenta** para otra cuenta del mismo servicio.
 2. Inicia sesión o introduce una clave de API. Activa un modelo y elige el modelo y la cuenta desde el menú del cuadro de chat.
 
-En la lista de complementos, abre los ajustes de OpenVulcan y mantén activo el componente principal. Puedes activar por separado la gestión de modelos, los grupos de proyectos, las estadísticas de uso, las notificaciones, VulcanSkills, las variables de entorno y el tema Vulcan.
+En la lista de complementos, abre los ajustes de OpenVulcan y mantén activo el componente principal. Puedes activar por separado la gestión de modelos, los grupos de proyectos, las estadísticas de uso, la gestión del archivo, las notificaciones, VulcanSkills, las variables de entorno y el tema Vulcan.
 
 En **Ajustes → Notificaciones**, elige si quieres recibir avisos al finalizar o fallar una respuesta en segundo plano. Pulsa el aviso para volver al chat. Las notificaciones están desactivadas por defecto en cada dispositivo y los títulos se ocultan salvo que elijas mostrarlos.
 
@@ -69,6 +69,8 @@ El catálogo es de solo lectura. Los servicios mantenidos por OpenVulcan activan
 ## Estadísticas de uso
 
 En los ajustes, elige un día del mapa de calor anual para consultar sus solicitudes. Agrupa los datos por modelo, proveedor o cuenta, o combina cuentas del mismo servicio. La estimación usa precios actualizados a diario y tiene en cuenta la longitud del contexto, la franja horaria y la caché. Para los alias puedes elegir un modelo de referencia o definir tarifas propias. Las solicitudes sin precio se excluyen del coste total.
+
+En la gestión del archivo puedes filtrar por proyecto, restaurar conversaciones y revisar las sesiones afectadas antes de eliminarlas definitivamente. El uso se guarda por separado. Desde las estadísticas puedes borrar los registros anteriores a una fecha sin incluir ese día.
 
 ![Evolución del uso de tokens, mapa de calor anual y solicitudes recientes](docs/screenshots/usage.png)
 

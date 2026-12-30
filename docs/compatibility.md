@@ -15,6 +15,7 @@ node scripts/matrix.mjs 0.4.1-alpha.1 --contracts tests/accounts.test.ts tests/m
 node scripts/matrix.mjs 0.4.1-alpha.1 --theme
 node scripts/matrix.mjs 0.4.1-alpha.1 --environment
 node scripts/matrix.mjs 0.4.1-alpha.1 --usage
+node scripts/matrix.mjs 0.4.1-alpha.1 --archive
 node scripts/matrix.mjs 0.4.1-alpha.1 --notifications
 ```
 
@@ -24,6 +25,15 @@ node scripts/matrix.mjs 0.4.1-alpha.1 --notifications
 - 附加 DeepSeek 账号用隔离的 `deepseekAuth.authorize` 请求账号授权。媒体写入按宿主文件 API 传递新建权限和原子防覆盖条件。新增的 Markdown 引用线使用 Vulcan 主题色。
 - 新宿主默认通过 `run_code` 调用工具，环境变量回归按实际暴露的工具入口执行。原生模型列表跟随宿主，用户手动固定的已下线模型需自行检查。
 - 在目标 SDK 上完成类型检查及账号、媒体、脱敏和原生供应商定向测试，验证了模拟供应商请求、隔离 Web 环境变量流程、用量统计和主题恢复。Windows 与 macOS 布局使用 Chromium 模拟，未验证原生窗口拖动和真实账号登录。
+
+# dsh-openvulcan 0.1.51 · 归档管理与独立用量记录
+
+| npm 安装名 | 版本 | SHA-256 |
+| --- | --- | --- |
+| `dsh-openvulcan` | 0.1.51 | `bb1a823abfab90a0de974e3b6ea17585e7e3e2245d8805189d36d73476e960a2` |
+| `@openvulcan/dsh-openvulcan` | 0.1.51 | `89f408647a7986aa79472d5e31df6879687ec8141eee809fb08b8aabc33d5154` |
+
+归档管理支持恢复和彻底删除。删除前单独保存用量，用户可按截止日期手动清理统计。本版通过类型检查和 285 项测试。在隔离的 DSH 0.4.0-rc.1 中验证了从 0.1.50 升级、两种安装顺序、配置保留和卸载。在 0.4.1-alpha.1 的 JSONL 存储上验证了恢复、关联会话删除、重启保留和清理后重扫。仅当宿主存储支持删除时才提供彻底删除。
 
 # dsh-openvulcan 0.1.50 · 系统通知
 

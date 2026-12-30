@@ -42,7 +42,7 @@ O OpenVulcan é um plugin de código aberto. Use suas contas de provedor sem cri
 1. Nas configurações, abra **Biblioteca de modelos → Adicionar provedor**. Se o provedor já estiver cadastrado, escolha **Adicionar acesso** para outro serviço ou **Adicionar conta** para outra conta do mesmo serviço.
 2. Entre na conta ou informe uma chave de API. Ative um modelo e selecione o modelo e a conta no menu da caixa de mensagem do chat.
 
-Na lista de plugins, abra as configurações do OpenVulcan e mantenha o componente principal ativo. Você pode ativar separadamente o gerenciamento de modelos, os grupos de projetos, as estatísticas de uso, as notificações, o VulcanSkills, as variáveis de ambiente e o tema Vulcan.
+Na lista de plugins, abra as configurações do OpenVulcan e mantenha o componente principal ativo. Você pode ativar separadamente o gerenciamento de modelos, os grupos de projetos, as estatísticas de uso, o gerenciamento de conversas arquivadas, as notificações, o VulcanSkills, as variáveis de ambiente e o tema Vulcan.
 
 Em **Configurações → Notificações**, escolha se deseja receber avisos quando uma resposta em segundo plano terminar ou falhar. Clique no aviso para voltar à conversa. Por padrão, as notificações ficam desativadas em cada dispositivo e os títulos ficam ocultos.
 
@@ -69,6 +69,8 @@ O catálogo é somente para consulta. Os serviços mantidos pelo OpenVulcan ativ
 ## Estatísticas de uso
 
 Nas configurações, selecione um dia no mapa de calor anual para ver as solicitações dessa data. Agrupe por modelo, provedor ou conta ou combine contas do mesmo serviço. A estimativa considera os preços atualizados diariamente, o tamanho do contexto, o horário e o uso do cache. Para um modelo com outro nome, escolha um modelo de referência ou defina preços próprios. As solicitações sem preço ficam fora do custo total.
+
+Filtre as conversas arquivadas por projeto, restaure várias de uma vez ou confira as sessões afetadas antes da exclusão permanente. O histórico de uso fica salvo separadamente. Nas estatísticas, você pode excluir registros anteriores a uma data sem apagar os registros daquele dia.
 
 ![Uso de tokens, mapa de calor anual e solicitações recentes](docs/screenshots/usage.png)
 

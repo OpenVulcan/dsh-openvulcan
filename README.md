@@ -42,7 +42,7 @@ OpenVulcan is an open-source plugin that works with your existing provider accou
 1. Open **Settings → Models → Model library → Add provider**. For an existing provider, use **Add entry** for a different service or **Add account** for another login on the same service.
 2. Sign in or enter an API key. Enable a model, then choose it and the account from the model menu in the chat composer.
 
-Under **Plugins → OpenVulcan → Settings**, leave the controller on. You can enable model management, project groups, usage statistics, notifications, VulcanSkills, environment variables and the Vulcan theme independently.
+Under **Plugins → OpenVulcan → Settings**, leave the controller on. You can enable model management, project groups, usage statistics, archive management, notifications, VulcanSkills, environment variables and the Vulcan theme independently.
 
 In **Settings → Notifications**, choose whether to be notified when a background reply finishes or fails. Click a notification to return to the chat. Notifications are off by default on each device, and chat titles stay hidden unless you choose to show them.
 
@@ -71,6 +71,8 @@ The model catalog is read-only. New compatible chat models on OpenVulcan-managed
 Open **Settings → Usage statistics** to see how many tokens each model used and how much each request would cost at current reference rates. Select a day on the heatmap to inspect its requests. Compare providers and accounts, or combine accounts for the same service.
 
 **Model pricing** updates daily from [OpenCode Zen](https://opencode.ai/docs/console/models/) and [DeepSeek](https://api-docs.deepseek.com/quick_start/pricing/). Select a request to see its context tier, peak or off-peak window and cache costs. Use **Price matching** for model aliases or custom rates. Unpriced requests stay visible and are excluded from cost totals. Estimates can differ from your bill.
+
+In **Settings → Archive management**, filter by project, restore conversations or preview permanent deletion and its effect on related sessions. Usage stays in a separate local database until you clear it in **Usage statistics → Data management**. Picking a cutoff date keeps that day.
 
 ![Token trend, annual heatmap and recent requests in DSH](docs/screenshots/usage.png)
 

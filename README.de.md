@@ -42,7 +42,7 @@ OpenVulcan ist ein quelloffenes Plugin. Du kannst deine vorhandenen Anbieterkont
 1. Öffne in den Einstellungen **Modellbibliothek → Anbieter hinzufügen**. Bei einem vorhandenen Anbieter wählst du **Zugang hinzufügen** für einen weiteren Dienst oder **Konto hinzufügen** für ein weiteres Konto beim selben Dienst.
 2. Melde dich an oder gib einen API-Schlüssel ein. Aktiviere ein Modell und wähle anschließend Modell und Konto im Modellmenü des Chat-Eingabefelds aus.
 
-Lass in der Plugin-Liste unter OpenVulcan die Hauptkomponente aktiviert. Modellverwaltung, Projektgruppen, Nutzungsstatistik, Benachrichtigungen, VulcanSkills, Umgebungsvariablen und Vulcan-Design lassen sich einzeln ein- und ausschalten.
+Lass in der Plugin-Liste unter OpenVulcan die Hauptkomponente aktiviert. Modellverwaltung, Projektgruppen, Nutzungsstatistik, Archivverwaltung, Benachrichtigungen, VulcanSkills, Umgebungsvariablen und Vulcan-Design lassen sich einzeln ein- und ausschalten.
 
 Unter **Einstellungen → Benachrichtigungen** kannst du Meldungen für abgeschlossene und fehlgeschlagene Antworten im Hintergrund getrennt aktivieren. Ein Klick öffnet den Chat. Auf jedem Gerät sind Meldungen zunächst ausgeschaltet und Chattitel standardmäßig ausgeblendet.
 
@@ -69,6 +69,8 @@ Der Modellkatalog ist schreibgeschützt. Bei von OpenVulcan gepflegten Diensten 
 ## Nutzungsstatistik
 
 Wähle in den Einstellungen einen Tag in der Jahresansicht aus, um die Anfragen dieses Tages zu prüfen. Gruppiere die Daten nach Modell, Anbieter oder Konto und fasse bei Bedarf Konten desselben Dienstes zusammen. Die Schätzung nutzt täglich aktualisierte Preise und berücksichtigt Kontextlänge, Tageszeit und Cache-Nutzung. Für Modellaliasnamen kannst du ein Referenzmodell oder eigene Preise festlegen. Anfragen ohne Preis bleiben in der Kostensumme unberücksichtigt.
+
+In der Archivverwaltung kannst du nach Projekt filtern, Unterhaltungen wiederherstellen und vor dem endgültigen Löschen prüfen, welche Sitzungen betroffen sind. Die Nutzungsstatistik bleibt separat gespeichert. In der Datenverwaltung kannst du Einträge vor einem bestimmten Datum löschen. Der gewählte Tag bleibt erhalten.
 
 ![Token-Verlauf, Jahresansicht und letzte Anfragen](docs/screenshots/usage.png)
 
