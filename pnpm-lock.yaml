@@ -326,8 +326,8 @@ importers:
         specifier: ~5.9.3
         version: 5.9.3
       vulcanskills:
-        specifier: 0.1.3
-        version: 0.1.3
+        specifier: 0.1.4
+        version: 0.1.4
 
   packages/openvulcan:
     dependencies:
@@ -2176,8 +2176,8 @@ packages:
     resolution: {integrity: sha512-BNGbWLfd0eUPabhkXUVm0j8uuvREyTh5ovRa/dyow/BqAbZJyC+5fU+IzQOzmAKzYqYRAISoRhdQr3eIZ/PXqg==}
     engines: {node: '>= 0.8'}
 
-  vulcanskills@0.1.3:
-    resolution: {integrity: sha512-xnDdr3hKwqYNEto5w9Oftln+BgjSIFFOej6rTiib/j6pcllUVyED0SXE5aCFEsx/t45ZHuZh5zZKUng4uOE+dA==}
+  vulcanskills@0.1.4:
+    resolution: {integrity: sha512-5SEDupzBtY+pbgwQ/PIeQwv/LTDtxiCfbxZA4pLt009Z8TNHOZlSZ2pCe/8RA9jrHogMBuITlfkU48DrLMP3zw==}
     engines: {dsh: '>=0.2.2-rc.3 <0.3.0 || >=0.2.3-alpha.2 <0.3.0 || 0.4.0-rc.1', node: '>=24'}
     hasBin: true
 
@@ -4002,7 +4002,7 @@ snapshots:
 
   vary@1.1.2: {}
 
-  vulcanskills@0.1.3:
+  vulcanskills@0.1.4:
     dependencies:
       ajv: 8.20.0
       fflate: 0.8.4
