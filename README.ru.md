@@ -135,7 +135,7 @@ dsh plugin --profile desktop add "dsh-openvulcan@latest"
 Остановите веб-сервер DSH, установите плагин и снова запустите сервер.
 
 ~~~sh
-dsh plugin --profile web add "dsh-openvulcan@latest"
+dsh plugin --profile web add dsh-openvulcan
 dsh web
 ~~~
 
@@ -148,3 +148,5 @@ dsh web
 ## Лицензия
 
 [MIT](LICENSE) · [Уведомления о сторонних компонентах](THIRD_PARTY_NOTICES.md)
+
+Проект разрешает [DSH Plugin](https://dsh-plugin.org/) включить этот репозиторий в каталог и разместить информацию о плагине на сайте.

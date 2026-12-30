@@ -137,7 +137,7 @@ dsh plugin --profile desktop add "dsh-openvulcan@latest"
 先停止正在运行的 DSH Web 服务，再安装并启动。
 
 ~~~sh
-dsh plugin --profile web add "dsh-openvulcan@latest"
+dsh plugin --profile web add dsh-openvulcan
 dsh web
 ~~~
 
@@ -150,3 +150,5 @@ dsh web
 ## 许可证
 
 [MIT](LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.md)
+
+本项目授权 [DSH Plugin](https://dsh-plugin.org/) 收录本仓库，并在该站展示插件信息。

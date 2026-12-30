@@ -135,7 +135,7 @@ dsh plugin --profile desktop add "dsh-openvulcan@latest"
 Detén el servidor web de DSH, instala el complemento y vuelve a iniciar el servidor.
 
 ~~~sh
-dsh plugin --profile web add "dsh-openvulcan@latest"
+dsh plugin --profile web add dsh-openvulcan
 dsh web
 ~~~
 
@@ -148,3 +148,5 @@ Se agradecen las contribuciones de código y traducciones. Al informar de un pro
 ## Licencia
 
 [MIT](LICENSE) · [Avisos de terceros](THIRD_PARTY_NOTICES.md)
+
+Este proyecto autoriza a [DSH Plugin](https://dsh-plugin.org/) a incluir este repositorio en su directorio y mostrar la información del complemento en su sitio web.

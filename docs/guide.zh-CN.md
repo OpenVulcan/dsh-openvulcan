@@ -180,9 +180,11 @@ OpenCode Go 的补充模型与原有模型共用一张账号卡片，不单列 O
 使用 Web 端时，先退出当前 Web 实例，在原配置上安装或升级插件。
 
 ~~~powershell
-dsh plugin --profile web add "dsh-openvulcan@latest"
+dsh plugin --profile web add dsh-openvulcan
 dsh web
 ~~~
+
+如果安装的版本比 npm 上的最新版旧，请检查 pnpm 的最短发布时间限制（`minimumReleaseAge`）。新版本满足等待时间后，重新执行安装命令即可。
 
 使用 Desktop 时，请退出应用，用随附的 DSH CLI 执行以下命令，再重新打开 Desktop。桌面端和 Web 端的插件配置相互独立。
 

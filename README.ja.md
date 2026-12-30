@@ -135,7 +135,7 @@ dsh plugin --profile desktop add "dsh-openvulcan@latest"
 起動中の DSH Web サーバーを停止し、プラグインをインストールしてサーバーを再起動します。
 
 ~~~sh
-dsh plugin --profile web add "dsh-openvulcan@latest"
+dsh plugin --profile web add dsh-openvulcan
 dsh web
 ~~~
 
@@ -148,3 +148,5 @@ dsh web
 ## ライセンス
 
 [MIT](LICENSE) · [サードパーティに関する表記](THIRD_PARTY_NOTICES.md)
+
+本プロジェクトは、[DSH Plugin](https://dsh-plugin.org/) がこのリポジトリを登録し、同サイトにプラグイン情報を掲載することを許可します。

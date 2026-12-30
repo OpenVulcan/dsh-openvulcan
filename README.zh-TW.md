@@ -135,7 +135,7 @@ dsh plugin --profile desktop add "dsh-openvulcan@latest"
 先停止執行中的 DSH 網頁伺服器，再安裝外掛並重新啟動伺服器。
 
 ~~~sh
-dsh plugin --profile web add "dsh-openvulcan@latest"
+dsh plugin --profile web add dsh-openvulcan
 dsh web
 ~~~
 
@@ -148,3 +148,5 @@ dsh web
 ## 授權條款
 
 [MIT](LICENSE) · [第三方聲明](THIRD_PARTY_NOTICES.md)
+
+本專案授權 [DSH Plugin](https://dsh-plugin.org/) 收錄此儲存庫，並在該網站展示外掛資訊。
