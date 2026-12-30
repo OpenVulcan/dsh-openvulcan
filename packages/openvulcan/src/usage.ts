@@ -7,6 +7,8 @@ import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { createHash, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { historyReader, usageSync, type HistoryReply } from '../../usage/history.ts'
+import type { UsagePage } from '../../usage/wire.ts'
+import { guardDeletion } from '../../usage/deletion.ts'
 import { HistoryChanged, UsageLedger } from '../../usage/ledger.ts'
 import { usagePath, type Pricing } from '../../usage/prices.ts'
 import { InvalidSelection, PriceConflict, PriceStore } from '../../usage/store.ts'
@@ -15,7 +17,7 @@ export { Config } from './feature.ts'
 
 export const inject = ['openvulcanControl', 'sessionPersistence', 'connection']
 
-function respond(pricing: Pricing, known?: string, history?: HistoryReply) {
+function respond(pricing: Pricing, known?: string, history?: HistoryReply | UsagePage) {
   const priceVersion = createHash('sha256').update(JSON.stringify(pricing)).digest('base64url')
   return Response.json({ ...history, priceVersion, ...(known === priceVersion ? {} : pricing) },
     { headers: { 'Cache-Control': 'no-store' } })
@@ -38,8 +40,14 @@ export function apply(ctx: Context) {
     }
     if (!closed && list.length && await sync(list)) ctx.logger.warn('Some session usage could not be indexed.')
   }
-  // Native DSH deletion also dispatches this event before removing the logs.
-  // 宿主从其他入口删除会话时，也会在移除日志前通知持有方。
+  // Stop listeners cannot veto deletion. Recheck after the last flush with the
+  // write lock held, before DSH is allowed to remove any member of the group.
+  // 停止监听器不能否决删除，持锁后再次确认最后的日志已入库，失败时整组停止。
+  if (typeof storage.reserveDeletion === 'function') ctx.effect(() => guardDeletion(storage, async id => {
+    const item = await storage.stat(id)
+    if (item && (closed || await sync([item]))) throw new Error('Session usage could not be saved. Retry deletion.')
+    pending.delete(id)
+  }), 'OpenVulcan usage deletion guard')
   ctx.on('workspace/session-stop', async ({sessionIds}) => {
     try { await capture(sessionIds) }
     catch { if (!closed) ctx.logger.warn('Could not capture usage before the session stopped.') }
@@ -76,14 +84,16 @@ export function apply(ctx: Context) {
         let body
         try { body = JSON.parse(text) } catch { return new Response(null, { status: 400 }) }
         if (body?.action === 'progress') return Response.json(read.progress(), { headers: { 'Cache-Control': 'no-store' } })
+        if (body?.action === 'page') return Response.json(read.more(body.cursor, body.snapshot, body.next),
+          { headers: { 'Cache-Control': 'no-store' } })
         if (body?.action === 'previewClear') {
           const now = Date.now()
           const before = body.before === 'all' ? now + 1 : body.before
           if (!Number.isSafeInteger(before) || before <= 0 || before > now + 1) return new Response(null, { status: 400 })
-          const history = await read()
+          const history = await read.project()
           if (history.failed || history.cursor !== body.cursor) throw new HistoryChanged()
           let requests = 0, tokens = 0
-          for (const row of history.records) {
+          for (const block of history.blocks) for (const row of block.records) {
             if (row.time >= before) continue
             requests++
             tokens += row.total
@@ -103,6 +113,7 @@ export function apply(ctx: Context) {
         if (body?.action === 'save') return respond(await store.set(body.key, body.choice, body.revision))
         if (body?.action === 'refresh') await store.refresh(true)
         else if (body?.action !== 'list') return new Response(null, { status: 400 })
+        if (body.paged === true) return respond(await store.view(), body.priceVersion, await read.page(body.cursor))
         const history = await read(body.cursor)
         const result = history.cursor === body.cursor ? { cursor: history.cursor, failed: history.failed } : history
         return respond(await store.view(), body.priceVersion, result)

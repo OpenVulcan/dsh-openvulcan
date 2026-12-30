@@ -4,6 +4,7 @@ import type { AccountDirectory } from '../accounts/contracts.ts'
 import { SettingsTabs } from '../settings/tabs.tsx'
 import { usagePath, type Pricing } from './prices.ts'
 import type { HistoryReply, ScanProgress } from './history.ts'
+import { receivePages, type UsagePage as UsagePageData } from './wire.ts'
 import { add, createRater, dayKey, directoryKey, empty, groups, mergeHistory, offsetDay, type Blocks, type GroupBy, type Result, type Row, type Totals } from './report.ts'
 import { account, Brand, compact, cost, Dialog, isPrice, local, money, numbers, Pages, pct, source, tierName, Trend, type Exchange, type Text } from './components.tsx'
 import { Matching, PriceList } from './pricing.tsx'
@@ -262,12 +263,19 @@ export function UsagePage({ t }: Text) {
     working(true)
     try {
       const saving = action === 'save'
-      const [response, info] = await Promise.all([request({ action, ...known.current, ...extra }), saving ? undefined : accounts().catch(()=>undefined)])
+      const [response, info] = await Promise.all([request({ action, paged: true, ...known.current, ...extra }), saving ? undefined : accounts().catch(()=>undefined)])
       if (response.status === 409) { fail('conflict'); return 'conflict' }
       if (!response.ok) throw new Error('Usage unavailable.')
-      const reply: { priceVersion: string } & (Pricing | HistoryReply | (HistoryReply & Pricing)) = await response.json()
+      const reply: { priceVersion: string } & (Pricing | HistoryReply | UsagePageData | (HistoryReply & Pricing) | (UsagePageData & Pricing)) = await response.json()
       if ('cursor' in reply) {
-        if ('records' in reply) replace(prev => mergeHistory(prev, reply))
+        if ('chunks' in reply) {
+          const apply = await receivePages(reply, async next => {
+            const page = await request({ action: 'page', cursor: known.current.cursor, snapshot: reply.cursor, next })
+            if (!page.ok) throw new Error('Usage page unavailable.')
+            return page.json()
+          })
+          replace(apply)
+        } else if ('records' in reply) replace(prev => mergeHistory(prev, reply))
         known.current.cursor = reply.cursor
         partial(reply.failed)
         update(prev => directoryKey(prev) === directoryKey(info) ? prev : info)

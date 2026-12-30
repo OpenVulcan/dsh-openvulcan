@@ -21,7 +21,7 @@ function fixture(t: TestContext, directory?: string) {
   add('child','subagent','side')
   add('branch','rewind','one')
   const deletions: string[] = []
-  const flags = {activity:'', unreadable:'', unsupported:false, partial:false}
+  const flags = {activity:'', unreadable:'', unsupported:false, partial:false, late:'', locked:0}
   const ctx = {
     workspaceRegistry: {
       get archivedSessionIds() { return [...archived] },
@@ -31,18 +31,32 @@ function fixture(t: TestContext, directory?: string) {
         deletions.push(id)
         assert.throws(()=>manager.beforeRestore(id as SessionId),{issue:'busy'})
         const members = id === 'one' ? ['child','side',id] : [id]
-        for (const key of members) {
-          saved.delete(key)
-          archived.delete(key)
-          if (flags.partial) throw new Error('lock failed')
-        }
-        return members
+        await Promise.resolve()
+        if (flags.late === 'extra') { add('late','side',id); members.unshift('late') }
+        if (flags.late === 'missing') members.shift()
+        if (flags.late === 'revision') saved.get('child')!.revision++
+        const locks = []
+        try {
+          for (const key of members.toReversed()) locks.push(await ctx.sessionPersistence.reserveDeletion(key as SessionId))
+          for (const lock of locks.reverse()) {
+            await lock.delete()
+            if (flags.partial) throw new Error('lock failed')
+          }
+          return members
+        } finally { for (const lock of locks) await lock.release() }
       },
     },
     get() { return undefined },
     waterfall: async (_:unknown, {sessionId}:{sessionId:string})=>sessionId===flags.activity ? ['active'] : [],
     sessionPersistence:{
       persistenceId:'store',
+      async reserveDeletion(id:string) {
+        flags.locked++
+        return {
+          async delete() { saved.delete(id); archived.delete(id) },
+          async release() { flags.locked-- },
+        }
+      },
       capabilities:()=>({delete:!flags.unsupported}),
       list:async()=>[...saved.values()],
       stat:async(id:string)=>saved.get(id),
@@ -67,6 +81,22 @@ function fixture(t: TestContext, directory?: string) {
   }
   return {ctx,manager,archived,saved,flags,deletions,preview,add,ledger}
 }
+
+test('archive verifies all actual reservations before the first deletion',async t=>{
+  for (const late of ['extra','missing','revision']) {
+    const {ctx, manager, preview, flags, saved} = fixture(t)
+    const original = ctx.sessionPersistence.reserveDeletion
+    const plan = await preview()
+    flags.late = late
+    const result = await manager.run('delete',null,plan.ticket)
+    assert('issue' in result && result.issue)
+    assert.deepEqual(result.completed,[])
+    assert.equal(flags.locked,0)
+    assert.equal(ctx.sessionPersistence.reserveDeletion, original)
+    assert(saved.has('one') && saved.has('child') && saved.has('side'))
+    if (late==='extra') assert(saved.has('late'))
+  }
+})
 
 test('archive batches restore selected sessions and refuse non-archived or unverified deletions',async t=>{
   const {manager,archived,flags,deletions,preview} = fixture(t)

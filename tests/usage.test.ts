@@ -6,6 +6,8 @@ import { promisify } from 'node:util'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { estimate, matchPrice, priceId, priceKey, validRule, type Price, type Rule, type Sample } from '../packages/usage/prices.ts'
+import { UsageLedger, HistoryChanged } from '../packages/usage/ledger.ts'
+import { pageSize, receivePages, type UsagePage } from '../packages/usage/wire.ts'
 import { UsageFold, historyReader } from '../packages/usage/history.ts'
 import { day, PriceStore, PriceConflict } from '../packages/usage/store.ts'
 import { add, createRater, directoryKey, empty, groups, mergeHistory, rate, trend } from '../packages/usage/report.ts'
@@ -106,6 +108,38 @@ test('meter replaces duplicate settlements and preserves billable retries, witho
   assert(!JSON.stringify(fold.records).includes('sensitive'))
 })
 
+test('paged usage preserves a split session, prices and deltas without rescanning, and rejects stale continuations', async t => {
+  const ledger = new UsageLedger()
+  t.after(() => ledger.close())
+  const records = Array.from({length:pageSize+5}, (_,i) => ({ ...base, time:1000+i, model:'m'+i%3,
+    attempt:i%2===0, effort:i%2?'high':undefined, latency:i, speed:i/3 }))
+  ledger.replace([{key:'a',revision:'one',records},{key:'b',revision:'one',records:[base]}])
+  let scans = 0
+  const read = historyReader({list:async()=>{scans++;return []}} as unknown as Parameters<typeof historyReader>[0],ledger)
+  const wire = (value: unknown): UsagePage => JSON.parse(JSON.stringify(value))
+  const page = wire(await read.page())
+  assert(page.next)
+  assert.equal(page.chunks[0]![2].length,pageSize)
+  const apply = await receivePages(page, async pos => wire(read.more(undefined,page.cursor,pos)))
+  const initial = apply()
+  assert.equal(scans,1)
+  const pricing = {prices:[item],choices:{[priceKey('magpie','m1')]:{custom:rule}},revision:'1',stale:false,updated:1}
+  const rater = createRater(pricing,undefined)
+  assert.deepEqual(rater(initial.values()),rater(mergeHistory(undefined,await read()).values()))
+  assert.throws(()=>read.more(undefined,page.cursor,[-1,0]),HistoryChanged)
+  const old = ledger.lookup()('a')!.token
+  ledger.replace([{key:'a',revision:'two',previous:old,records:records.slice(1)}])
+  const delta = wire(await read.page(page.cursor))
+  assert(delta.next)
+  const update = await receivePages(delta,async pos=>wire(read.more(page.cursor,delta.cursor,pos)))
+  const merged = update(initial)
+  assert(initial.has(old) && !merged.has(old))
+  assert.deepEqual(rater(merged.values()),rater(mergeHistory(undefined,await read()).values()))
+  assert(!('chunks' in await read.page(delta.cursor)))
+  ledger.clear(delta.cursor,1001)
+  assert.throws(()=>read.more(page.cursor,delta.cursor,delta.next!),HistoryChanged)
+})
+
 test('skip fork prefixes, deduplicate scans, page through the log and retain deleted sessions',async()=>{
   let opens=0,closed=0,revision=1
   const events = Array.from({length:258},(_,step)=>({type:'assistant/message',data:{turn:1,step,stream,message:{}},time:1000}))
@@ -114,7 +148,7 @@ test('skip fork prefixes, deduplicate scans, page through the log and retain del
     open:async(id:string)=>{
       if(id==='broken')throw new Error('unavailable')
       opens++
-      return {inheritedEventCount:1,read:async(n:number,max:number)=>({events:events.slice(n,n+max)}),close:async()=>{closed++}}
+      return {inheritedEventCount:1,read:async(n:number,max:number)=>({events:events.slice(n,n+Math.min(64,max))}),close:async()=>{closed++}}
     },
   } as unknown as Parameters<typeof historyReader>[0])
   const [one,two] = await Promise.all([read(),read()])
@@ -141,6 +175,7 @@ test('incremental sessions handle replacement, failures, retries, deletion and m
       const data = {turn:1,step:1,stream:[],message:{source:{provider:'opencode-go',model:item.id}},
         usage:{inputTokens:live.get(id),outputTokens:5,cacheReadTokens:4,cacheWriteTokens:3}}
       return { inheritedEventCount: 1, read: async (offset: number) => {
+        if (offset === 2) return {events:[]}
         assert.equal(offset,1)
         return {events:[{type:'assistant/message',data,time:id==='privateA'?2:1}]}
       }, close: async()=>{} }
@@ -190,6 +225,58 @@ test('incremental sessions handle replacement, failures, retries, deletion and m
   assert.equal(compute(blocks.values()).rows.length,2)
 })
 
+test('native reservations reject an unsaved log and release its lock before retry', async t => {
+  const dir = await mkdtemp(join(tmpdir(),'ov-native-usage-'))
+  const previous = process.env.DSH_HOME
+  process.env.DSH_HOME = dir
+  const cleanup: (() => void)[] = []
+  t.after(async () => {
+    for (const dispose of cleanup) dispose()
+    if (previous === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = previous
+    await rm(dir,{ recursive:true,force:true })
+  })
+  t.mock.method(globalThis,'fetch',async () => new Response(null,{status:503}))
+  let fail = true, locks = 0, removed = false
+  const storage = {
+    persistenceId:'fixture',
+    async list() { return [] },
+    async stat() { return {header:{id:'a'}, revision:1} },
+    async open() {
+      assert.equal(locks,1)
+      if (fail) throw new Error('transient')
+      return { inheritedEventCount:0,read:async(offset:number)=>({ events:offset ? [] :
+        [{type:'assistant/message',data:{turn:1,step:1,stream,usage,message:{}},time:100}]
+      }),close:async()=>{} }
+    },
+    async reserveDeletion(_id:string) {
+      locks++
+      return { async release(){ locks-- }, async delete(){ removed=true; locks-- } }
+    },
+  }
+  const original = storage.reserveDeletion
+  let handle!: (request: Request) => Promise<Response>
+  apply({
+    inject(){},on(){},sessionPersistence:storage,connection:{fetch:{register(input:{fetch: typeof handle}){handle=input.fetch}}},
+    effect(fn: () => () => void) { const off = fn(); if (off) cleanup.push(off) },
+  } as unknown as Parameters<typeof apply>[0])
+  const ready = await handle(new Request('http://localhost/', {
+    method:'POST', headers:{'x-openvulcan':'1'},body:JSON.stringify({action:'list'}),
+  }))
+  assert.equal(ready.status,200)
+  await assert.rejects(storage.reserveDeletion('a'),/usage could not be saved/)
+  assert.equal(locks,0)
+  assert.equal(removed,false)
+  fail = false
+  await (await storage.reserveDeletion('a')).delete()
+  assert.equal(removed,true)
+  for (const dispose of cleanup.splice(0)) dispose()
+  assert.equal(storage.reserveDeletion,original)
+  const {UsageLedger} = await import('../packages/usage/ledger.ts')
+  const ledger = new UsageLedger(join(dir,'openvulcan','usage'), storage.persistenceId)
+  try { assert.equal(ledger.snapshot(new Map()).blocks.size,1) } finally { ledger.close() }
+})
+
 test('usage endpoint acknowledges committed prices independently of history and isolates damaged files', async t => {
   const dir = await mkdtemp(join(tmpdir(),'ov-usage-endpoint-'))
   const previous = process.env.DSH_HOME
@@ -212,8 +299,8 @@ test('usage endpoint acknowledges committed prices independently of history and 
       async list() { if (fail) throw new Error('offline'); return [{ header:{id:'a'},revision:1 }] },
       async open() {
         observed = await (await call({action:'progress'})).json()
-        return { inheritedEventCount:0,read:async()=>({
-        events:[{type:'assistant/message',data:{turn:1,step:1,stream,usage,message:{}},time:100}]
+        return { inheritedEventCount:0,read:async(offset:number)=>({
+        events:offset ? [] : [{type:'assistant/message',data:{turn:1,step:1,stream,usage,message:{}},time:100}]
       }),close:async()=>{} } },
     },
     connection:{fetch:{register(input: { fetch: typeof handle }) { handle = input.fetch }}},
@@ -226,6 +313,9 @@ test('usage endpoint acknowledges committed prices independently of history and 
   assert.deepEqual(observed, { completed: 0, total: 1 })
   assert.equal(await (await call({action:'progress'})).json(), null)
   assert.equal(first.records.length,1)
+  const paged = await (await call({action:'list',paged:true})).json()
+  assert(!paged.records && paged.chunks.length === 1 && paged.cursor === first.cursor)
+  assert.equal((await call({action:'page',snapshot:'old',next:[0,0]})).status,409)
   const poll = {action:'list', cursor:first.cursor, priceVersion:first.priceVersion}
   const same = await (await call(poll)).json()
   assert(!same.records && !same.prices)

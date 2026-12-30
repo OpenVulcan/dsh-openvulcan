@@ -61,7 +61,9 @@ export class UsageLedger {
     return {requests, tokens}
   }
 
-  replace(updates: Update[]) {
+  isCurrent(cursor: string) { return this.state().cursor === cursor }
+
+  replace(updates: Update[], fresh?: Map<string, Block>) {
     if (!updates.length) return
     this.write(() => {
       const { cutoff } = this.state()
@@ -75,14 +77,16 @@ export class UsageLedger {
         if (existing?.revision === entry.revision) continue
         if (existing?.token !== entry.previous) throw new HistoryChanged()
         const records = entry.records.filter(row => row.time >= cutoff)
-        put.run(entry.key, entry.revision, randomUUID(), JSON.stringify(records))
+        const token = randomUUID()
+        put.run(entry.key, entry.revision, token, JSON.stringify(records))
+        fresh?.set(entry.key, { token, records })
         changed = true
       }
       if (changed) this.db.prepare('UPDATE state SET cursor=?').run(randomUUID())
     })
   }
 
-  snapshot(cache: Map<string, Block>, known?: string) {
+  snapshot(cache: Map<string, Block>, known?: string, fresh?: Map<string, Block>) {
     this.db.exec('BEGIN')
     try {
       const { cursor } = this.state()
@@ -91,7 +95,9 @@ export class UsageLedger {
       const read = this.db.prepare('SELECT records FROM usage WHERE key=?')
       const index = this.db.prepare('SELECT key,token FROM usage').all() as {key: string; token: string}[]
       for (const {key, token} of index) {
-        const old = cache.get(key)
+        // A different process can replace or clear the block between transactions.
+        // 两次事务之间可能发生其他进程写入或清理，只有令牌一致才可复用。
+        const old = fresh?.get(key) ?? cache.get(key)
         blocks.set(key, old?.token === token ? old : { token, records: JSON.parse(String(read.get(key)!.records)) })
       }
       return { cursor, blocks }

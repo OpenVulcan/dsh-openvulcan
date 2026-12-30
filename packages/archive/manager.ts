@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { guardDeletion } from '../usage/deletion.ts'
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SessionId, SessionHeader } from '@deepseek-ai/dsh-session'
@@ -168,6 +170,34 @@ export class ArchiveManager {
     return { ticket, related, selected: ids.length, ...totals }
   }
 
+  // DSH collects the actual subtree inside its queue, then acquires every lock
+  // before deleting the first child. Check the locked set, not another preview.
+  // 宿主在队列内重新收集子树，拿齐锁后才删除。以实际持锁集合为准。
+  private async deleteConfirmed(root: SessionId, revisions: Snapshot, plan: Plan) {
+    const { sessionPersistence, workspaceRegistry } = this.ctx
+    if (typeof sessionPersistence.reserveDeletion !== 'function') throw new ArchiveError('unsupported')
+    const scope = new AsyncLocalStorage<boolean>()
+    const held = new Set<SessionId>()
+    let verified = false
+    const off = guardDeletion(sessionPersistence, async id => {
+      if (!scope.getStore()) return
+      const expected = revisions.get(id)
+      if (!expected || held.has(id) || (await sessionPersistence.stat(id))?.revision !== plan.revisions.get(id))
+        throw new ArchiveError('changed')
+      held.add(id)
+      return () => {
+        if (verified) return
+        const archived = new Set(workspaceRegistry.archivedSessionIds)
+        if (held.size !== revisions.size || [...held].some(key => archived.has(key) !== plan.archived.has(key)))
+          throw new ArchiveError('changed')
+        verified = true
+      }
+    })
+    try {
+      return await scope.run(true, () => workspaceRegistry.deleteSession(root))
+    } finally { off(); scope.disable() }
+  }
+
   private async remove(plan: Plan): Promise<BatchResult> {
     const completed: SessionId[] = []
     const registry = this.ctx.workspaceRegistry
@@ -182,7 +212,7 @@ export class ArchiveManager {
         }
         const archived = new Set(registry.archivedSessionIds)
         if (members.some(id => archived.has(id) !== plan.archived.has(id))) throw new ArchiveError('changed')
-        completed.push(...await registry.deleteSession(root))
+        completed.push(...await this.deleteConfirmed(root, revisions, plan))
       } catch (error) {
         // DSH can remove a child before another member fails. Reconcile only
         // confirmed removals and leave the remaining roots for a fresh preview.

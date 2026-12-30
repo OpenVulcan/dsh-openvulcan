@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import { readFile, writeFile } from 'node:fs/promises'
+import { packPage } from '../packages/usage/wire.ts'
 
 export async function checkUsage({ page, home, button, modelButton, settings }) {
   await button(page, 'Continue').click({ timeout: 35000 })
@@ -36,10 +37,12 @@ export async function checkUsage({ page, home, button, modelButton, settings }) 
       assert(data.revision && !data.records)
       return route.fulfill({response, json:data})
     }
-    if (!data.records) return route.fulfill({response, json:data})
-    assert(Array.isArray(data.records))
+    if (!data.chunks) return route.fulfill({response, json:data})
+    assert(Array.isArray(data.chunks))
     assert.equal(data.failed,0)
-    await route.fulfill({response,json:{...data,records,parts:[['sample', records.length]]}})
+    const sample = packPage({cursor:data.cursor,failed:0,blocks:[{token:'sample',records}]})
+    assert(!sample.next)
+    await route.fulfill({response,json:{...data,...sample}})
   })
   const view = page.locator('[data-ov-usage-page]')
   async function openUsage(name, skin) {
