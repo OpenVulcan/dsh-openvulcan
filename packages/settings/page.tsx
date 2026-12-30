@@ -18,6 +18,7 @@ interface Props {
 }
 
 const paths: Record<string, string> = {
+  'openvulcan-archive': 'M3 4h18v4H3zM5 8v12h14V8m-9 4h4',
   'openvulcan-notifications': 'M9 18H3.5c2-2 2.5-4 2.5-8a6 6 0 0 1 12 0c0 4 .5 6 2.5 8H9Zm3-16v2m-2 17q2 2 4 0',
   'openvulcan-usage': 'M3 3v18h18M8 16v-5m5 5V5m5 11V8',
   back: 'M20 12H4m7-7-7 7 7 7',

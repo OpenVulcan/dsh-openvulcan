@@ -23,10 +23,12 @@ import { checkQwen } from './qwen-check.mjs'
 import { checkPackages } from './packages-check.mjs'
 import { checkUpdates } from './update-check.mjs'
 import { checkNotifications } from './notifications-check.mjs'
+import { checkArchive } from './archive-check.mjs'
 
 const environmentOnly = process.argv.includes('--environment')
 const skillsOnly = process.argv.includes('--skills')
 const iconsOnly = process.argv.includes('--icons')
+const archiveOnly = process.argv.includes('--archive')
 const usageOnly = process.argv.includes('--usage')
 const notificationsOnly = process.argv.includes('--notifications')
 const qwenOnly = process.argv.includes('--qwen')
@@ -39,7 +41,7 @@ const tests = contractsOnly ? args.filter(arg => /^tests\/[\w.-]+\.test\.(?:ts|m
 const selected = args.filter(arg => !tests.includes(arg) && !arg.startsWith('--'))
 const modes = args.filter(arg => arg.startsWith('--'))
 assert(modes.length <= 1 && modes.every(mode =>
-  ['--environment', '--skills', '--icons', '--qwen', '--packages', '--usage', '--notifications', '--updates', '--theme', '--contracts'].includes(mode)),
+  ['--environment', '--skills', '--icons', '--qwen', '--packages', '--usage', '--archive', '--notifications', '--updates', '--theme', '--contracts'].includes(mode)),
   'Choose one supported check')
 const targets = selected.length ? selected : versions
 const manifest = JSON.parse(readFileSync('packages/openvulcan/package.json'))
@@ -1028,14 +1030,14 @@ async function check(version, browser) {
   const { cli, web, home } = harness(version)
   if (packagesOnly) return checkPackages({ cli, web, home, browser, button, modelButton, settings, manifest })
   if (updatesOnly) return checkUpdates({ cli, web, home, browser, button, modelButton, manifest })
-  if (!environmentOnly && !skillsOnly && !iconsOnly && !qwenOnly && !usageOnly && !notificationsOnly && !themeOnly) await dynamic(path.join(base, version), path.join(home, 'test-catalog'), node)
+  if (!environmentOnly && !skillsOnly && !iconsOnly && !qwenOnly && !usageOnly && !archiveOnly && !notificationsOnly && !themeOnly) await dynamic(path.join(base, version), path.join(home, 'test-catalog'), node)
   const config = () => cli('web', '--dump-config')
   assert(!config().includes(runtimeName))
   cli('plugin', '--profile', 'web', 'add', 'file:' + archive.replaceAll('\\', '/'))
   const installed = config()
   assert(installed.includes(runtimeName))
   assert(installed.includes('documentsDirectory:') && installed.includes(path.basename(run)))
-  for (const file of ['lib/client.js', 'lib/index.js', 'lib/theme.js', 'lib/models.js', 'lib/environment.js', 'lib/project-groups.js', 'lib/usage.js', 'lib/notifications.js', 'lib/skills.js', 'lib/node-worker.mjs', 'lib/python-worker.py']) {
+  for (const file of ['lib/client.js', 'lib/index.js', 'lib/theme.js', 'lib/models.js', 'lib/environment.js', 'lib/project-groups.js', 'lib/usage.js', 'lib/archive.js', 'lib/notifications.js', 'lib/skills.js', 'lib/node-worker.mjs', 'lib/python-worker.py']) {
     assert.deepEqual(readFileSync(path.join(home, 'profiles/web/node_modules', manifest.name, 'node_modules', runtimeName, file)),
       readFileSync(path.join('packages/openvulcan', file)))
   }
@@ -1055,6 +1057,7 @@ async function check(version, browser) {
       await restoreTheme(page)
     })
   }
+  if (archiveOnly) return checkArchive({home,host:path.join(base,version),web,browser,button,modelButton,settings})
   if (usageOnly) return web(browser, page => checkUsagePage({page, home, button, modelButton, settings}))
   if (notificationsOnly) return web(browser, page => checkNotifications({page, home, button, modelButton, settings, closeSettings}))
   if (qwenOnly) return checkQwen({ browser, home, web, button, modelButton, settings })

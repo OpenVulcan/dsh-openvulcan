@@ -21,6 +21,8 @@
       name: '@openvulcan/dsh-openvulcan/skills'
     - id: openvulcan-usage
       name: '@openvulcan/dsh-openvulcan/usage'
+    - id: openvulcan-archive
+      name: '@openvulcan/dsh-openvulcan/archive'
     - id: openvulcan-notifications
       name: '@openvulcan/dsh-openvulcan/notifications'
     - id: openvulcan-theme

@@ -10,6 +10,10 @@ import { envLocales, type EnvText } from '../../environment/locales.ts'
 import { SkillsPage } from '../../skills/page.tsx'
 import { skillLocales, type SkillText } from '../../skills/locales.ts'
 import { UsagePage } from '../../usage/page.tsx'
+import { ArchivePage, type ArchiveHost, type ArchiveProps } from '../../archive/page.tsx'
+import { archiveLocales, type ArchiveText } from '../../archive/locales.ts'
+import { archiveSlot } from '../../settings/navigation.ts'
+import archiveLogo from '../icons/archive.png'
 import { usageLocales, type UsageText } from '../../usage/locales.ts'
 import usageLogo from '../icons/usage.png'
 import noticeLogo from '../icons/notifications.png'
@@ -35,6 +39,7 @@ import statusStyles from './status.css'
 
 type Navigation = ConstructorParameters<typeof ModelWorkspace>[0]
 interface Client extends Navigation {
+  inject(names: ['slots', 'locale', 'sessions'], setup: (scope: Client & ArchiveHost) => void): Feature
   inject(names: ['slots', 'locale', 'sessions', 'uiWorkspace', 'layout', 'remote'], setup: (scope: Client & NoticeHost) => void): Feature
   inject(names: ['pluginNavigation', 'remoteAccess'], setup: (scope: UpdateContext) => void): Feature
   inject(names: ['slots', 'locale', 'workspaces', 'contextMenus'], setup: (scope: Client & ProjectServices) => void): Feature
@@ -50,6 +55,8 @@ interface Client extends Navigation {
   settingsSchema: SettingsSchema
   effect(setup: () => () => void, label: string): void
   locale: {
+    register(namespace: 'openvulcan-archive', locales: typeof archiveLocales): () => void
+    bind(namespace: 'openvulcan-archive'): ArchiveText
     register(namespace: 'openvulcan-notifications', locales: typeof noticeLocales): () => void
     bind(namespace: 'openvulcan-notifications'): NoticeText
     register(namespace: 'openvulcan-usage', locales: typeof usageLocales): () => void
@@ -110,6 +117,7 @@ export function apply(ctx: Client & SettingsContext) {
       ['openvulcan-skills', skillsLogo],
       [projectSection, groupsLogo],
       ['openvulcan-usage', usageLogo],
+      ['openvulcan-archive', archiveLogo],
       ['openvulcan-notifications', noticeLogo],
     ].map(([id, logo]) => `[data-plugin-row$=":${id}"] span[aria-hidden="true"] > img[alt=""] { content: url("${logo}"); }`).join('\n')
     document.head.appendChild(sheet)
@@ -164,6 +172,14 @@ export function apply(ctx: Client & SettingsContext) {
     scope.slots.inject(usageSlot, () => scope.slots.register({
       name: usageSlot, id, order: 14, label: () => text('title'), inject: () => ({ t: text }),
     }, UsagePage))
+  }))
+  feature('openvulcan-archive', () => ctx.inject(['slots', 'locale', 'sessions'], scope => {
+    const id = 'openvulcan-archive'
+    scope.effect(() => scope.locale.register(id, archiveLocales), 'OpenVulcan archive locales')
+    const text = scope.locale.bind(id)
+    scope.slots.inject(archiveSlot, () => scope.slots.register<ArchiveProps>({
+      name: archiveSlot, id, order: 16, label: () => text('title'), inject: () => ({ t: text, list: scope.sessions.list }),
+    }, ArchivePage))
   }))
   feature('openvulcan-notifications', () => ctx.inject(['slots', 'locale', 'sessions', 'uiWorkspace', 'layout', 'remote'], scope => {
     const id = 'openvulcan-notifications'

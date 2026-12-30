@@ -1,0 +1,38 @@
+const en = {
+  title: 'Archive management', archived: 'Archived sessions', refresh: 'Refresh',
+  search: 'Search titles or session IDs', project: 'Project', projects: 'All projects',
+  session: 'Session', created: 'Created', actions: 'Actions', selected: 'Selected',
+  page: 'Select page', all: 'Select all matches', none: 'Clear selection',
+  restore: 'Restore', remove: 'Delete permanently', cancel: 'Cancel',
+  waiting: 'Reading archives…', working: 'Processing…', empty: 'No archived sessions', noMatches: 'No matches',
+  retain: 'Deleting a session keeps its usage statistics. Manage them separately in Usage statistics → Data management.',
+  warning: 'This permanently deletes the selected conversations and the related sessions listed below. It cannot be undone.',
+  related: 'Additional sessions', side: 'Side conversation', subagent: 'Subagent',
+  saved: 'Usage saved', requests: 'requests', restored: 'Restored', deleted: 'Deleted',
+  busy: 'A session or another archive operation is active. Try again when it finishes.',
+  unsupported: 'This DSH storage backend supports restore only.',
+  changed: 'The selection or session state changed, or the preview expired. Review the list again.',
+  failed: 'The operation did not finish. Refresh to check the remaining sessions.',
+  saveFailed: 'Could not verify the full history or save usage. Deletion stopped.',
+  prev: 'Previous', next: 'Next',
+}
+const zh: typeof en = {
+  title: '归档管理', archived: '已归档会话', refresh: '刷新',
+  search: '搜索会话标题或 ID', project: '项目', projects: '全部项目',
+  session: '会话', created: '创建时间', actions: '操作', selected: '已选',
+  page: '选择本页', all: '选择全部匹配项', none: '取消选择',
+  restore: '恢复', remove: '彻底删除', cancel: '取消',
+  waiting: '正在读取归档…', working: '正在处理…', empty: '暂无归档会话', noMatches: '没有匹配的会话',
+  retain: '删除会话后仍保留用量统计。可在「用量统计 → 数据管理」中单独清理。',
+  warning: '将永久删除所选会话及下方列出的关联会话，此操作无法撤销。',
+  related: '额外删除的关联会话', side: '侧会话', subagent: '子代理',
+  saved: '已保存用量', requests: '次请求', restored: '已恢复', deleted: '已删除',
+  busy: '有会话或其他归档操作正在运行，请在结束后重试。',
+  unsupported: '当前 DSH 存储后端仅支持恢复会话。',
+  changed: '所选会话的状态已变化或预览已过期，请重新核对列表。',
+  failed: '操作未全部完成，请刷新并核对剩余会话。',
+  saveFailed: '无法核实完整会话或保存用量，已停止删除。',
+  prev: '上一页', next: '下一页',
+}
+export type ArchiveText = (key: keyof typeof en) => string
+export const archiveLocales = { en, zh }
