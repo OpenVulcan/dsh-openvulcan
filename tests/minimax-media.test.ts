@@ -351,7 +351,8 @@ test('M3 retires for both MiniMax plan regions in the manager and DSH, leaving p
   }
   class Adapter extends LlmAdapter {
     override async listModels(provider: string) {
-      return ['MiniMax-M3', 'MiniMax-M3.1-Flash'].map(id => ({ provider, id, name: id }))
+      return [...(provider.startsWith('ov-account-') ? [] : ['MiniMax-M3']), 'MiniMax-M3.1-Flash',
+        'MiniMax-M4-Highspeed'].map(id => ({ provider, id, name: id }))
     }
     override stream(): never { throw new Error('Unexpected inference.') }
   }
@@ -360,8 +361,10 @@ test('M3 retires for both MiniMax plan regions in the manager and DSH, leaving p
     (service, owner) => miniMaxSubscription(ctx, service, owner))
   t.after(() => publication.dispose())
   const check = async (id: string, m3: boolean) => {
-    assert.equal((await publication.library(id)).some(m => m.id === 'MiniMax-M3'), m3, id)
-    assert.equal(await runtime.isModelInCatalog(id, 'MiniMax-M3'), m3, id)
+    const legacy = m3 && !id.startsWith('ov-account-')
+    assert.equal((await publication.library(id)).some(m => m.id === 'MiniMax-M3'), legacy, id)
+    assert.equal(await runtime.isModelInCatalog(id, 'MiniMax-M3'), legacy, id)
+    assert.equal(await runtime.isModelInCatalog(id, 'MiniMax-M4-Highspeed'), m3, id)
     assert.equal(await runtime.isModelInCatalog(id, 'MiniMax-M3.1-Flash'), true, id)
   }
   for (const id of ['minimax-cn', 'openvulcan-minimax-cn', ...plans]) await check(id, false)

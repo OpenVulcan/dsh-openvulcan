@@ -1,5 +1,5 @@
 import type { Model, Provider } from '../core/catalog.ts'
-import { originalAccountId, type AccountDirectory } from '../accounts/contracts.ts'
+import { goSupplementId, originalAccountId, type AccountDirectory } from '../accounts/contracts.ts'
 import { accountEnabled, isEnabled, modelKey, modelPreferenceKey, serviceAdmitted } from '../core/catalog.ts'
 import { serviceFor } from '../core/thresholds.ts'
 import type { Remote, Snapshot } from './settings.ts'
@@ -66,7 +66,7 @@ export function groupsFor(directory: Directory, managed: readonly Provider[], vi
       name: provider.name,
       models: provider.models.map(model => {
         const entry = listed.get(model.id)
-        const key = modelPreferenceKey(provider.id, model.id, owner)
+        const key = modelPreferenceKey(provider.id, model.id, owner, view.models, originalAccountId(goSupplementId, info) === service)
         return {
           key, id: model.id, name: model.name, description: model.description ?? model.id,
           inputModalities: library?.inputs.get(modelKey(provider, model)) ?? model.inputModalities,

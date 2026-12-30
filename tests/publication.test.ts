@@ -41,6 +41,13 @@ test('DSH discovery and catalog membership follow the entry, account and per-rou
   policy = { models: { [alias + '/other']: true }, selectorServices: { [service]: false } }
   for (const route of [service, ...owned]) assert.deepEqual(await ids(route), [])
   assert.deepEqual(await ids('independent'), ['a/b', 'other'])
+  policy = { models: { [goSupplementId + '/other']: false } }
+  assert.deepEqual(await ids(service), ['a/b'])
+  assert.deepEqual(await ids(alias), ['a/b', 'other'])
+  policy = { models: { ...policy.models, [service + '/other']: true } }
+  assert.deepEqual(await ids(service), ['a/b', 'other'])
+  policy = { models: { [service + '/other']: false } }
+  assert.deepEqual(await ids(goSupplementId), ['a/b'])
   owned.delete(goSupplementId)
   assert.deepEqual(await ids(goSupplementId), ['a/b', 'other'])
   publication.dispose()

@@ -6,7 +6,7 @@ import { planListing } from '../provider-chatgpt/adapter.ts'
 import { loginLifetime, type PlanAccount } from '../provider-chatgpt/account.ts'
 import { planId } from '../provider-chatgpt/contracts.ts'
 import { object } from '../provider-chatgpt/protocol.ts'
-import { codexId, supplementOwners, accountPath, usagePath, platformUsage, qwenPersonal, qwenUsage, signInMethod, type AccountDirectory } from './contracts.ts'
+import { codexId, goSupplementId, supplementOwners, accountPath, usagePath, platformUsage, qwenPersonal, qwenUsage, signInMethod, type AccountDirectory } from './contracts.ts'
 import type { Catalog } from '../model-catalog/runtime.ts'
 import { accountUsage, qwenBinding, UsageLoginRequired } from './usage.ts'
 import { authorizeQwen, queryQwen, qwenKey, QwenGrantExpired, QwenPlanMissing, QwenUsage } from './qianwen.ts'
@@ -104,8 +104,10 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
     } catch (error) { life.abort(); throw error }
   }
 
+  let independentGo = false
   function reconcile(rows: Profile[], available: Source[]) {
     const byId = new Map(available.map(s => [s.id, s]))
+    independentGo = byId.has(goSupplementId)
     for (const [id, owner] of supplementOwners) {
       const source = byId.get(owner)
       if (!source?.hasProfile || !source.supplement || byId.has(id)) {
@@ -429,7 +431,8 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
   refresh()
   return {
     refresh,
-    service: (id: string) => mounted.get(id)?.profile.provider ?? id,
+    service: (id: string) => mounted.get(id)?.profile.provider ??
+      (id === goSupplementId && !independentGo ? 'opencode-go' : id),
     async speeds(id: string, model: string, signal: AbortSignal) {
       const profile = mounted.get(id)?.profile
       if ((profile?.provider ?? id) !== codexId || (!profile && !nativeSpeed())) return

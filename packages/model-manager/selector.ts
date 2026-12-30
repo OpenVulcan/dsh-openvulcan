@@ -1,6 +1,6 @@
 import { serviceFor, type Thresholds } from '../core/thresholds.ts'
 import { modelAdmitted, type Visibility } from '../core/catalog.ts'
-import { originalAccountId, unboundAccount, type AccountDirectory } from '../accounts/contracts.ts'
+import { goSupplementId, originalAccountId, unboundAccount, type AccountDirectory } from '../accounts/contracts.ts'
 import type { Directory } from '../harness/directory.ts'
 
 type Catalog = Directory & { routableProviders: readonly string[] }
@@ -42,7 +42,7 @@ export function pickerGroups(live: Directory['groups'], flags: Visibility,
     }
     const original = linked ? live.find(g => g.id === accountId) : undefined
     const models = group.models.filter(model => !original?.models.some(m => m.id === model.id)
-      && modelAdmitted(policy, group.id, model.id, service, accountId))
+      && modelAdmitted(policy, group.id, model.id, service, accountId, originalAccountId(goSupplementId, accounts) === service))
     const provider = (group.name === group.id || accountId !== group.id) && route?.name ? route.name : group.name
     const name = route?.originalLabel ? provider + ' · ' + route.originalLabel : provider
     if (name === group.name && models.length === group.models.length) return [group]

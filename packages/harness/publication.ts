@@ -1,6 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-llm'
-import { originalAccountId } from '../accounts/contracts.ts'
+import { goSupplementId, originalAccountId } from '../accounts/contracts.ts'
 import { isMiniMax } from '../accounts/minimax.ts'
 import { miniMaxSubscription } from '../media/minimax.ts'
 import { accountEnabled, modelAdmitted, type ModelPolicy } from '../core/catalog.ts'
@@ -18,15 +18,15 @@ export function publishModels(runtime: Runtime, policy: () => ModelPolicy, servi
   const descriptor = Object.getOwnPropertyDescriptor(runtime, 'listModels')
   const list = runtime.listModels
   let active = true
-  // pi-ai still returns M3 on native routes. Apply the subscription retirement
-  // before the manager and DSH split their lists, keeping pay-as-you-go and M3.1.
-  // 原生目录仍有 M3，按账号过滤订阅下线项，保留按量 API 和 M3.1。
+  // Filter native and supplemental lists before publishing to either consumer.
+  // 订阅不提供 M3 和仅按量开放的 M4 高速版，按账号过滤原生和补充清单。
+  const unavailableOnPlan = new Set(['MiniMax-M3', 'MiniMax-M4-Highspeed'])
   async function library(provider: string) {
     const service = serviceFor(provider)
     const models = await list.call(runtime, provider)
-    if (!active || !subscription || !isMiniMax(service) || !models.some(model => model.id === 'MiniMax-M3')) return models
+    if (!active || !subscription || !isMiniMax(service) || !models.some(model => unavailableOnPlan.has(model.id))) return models
     const owner = originalAccountId(provider) === service ? service : provider
-    return await subscription(service, owner) ? models.filter(model => model.id !== 'MiniMax-M3') : models
+    return await subscription(service, owner) ? models.filter(model => !unavailableOnPlan.has(model.id)) : models
   }
   async function listModels(this: Runtime, provider: string) {
     if (!active) return list.call(this, provider)
@@ -38,7 +38,8 @@ export function publishModels(runtime: Runtime, policy: () => ModelPolicy, servi
     if (!active) return models
     if (service !== serviceFor(provider)) return []
     const current = policy()
-    return models.filter(model => modelAdmitted(current, provider, model.id, service, owner))
+    const linkedGo = service === 'opencode-go' && serviceFor(goSupplementId) === service
+    return models.filter(model => modelAdmitted(current, provider, model.id, service, owner, linkedGo))
   }
   Object.defineProperty(runtime, 'listModels', { configurable: true, writable: true, value: listModels })
   return {

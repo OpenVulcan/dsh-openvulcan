@@ -1,6 +1,6 @@
 import { ThresholdDock } from './threshold-dock.tsx'
 import { useCallback, useSyncExternalStore, type ComponentType } from 'react'
-import { accountRouteIds, originalAccountId, unboundAccount, codexId, type AccountDirectory } from '../accounts/contracts.ts'
+import { goSupplementId, accountRouteIds, originalAccountId, unboundAccount, codexId, type AccountDirectory } from '../accounts/contracts.ts'
 import { planId } from '../provider-chatgpt/contracts.ts'
 import type { Directory } from '../harness/directory.ts'
 import { modelAdmitted, section } from '../core/catalog.ts'
@@ -107,7 +107,7 @@ function useChoices({ modelDirectory: { store }, translate: t, directory, prefer
   const choices = base && (extra.length || original) ? [
     ...(source?.managed || source?.hasProfile === false ? [] : [{ id: originalId!, label: original ?? t('originalAccount'), blocked: false, ready: true }]),
     ...extra,
-  ].filter(row => !flags || !state.current || modelAdmitted(flags, row.id, state.current.model, base, originalAccountId(row.id, info))) : []
+  ].filter(row => !flags || !state.current || modelAdmitted(flags, row.id, state.current.model, base, originalAccountId(row.id, info), originalAccountId(goSupplementId, info) === base)) : []
   return { ...state, info, base, choices, defaults: flags?.reasoningDefaults, caption: selected?.label ?? original ?? t('originalAccount') }
 }
 

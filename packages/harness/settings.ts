@@ -2,7 +2,7 @@ import type { SettingsDescribeValue, SettingsNamespaceView, SettingsPathOpView }
 import { automaticWindow, windowCeiling, windowOptions, type PlanWindow, type WindowPreferences } from '../provider-chatgpt/windows.ts'
 import type { DirectoryRemote } from './directory.ts'
 import type { Operation } from '../media/manifest.ts'
-import { isEnabled, section, type Visibility } from '../core/catalog.ts'
+import { goAlternate, isEnabled, section, type Visibility } from '../core/catalog.ts'
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: { code: string; message: string } }
 
@@ -154,7 +154,9 @@ export async function setModels(remote: Remote, current: Snapshot, ids: readonly
   for (const id of new Set(ids)) {
     if (isEnabled(flags, id) === value) continue
     const path = [field, id]
-    changes.push(value === isEnabled(inherited, id) ? { op: 'unset', path } : { op: 'set', path, value })
+    const alternate = field === 'models' && goAlternate(id)
+    const fallback = inherited[id] ?? (alternate ? flags[alternate] : undefined) ?? true
+    changes.push(value === fallback ? { op: 'unset', path } : { op: 'set', path, value })
   }
   if (!changes.length) return current
   const result = await remote.settings.mutate(section, changes, current.revision)

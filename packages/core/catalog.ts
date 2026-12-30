@@ -30,17 +30,27 @@ export function serviceAdmitted(services: Visibility | undefined, service: strin
 // Keep the user's choice when a later DSH release supplies the same model itself.
 // Go already has durable per-route preferences from earlier releases.
 // 模型转由新版 DSH 提供时沿用账号的开关。Go 已有独立的历史路由设置。
-export function modelPreferenceKey(provider: string, model: string, owner: string) {
-  return (provider === goSupplementId ? provider : owner) + '/' + model
+export function goAlternate(key: string) {
+  const split = key.indexOf('/')
+  const id = key.slice(0, split)
+  if (id === 'opencode-go' || id === goSupplementId)
+    return (id === goSupplementId ? 'opencode-go' : goSupplementId) + key.slice(split)
+}
+
+export function modelPreferenceKey(provider: string, model: string, owner: string, flags: Visibility, linkedGo = true) {
+  const key = (provider === goSupplementId ? provider : owner) + '/' + model
+  if (!linkedGo || owner !== 'opencode-go' || flags[key] !== undefined) return key
+  const other = goAlternate(key)
+  return other && flags[other] !== undefined ? other : key
 }
 
 // Service switches cover every account. The account and model switches belong
 // to the actual credential and route, including routes supplementing an account.
 // 入口开关覆盖所有账号，账号和模型开关分别按凭据归属和实际路由生效。
-export function modelAdmitted(policy: ModelPolicy, provider: string, model: string, service: string, owner: string) {
+export function modelAdmitted(policy: ModelPolicy, provider: string, model: string, service: string, owner: string, linkedGo = true) {
   const { models, modelAccounts, selectorServices } = policy
   return serviceAdmitted(selectorServices, service, model)
-    && accountEnabled(modelAccounts, provider, owner) && isEnabled(models, modelPreferenceKey(provider, model, owner))
+    && accountEnabled(modelAccounts, provider, owner) && isEnabled(models, modelPreferenceKey(provider, model, owner, models, linkedGo))
 }
 
 export function modelKey(provider: Pick<Provider, 'id'>, model: Pick<Model, 'id'>) {
