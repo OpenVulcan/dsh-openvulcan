@@ -151,6 +151,4 @@ Code and translation contributions are welcome. When reporting a problem on [Git
 
 [MIT](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
-This project authorizes DSH Plugin to list this repository and display its plugin information.
-
-本项目授权 [DSH Plugin](https://dsh-plugin.org/) 收录本仓库，并在该站展示插件信息。
+This project authorizes [DSH Plugin](https://dsh-plugin.org/) to list this repository and display its plugin information.
