@@ -121,11 +121,60 @@ async function returnToModels(page) {
   await page.locator('.ov-models [data-brand=openai]').click()
 }
 
+// Exercise DSH's own update indicator with a simulated desktop bridge. No
+// download or native installer is started by the test.
+// 只模拟桌面更新桥接，使用 DSH 原按钮，不触发下载或原生安装。
+async function checkDesktopUpdate(page, rail) {
+  const footer = page.locator('[data-slot="sidebar.settings"]')
+  const action = button(footer, 'Update')
+  const models = rail.locator('[data-ov-models-shortcut]')
+  const emit = state => page.evaluate(state => window.sendDesktopUpdate(state), state)
+  await action.waitFor()
+  const box = await action.boundingBox()
+  const model = await models.boundingBox()
+  const gear = await button(rail, 'Settings').boundingBox()
+  assert.equal(box.x, model.x)
+  assert.equal(box.width, model.width)
+  assert.equal(box.height, model.height)
+  assert.equal(model.y - box.y, gear.y - model.y)
+  assert(box.y + box.height < model.y)
+  assert.equal(await action.innerText(), '')
+  await action.hover()
+  await page.getByRole('tooltip').filter({hasText: '0.4.1-alpha.1'}).waitFor()
+  await action.click()
+  assert.equal(await page.evaluate(() => window.desktopUpdateOpens), 1)
+  await emit({phase: 'downloading', version: '0.4.1-alpha.1', percent: 100})
+  const progress = button(footer, '100%')
+  await progress.waitFor()
+  assert.equal(await progress.innerText(), '100%')
+  assert.deepEqual(await progress.boundingBox(), box)
+  await emit({phase: 'verifying', version: '0.4.1-alpha.1'})
+  const busy = footer.locator('button[aria-disabled=true]')
+  await busy.waitFor()
+  await busy.evaluate(node => node.click())
+  assert.equal(await page.evaluate(() => window.desktopUpdateOpens), 1)
+  await emit({phase: 'idle'})
+  await busy.waitFor({state:'detached'})
+  assert.deepEqual(await models.boundingBox(), model)
+  await emit({phase: 'available', version: '0.4.1-alpha.1'})
+  await action.waitFor()
+  await page.mouse.move(400, 200)
+}
+
 // Exercise desktop markup in Chromium. Window controls and dragging still need Electron.
 // 在 Chromium 中验证桌面布局分支，原生窗口按钮和拖动区仍需在真机复测。
 export async function checkDesktopWorkspace(page, platform) {
   await page.addInitScript(platform => {
-    window.dshDesktop = { keyboard: { subscribe: () => () => {} } }
+    window.desktopUpdateOpens = 0
+    window.dshDesktop = {
+      protocolVersion: 1,
+      keyboard: { subscribe: () => () => {} },
+      updates: {
+        status: async () => ({phase: 'available', version: '0.4.1-alpha.1'}),
+        subscribe(listener) { window.sendDesktopUpdate = listener; return () => { delete window.sendDesktopUpdate } },
+        async open() { window.desktopUpdateOpens++ },
+      },
+    }
     const init = () => {
       if (!document.documentElement) return
       document.documentElement.dataset.platform = platform
@@ -144,8 +193,9 @@ export async function checkDesktopWorkspace(page, platform) {
   const profile = button(page, 'Account menu')
   const plugins = button(page.locator('[data-slot=sidebar]'), 'Plugins')
   const settings = button(rail, 'Settings')
+  await rail.waitFor()
+  await checkDesktopUpdate(page, rail)
   if (platform === 'win32') {
-    await rail.waitFor()
     const toggle = page.locator('[data-sidebar-toggle]')
     await checkBrand(page, toggle)
     await toggle.click()

@@ -184,7 +184,8 @@ html[data-ov-skin] {
     --ov-item-size: 36px;
     --ov-rail-gap: 6px;
     --ov-rail-step: calc(var(--ov-item-size) + var(--ov-rail-gap));
-    --ov-rail-bottom: calc(3 * var(--ov-rail-step));
+    --ov-rail-controls: calc(3 * var(--ov-rail-step));
+    --ov-rail-bottom: var(--ov-rail-controls);
     --ov-brand-start: max(calc(var(--ov-rail-size) + 12px), var(--ov-mac-leading, 0px));
     --ov-title-start: calc(max(var(--ov-rail-size), var(--ov-sidebar-width, 0px)) + 8px);
     --ov-title-end: calc(var(--ov-bar-controls) + 2 * var(--ov-command-size) + 20px);
@@ -265,6 +266,34 @@ html[data-ov-skin] {
         &[data-ov-models-shortcut] { margin-top: auto; }
         &:last-child { margin-bottom: calc(var(--ov-item-size) + 2 * var(--ov-rail-gap)); }
       }
+    }
+    /* Reposition the desktop control itself so DSH still owns update state,
+       the version tooltip and the installer. Connection warnings use data-phase.
+       移动桌面端原按钮，保留宿主更新状态、版本提示和安装流程。连接提醒带 data-phase。 */
+    &:has([data-slot="settings.launcher"] ~ button[aria-disabled]:not([data-phase])) {
+      --ov-rail-bottom: calc(var(--ov-rail-controls) + var(--ov-rail-step));
+    }
+    [data-slot="settings.launcher"] ~ button[aria-disabled]:not([data-phase]) {
+      position: fixed;
+      z-index: 30;
+      left: var(--ov-rail-gap);
+      bottom: calc(var(--ov-rail-controls) + var(--ov-rail-gap));
+      width: var(--ov-item-size);
+      height: var(--ov-item-size);
+      padding: 0;
+      display: grid;
+      grid-template-columns: 1fr;
+      place-items: center;
+      color: var(--vk-ember);
+      background: color-mix(in srgb, currentColor 8%, var(--vk-ground-2));
+      border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+      -webkit-app-region: no-drag;
+      &:is(:hover, :focus-visible) { background: var(--vk-panel); border-color: currentColor; }
+      > span:first-child, svg { width: 18px; height: 18px; }
+      /* Only the percentage label has a class. Show it instead of the spinner.
+         宿主仅为下载百分比设置样式类，下载时直接显示进度。 */
+      > span:last-child:not([class]), > span:first-child:has(+ span[class]) { display: none; }
+      > span:last-child[class] { color: var(--vk-ink); min-inline-size: 0; font-size: 11px; text-align: center; }
     }
     [data-slot="sidebar"] {
       > div { padding-left: calc(var(--ov-rail-size) + 8px); }
