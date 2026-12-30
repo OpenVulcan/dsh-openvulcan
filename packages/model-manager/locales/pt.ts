@@ -240,6 +240,7 @@ export const pt: typeof en = {
   utilityHint: 'Para uso direto por funções específicas. Não são ferramentas da IA.',
   mediaHint: 'A IA só pode usar modelos marcados ou definidos como padrão. O uso pode gerar cobranças.',
   mediaWebHint: 'A seleção é compartilhada com a pesquisa e leitura da Web em Plugins.',
+  reselectMiniMaxVoice: 'Escolha HD ou Turbo para o modelo de voz MiniMax anterior. Os preços podem variar.',
   mediaVoiceHint: 'Ative o plugin de voz correspondente no DSH para escolher o serviço aqui.',
   imageModels: 'Imagens',
   mediaModels: 'Mídia e ferramentas',

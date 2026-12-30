@@ -240,6 +240,7 @@ export const fr: typeof en = {
   utilityHint: 'Réservés aux fonctions dédiées, sans accès par les outils de l’IA.',
   mediaHint: 'Seuls les modèles cochés ou définis par défaut sont accessibles à l’IA. Des frais peuvent s’appliquer.',
   mediaWebHint: 'Ce choix est partagé avec le module de recherche et de lecture web.',
+  reselectMiniMaxVoice: 'Choisissez HD ou Turbo pour votre ancien modèle vocal MiniMax. Les tarifs peuvent varier.',
   mediaVoiceHint: 'Activez le module vocal correspondant dans DSH pour choisir le service ici.',
   imageModels: 'Images',
   mediaModels: 'Médias et outils',

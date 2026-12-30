@@ -240,6 +240,7 @@ export const ja: typeof en = {
   utilityHint: '各機能から直接利用します。AI ツールとしては公開されません。',
   mediaHint: 'AI が使えるのは選択済みまたは既定に指定したモデルのみです。利用料がかかる場合があります。',
   mediaWebHint: 'プラグインのウェブ検索・取得と同じ設定です。変更はすぐに反映されます。',
+  reselectMiniMaxVoice: '以前の MiniMax 音声モデルで HD または Turbo を選び直してください。料金が異なる場合があります。',
   mediaVoiceHint: 'DSH で対応する音声プラグインを有効にすると、ここでサービスを選択できます。',
   imageModels: '画像',
   mediaModels: 'メディアとツール',

@@ -157,6 +157,9 @@ export function MediaManager({ t, view, busy, web, speech, transcription, select
   const webNode = web && (active === 'search' || active === 'fetch')
   const native = nativeMediaKey(webNode ? (web.ns.value as Record<string, string>)[active + 'Provider'] : selected)
   const preferred = view.mediaPreferences?.[active] ?? ''
+  const legacySpeech = active === 'speech' && [native, preferred].some(key =>
+    key && /^minimax(?:-cn)?\/media\/speech\/speech-(?:2\.6|02)$/.test(key) &&
+    !node.providers.some(p => p.models.some(m => m.key === key)))
   const candidates = node.providers.flatMap(provider => provider.models.filter(m => !m.unavailable &&
     needsAiSelection(provider.id, active, m.local))
     .map(m => ({ key: m.key, label: [provider.name, m.name, m.local?.label, m.local?.id].filter(Boolean).join(' · ') })))
@@ -225,6 +228,7 @@ export function MediaManager({ t, view, busy, web, speech, transcription, select
         </div>
         {webNode &&
           <WebProviders settings={web} kind={active} disabled={locked} t={t} />}
+        {legacySpeech && <p role="status">{t('reselectMiniMaxVoice')}</p>}
         {voice && speakers && <div className="ov-web-provider" data-voice-kind={active}>
           <label htmlFor="ov-voice-provider">{t(active === 'speech' ? 'readAloudProvider' : 'transcriptionProvider')}</label>
           <select id="ov-voice-provider" value={selected} disabled={locked}

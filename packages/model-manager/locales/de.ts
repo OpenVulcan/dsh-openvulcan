@@ -240,6 +240,7 @@ export const de: typeof en = {
   utilityHint: 'Für direkte Funktionsaufrufe verfügbar. Keine KI-Werkzeuge.',
   mediaHint: 'Nur ausgewählte oder als Standard festgelegte Modelle sind für KI verfügbar. Kosten können anfallen.',
   mediaWebHint: 'Die Auswahl gilt auch für die Websuche und den Seitenabruf unter Plugins.',
+  reselectMiniMaxVoice: 'Wähle für das bisherige MiniMax-Sprachmodell HD oder Turbo. Die Preise können abweichen.',
   mediaVoiceHint: 'Aktiviere das passende Sprach-Plugin in DSH, um hier den Dienst zu wählen.',
   imageModels: 'Bilder',
   mediaModels: 'Medien und Tools',

@@ -94,7 +94,7 @@ test('a signed Step Plan entry cannot reuse an API-only audio model or change th
   const entry = step.media!.find(e => e.providerId === 'stepfun-plan-cn')!
   assert(entry)
   validateInference(step)
-  entry.models.push({ id: 'stepaudio-3-tts', name: 'TTS', billing: 'plan', action: 'speech' })
+  entry.models.push({ id: 'step-tts-mini', name: 'TTS', billing: 'plan', action: 'speech' })
   assert.throws(() => validateInference(step))
   entry.models.pop()
   entry.providerId = 'my-server'
