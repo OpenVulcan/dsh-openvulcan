@@ -1,4 +1,9 @@
 [data-ov-optimization-page] {
+  .osa-working { display:block; width:100%; margin-top:8px; accent-color:var(--ou-accent); }
+  .osa-estimate { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; padding:12px; background:var(--ou-ground); color:var(--ou-muted); overflow-wrap:anywhere; }
+  @media (max-width:540px) { .osa-estimate { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+  .osa-estimate b { display:block; margin-top:4px; color:var(--ou-ink); font-size:16px; }
+  .ou-dialog small { overflow-wrap:anywhere; }
   .osa-summary { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); padding-block: 16px; }
   .osa-summary > div { padding-inline: 18px; color: var(--ou-muted); font-size: 12px; }
   .osa-summary > div + div { border-inline-start: 1px solid var(--ou-line); }

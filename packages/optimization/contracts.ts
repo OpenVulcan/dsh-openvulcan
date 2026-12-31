@@ -18,6 +18,8 @@ export interface SessionRow {
   blank?: boolean
   detached?: boolean
   removable?: boolean
+  backup?: number
+  locked?: boolean
   created: number
   disk?: number
   partialDisk?: boolean
@@ -27,6 +29,18 @@ export interface SessionRow {
 
 export interface Listing { rows: SessionRow[]; skippedProjects: number; cleanupIssue?: 'incomplete'|'noCleanup' }
 export interface Removal { removed: string[] }
+
+export type EditAction = 'previewSlim' | 'applySlim' | 'restoreSlim' | 'forgetSlim'
+export type SlimIssue = Issue | 'noCheckpoint' | 'noSavings' | 'protectedLog' | 'badBackup' | 'metadataLimit' | 'writeFailed'
+export interface Savings {
+  before: number
+  after: number
+  logicalSaved: number
+  calls: number
+  results: number
+  checkpoint: number
+}
+export type EditReply = {issue:SlimIssue} | {preview:Savings; ticket:string} | {done:true}
 
 export function diskTotals(rows: SessionRow[], skippedProjects: number) {
   let total = 0, current = 0, known = false, incomplete = skippedProjects > 0

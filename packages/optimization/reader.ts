@@ -5,15 +5,22 @@ import type { BigIntStats } from 'node:fs'
 import { checkedFrames } from './frames.ts'
 import { constants, createZstdDecompress } from 'node:zlib'
 import { pipeline } from 'node:stream/promises'
-import { LogScanner, InvalidLog } from './scanner.ts'
+import { LogScanner, InvalidLog, type LogProjection } from './scanner.ts'
 import type { Outcome } from './contracts.ts'
 
-export interface Source { path: string; id: string; size: number; revision?: string }
+export interface Source { path: string; id: string; size: number; revision?: string; backupRevision?:string }
 
 export function revisionOf(s: BigIntStats) {
   return [s.dev,s.ino,s.size,s.mtimeNs,s.ctimeNs].join(':')
 }
 const bufferSize = 64 * 1024
+export const workerLimits = {maxOldGenerationSizeMb:64}
+
+export function logDecoder() {
+  return createZstdDecompress({
+    chunkSize:bufferSize, params:{[constants.ZSTD_d_windowLogMax]:26},
+  })
+}
 
 // A session may have thousands of concatenated zstd frames. Both input and
 // output must respect backpressure, including a single very compressible frame.
@@ -26,7 +33,7 @@ export async function analyzeFile(source: Source, progress: (bytes: number, logi
   }
 }
 
-async function readSnapshot(source: Source, progress: (bytes: number, logical: number) => void, format: LogFormat): Promise<Outcome> {
+export async function readSnapshot(source: Source, progress: (bytes: number, logical: number) => void, format: LogFormat, projection?: LogProjection): Promise<Outcome> {
   const {path,id,size,revision} = source
   const before = await lstat(path, {bigint:true})
   if (revision && (revision !== revisionOf(before) || relative(path,await realpath(path)))) return {issue:'changed'}
@@ -37,7 +44,7 @@ async function readSnapshot(source: Source, progress: (bytes: number, logical: n
     const same = (s: BigIntStats) => s.isFile() && revisionOf(s) === revisionOf(before)
     if (!same(await file.stat({bigint:true}))) return {issue:'changed'}
     const input = file.createReadStream({autoClose:false, start:0, end:size-1, highWaterMark:bufferSize})
-    const scanner = new LogScanner(id,format)
+    const scanner = new LogScanner(id,format,projection)
     let last = 0
     let logical = 0
     async function consume(chunks: AsyncIterable<Buffer>) {
@@ -52,15 +59,13 @@ async function readSnapshot(source: Source, progress: (bytes: number, logical: n
     }
     try {
       if (path.endsWith('.zstd')) {
-        const decoder = createZstdDecompress({
-          chunkSize:bufferSize, params:{[constants.ZSTD_d_windowLogMax]:26},
-        })
-        await pipeline(input,checkedFrames,decoder,consume)
+        await pipeline(input,checkedFrames,logDecoder(),consume)
       } else await pipeline(input,consume)
       if (input.bytesRead !== size || !same(await file.stat({bigint:true})) || !same(await lstat(path,{bigint:true})))
         return {issue:'changed'}
       return {result:scanner.finish()}
     } catch (error) {
+      if (projection && !(error instanceof InvalidLog)) throw error
       const code = (error as NodeJS.ErrnoException).code
       if (code === 'ENOENT') return {issue:'changed'}
       return {issue:error instanceof InvalidLog || code?.startsWith('Z_') || code?.startsWith('ERR_ZSTD') || code?.startsWith('ZSTD_error_') ? 'invalid' : 'failed'}

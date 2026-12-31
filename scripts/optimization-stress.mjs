@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { createWriteStream } from 'node:fs'
-import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
@@ -8,6 +8,7 @@ import { constants, createZstdCompress, zstdCompressSync } from 'node:zlib'
 import { SESSION_FORMAT_VERSION as version } from '@deepseek-ai/dsh-session'
 import { validateStoredEvents } from '@deepseek-ai/dsh-session-persistence'
 import { apply } from '../packages/openvulcan/lib/optimization.js'
+import { historySample } from './history-check.mjs'
 
 const root = await mkdtemp(path.join(tmpdir(),'ov-analysis-'))
 const mib = 1024 * 1024
@@ -31,16 +32,16 @@ validateStoredEvents(JSON.parse(header('stress')),rows)
 const [start,end] = rows.map(row=>JSON.stringify(row)+'\n').join('').split('__payload__')
 const resultBytes = Buffer.byteLength(JSON.stringify(rows.find(row=>row.type==='tool/result'))+'\n')-'__payload__'.length
 const payload = 1024 * mib
-async function add(id,tail = Buffer.alloc(0)) {
-  const dir = path.join(root,'_no-cwd',id)
+async function add(id,tail = Buffer.alloc(0),base=root) {
+  const dir = path.join(base,'_no-cwd',id)
   await mkdir(dir,{recursive:true})
   const file = path.join(dir,'session.v'+version+'.jsonl.zstd')
   await writeFile(file,Buffer.concat([zstdCompressSync(header(id)),tail]))
   return file
 }
 
-// Exercise the packed module and its real worker through the read-only API.
-// 走打包后的只读接口和真实工作线程，禁止回退到宿主整帧读取。
+// Exercise the packed API and its real worker without any unbounded host reader.
+// 走打包后的接口和真实工作线程，禁止回退到宿主整帧读取。
 const cleanup = []
 let route
 const forbidden = ()=>assert.fail('Unbounded DSH reader used')
@@ -162,7 +163,54 @@ try {
   await conflict('stress')
   const afterLaunch = await batch([key('stress')],undefined,inFlight)
   assert.deepEqual(afterLaunch.outcomes.get(key('stress')),{issue:'changed'})
+  // Exercise both streaming passes on a summary hiding a 1 GiB tool reply.
+  // 两遍流式处理同一条 1 GiB 的历史工具记录，不调用整会话接口。
+  const sampleRows=historySample('__large_response__')
+  sampleRows.find(e=>e.type==='compaction/summary').data.shadowedTokenCount+=Math.ceil(payload/4)-Math.ceil('__large_response__'.length/4)
+  const [prefix,suffix]=sampleRows.map(row=>JSON.stringify(row)+'\n').join('').split('__large_response__')
+  async function* history() {
+    yield prefix
+    const block=Buffer.alloc(64*1024,88)
+    for (let bytes=0;bytes<payload;bytes+=block.length) yield block
+    yield suffix
+  }
+  const isolated=path.join(root,'history-profile')
+  const historyPath=await add('history',undefined,isolated)
+  await pipeline(history(),createZstdCompress(),createWriteStream(historyPath,{flags:'a'}))
+  let held=false
+  apply({
+    inject(){},on(){},effect(fn){cleanup.push(fn())},
+    connection:{fetch:{register(r){route=r}}},
+    get:key=>key==='sessions'?{list:()=>[]}:undefined,
+    workspaceRegistry:{archivedSessionIds:[],resolveBySession(){}},
+    sessionPersistence:{
+      persistenceId:JSON.stringify(['jsonl',isolated]),config:{root:isolated,compression:'zstd'},list:forbidden,open:forbidden,
+      async stat(){
+        assert.ok(held)
+        const s=await stat(historyPath,{bigint:true})
+        return {revision:[s.dev,s.ino,s.size,s.mtimeNs,s.ctimeNs].join(':')}
+      },
+      async reserveDeletion(){
+        assert.equal(held,false)
+        held=true
+        return {release(){held=false},delete:forbidden}
+      },
+    },
+  })
+  const original=await readFile(historyPath)
+  const sample=(await request('list')).rows.find(row=>row.id==='history')
+  const measured=await request('previewSlim',sample.key)
+  assert.ok(measured.preview?.logicalSaved>=payload,JSON.stringify(measured))
+  assert.equal((await stat(historyPath)).size,sample.disk)
+  assert.deepEqual(await request('applySlim',measured.ticket),{done:true})
+  const compact=(await request('list')).rows.find(row=>row.id==='history')
+  assert.equal(compact.disk,measured.preview.after)
+  assert.ok(compact.backup>=sample.disk)
+  assert.deepEqual(await request('restoreSlim',compact.key),{done:true})
+  assert.deepEqual(await readFile(historyPath),original)
+  assert.equal(held,false)
   const peak = process.resourceUsage().maxRSS * 1024
+  console.log({historyPreview:measured.preview})
   console.log({bytes:outcome.result.logical,compressed:row('stress').disk,elapsedMs,polls,decoderUpdates:decoded.length,
     small:small.length,smallMs,smallPolls:many.polls,baselineMiB:baseline/mib,peakProcessMiB:peak/mib})
   assert.ok(peak-baseline < 256*mib,'RSS grew by more than 256 MiB during the stress test')

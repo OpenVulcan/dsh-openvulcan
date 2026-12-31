@@ -5,6 +5,7 @@ import base from '../usage/usage.css'
 import styles from './page.css'
 import { analysisPath, batchLimit, categories, diskTotals, type Issue, type Listing, type Progress, type Breakdown, type Outcome, type Removal, type Reply, type SessionRow } from './contracts.ts'
 import type { OptimizationText } from './locales.ts'
+import type { EditAction, EditReply, Savings } from './contracts.ts'
 
 export interface OptimizationProps {
   t: OptimizationText
@@ -34,7 +35,7 @@ function locallyUnused(sessions: OptimizationProps['sessions'], id: string) {
   } catch { return false }
 }
 
-async function request<T>(action: 'list'|'start'|'poll'|'cancel'|'removeEmpty', key?: string | string[], signal?: AbortSignal): Promise<T> {
+async function request<T>(action: EditAction|'list'|'start'|'poll'|'cancel'|'removeEmpty', key?: string | string[], signal?: AbortSignal): Promise<T> {
   const response = await fetch(analysisPath, {
     method: 'POST', signal, keepalive:action==='cancel', headers: { 'X-OpenVulcan':'1', 'Content-Type':'application/json' },
     body: JSON.stringify({ action, key }), cache: 'no-store', redirect: 'error',
@@ -91,7 +92,11 @@ function Distribution({ data, t }: { data: Breakdown; t: OptimizationText }) {
   </>
 }
 
+type Editor = {row:SessionRow;action:EditAction;working?:boolean;preview?:Savings;ticket?:string;message?:Parameters<OptimizationText>[0]}
+
 export function OptimizationPage({ t, sessions }: OptimizationProps) {
+  const [history,setHistory] = useState(false)
+  const [editor,setEditor] = useState<Editor>()
   const [rows,setRows] = useState<SessionRow[]>([])
   const [loading,setLoading] = useState(true)
   const [failed,setFailed] = useState<Issue>()
@@ -226,6 +231,33 @@ export function OptimizationPage({ t, sessions }: OptimizationProps) {
     setReport(summary)
   }
 
+  async function edit(state:Editor) {
+    if (run.current || loading) return
+    const {row,action}=state
+    if (action!=='previewSlim' && (row.locked || !locallyUnused(sessions,row.id))) {
+      setEditor({...state,message:'protectedLog'})
+      return
+    }
+    const current:Run={controller:new AbortController()}
+    const {signal}=current.controller
+    run.current=current
+    setEditor({...state,working:true})
+    try {
+      const answer=await request<EditReply>(action,state.ticket ?? row.key,signal)
+      if (signal.aborted) return
+      if ('issue' in answer) setEditor({row,action,message:answer.issue})
+      else if ('preview' in answer) setEditor({row,action:'applySlim',...answer})
+      else {
+        const ok=await refresh()
+        if (!signal.aborted) setEditor({row,action,message:!ok?'refreshFailed':
+          action==='applySlim'?'slimDone':action==='restoreSlim'?'restored':'forgotten'})
+      }
+    } catch {
+      if (!signal.aborted) setEditor({row,action,message:'writeFailed'})
+    } finally {
+      if (run.current===current) run.current=undefined
+    }
+  }
   const result = (row:SessionRow) => {
     const entry = cache.current.get(row.key)
     return entry && 'result' in entry ? entry.result : undefined
@@ -237,6 +269,7 @@ export function OptimizationPage({ t, sessions }: OptimizationProps) {
     return row.removable && !(entry && 'issue' in entry)
   }
   const matched = rows.filter(row => {
+    if (history && (row.blank || (filter==='backedUp' && row.backup==null))) return false
     if (filter==='emptyOnly' && !row.blank || filter==='detachedOnly' && !row.detached ||
         filter==='archived' && !row.archived || filter==='current' && row.archived) return false
     return !query || [title(row),row.project,row.id,row.blank ? t('noMessages') : '',row.detached ? t('detached') : '']
@@ -259,15 +292,25 @@ export function OptimizationPage({ t, sessions }: OptimizationProps) {
   }
   const count = Math.ceil(matched.length/pageSize)
   const index = Math.min(page,Math.max(0,count-1))
-  const busy = !!active || loading || removing
+  const busy = !!active || loading || removing || !!editor
+  function tab(value:boolean) {setHistory(value);setPage(0);setFilter('any')}
+  function dismissEditor() {
+    if (editor?.working) {
+      if (editor.action!=='previewSlim') return
+      stop(run.current)
+    }
+    setEditor(undefined)
+  }
   const singleDetached = preview?.length===1 && preview[0]?.detached
+  const editProtected=!!editor && (editor.row.locked || !locallyUnused(sessions,editor.row.id))
   const disk = diskTotals(matched,skippedProjects)
   return <section className="ou-page" data-ov-optimization-page="" aria-busy={busy}>
     <style>{base}{styles}</style>
     <SettingsTabs label={t('title')} actions={<button disabled={busy} onClick={refresh}>↻ {t('refresh')}</button>}>
-      <button className="vk-dir-row" aria-current="page">{t('storage')}</button>
+      <button className="vk-dir-row" disabled={busy} aria-current={!history?'page':undefined} onClick={()=>tab(false)}>{t('storage')}</button>
+      <button className="vk-dir-row osa-history" disabled={busy} aria-current={history?'page':undefined} onClick={()=>tab(true)}>{t('slim')}</button>
     </SettingsTabs>
-    <p>{t('note')}</p>
+    <p>{t(history?'slimNote':'note')}</p>
     {loading && <div role="status" className="ou-line">{t('waiting')}
       <button className="ou-btn" onClick={()=>listing.current?.abort()}>{t('cancel')}</button>
     </div>}
@@ -280,41 +323,44 @@ export function OptimizationPage({ t, sessions }: OptimizationProps) {
         {disk.history>0 && <small>{t('currentLog')} {size(disk.current)} · {t('history')} {size(disk.history)}</small>}
         {disk.incomplete && <small>{t('partial')}</small>}
       </div>
-      <div>{t('analyzed')}<strong>{matched.filter(result).length.toLocaleString()}</strong></div>
+      {history ? <div>{t('backups')}<strong>{size(matched.reduce((n,row)=>n+(row.backup??0),0))}</strong></div> :
+        <div>{t('analyzed')}<strong>{matched.filter(result).length.toLocaleString()}</strong></div>}
     </div>
     <section className="ou-box">
       <div className="ou-line ou-inset">
         <input type="search" aria-label={t('search')} placeholder={t('search')} value={search}
           onChange={e=>{ setSearch(e.target.value); setPage(0) }}/>
         <select aria-label={t('filter')} value={filter} onChange={e=>{ setFilter(e.target.value); setPage(0) }}>
-          {(['any','current','archived','emptyOnly','detachedOnly'] as const).map(k=><option key={k} value={k}>{t(k)}</option>)}
+          {(history ? ['any','current','archived','backedUp'] as const :
+            ['any','current','archived','emptyOnly','detachedOnly'] as const).map(k=><option key={k} value={k}>{t(k)}</option>)}
         </select>
         <select aria-label={t('order')} value={order} onChange={e=>{ setOrder(e.target.value); setPage(0) }}>
           {(['largest','newest'] as const).map(k=><option key={k} value={k}>{t(k)}</option>)}
         </select>
-        <button className="ou-btn ou-push osa-cleanup" disabled={busy || !empty.length}
+        {!history && <><button className="ou-btn ou-push osa-cleanup" disabled={busy || !empty.length}
           onClick={()=>setPreview(empty)}>{t('cleanup')} ({empty.length})</button>
         {active ? <div className="ou-line">
           <span role="status">{t('scanning')} {active.index} / {active.total}</span>
           <button className="ou-btn" onClick={()=>stop(run.current)}>{t('cancel')}</button>
         </div> : <button className="ou-btn osa-start" disabled={busy || !pending.length}
-          onClick={()=>scan(pending)}>{t('all')} ({pending.length})</button>}
+          onClick={()=>scan(pending)}>{t('all')} ({pending.length})</button>}</>}
       </div>
       <div className="ou-line ou-inset osa-meta">
         <small>{t('stale')}</small>
-        {cleanupIssue && <small>{t(cleanupIssue)}</small>}
+        {!history && cleanupIssue && <small>{t(cleanupIssue)}</small>}
         {!!skipped && <small>{t('skipped')} {skipped}</small>}
-        {!!errors.length && <button className="ou-btn osa-retry" disabled={busy} onClick={retry}>
+        {!history && !!errors.length && <button className="ou-btn osa-retry" disabled={busy} onClick={retry}>
           {t('retry')} ({errors.length})
         </button>}
         <Pages index={index} count={count} change={setPage} t={t}/>
       </div>
       {matched.length>0 && <div className="osa-row osa-head">
-        <span>{t('detail')} / {t('project')}</span><span>{t('size')}</span><span>{t('breakdown')}</span><span>{t('actions')}</span>
+        <span>{t('detail')} / {t('project')}</span><span>{t('size')}</span><span>{t(history?'slim':'breakdown')}</span><span>{t('actions')}</span>
       </div>}
       {matched.slice(index*pageSize,(index+1)*pageSize).map(row=>{
         const entry = cache.current.get(row.key)
         const running = row.key === active?.key
+        const protectedLog=row.locked || (history && !locallyUnused(sessions,row.id))
         return <article className="osa-row" data-session-id={row.id} key={row.key}>
           <div className="osa-session">
             <strong title={title(row)+' · '+row.id}>{title(row)}
@@ -333,7 +379,9 @@ export function OptimizationPage({ t, sessions }: OptimizationProps) {
               <small>{t('history')} {size(row.disk==null?undefined:row.disk-row.currentDisk)}</small>
             </>}
           </div>
-          {running ? <div className="osa-progress">
+          {history ? <small>{row.backup!=null && <b>{t('backups')} · {size(row.backup)}　</b>}
+            {row.unavailable ? t(row.unavailable) : protectedLog ? t('protectedLog') : row.backup==null && t('slimReady')}</small> :
+          running ? <div className="osa-progress">
             <progress aria-label={t('scanning')} value={active.bytes===row.currentDisk?undefined:active.bytes} max={row.currentDisk || 1}/>
             <small>{active.bytes===row.currentDisk
               ? t('processed')+' · '+size(active.logical)
@@ -341,10 +389,20 @@ export function OptimizationPage({ t, sessions }: OptimizationProps) {
           </div> : entry && 'result' in entry ? <Distribution data={entry.result} t={t}/> :
             <small>{t(row.unavailable ?? (entry && 'issue' in entry ? entry.issue : row.blank ? 'initialOnly' : 'remaining'))}</small>}
           <div className="osa-actions">
+            {!row.unavailable && !row.blank && row.backup==null &&
+              <button className="ou-btn osa-slim" disabled={busy} onClick={()=>edit({row,action:'previewSlim'})}>
+                {t(history?'previewSlim':'slimOne')}
+              </button>}
+            {row.backup!=null && !row.unavailable &&
+              <button className="ou-btn osa-restore" disabled={busy || protectedLog}
+                onClick={()=>setEditor({row,action:'restoreSlim'})}>{t('restoreSlim')}</button>}
+            {history && row.backup!=null && !row.unavailable &&
+              <button className="ou-btn ou-danger osa-forget" disabled={busy || protectedLog}
+                onClick={()=>setEditor({row,action:'forgetSlim'})}>{t('forgetSlim')}</button>}
             {row.blank && !removable(row) && <small>{t('protected')}</small>}
-            <button className="ou-btn osa-analyze" disabled={busy || !!row.unavailable} onClick={()=>scan([row])}>
+            {!history && <button className="ou-btn osa-analyze" disabled={busy || !!row.unavailable} onClick={()=>scan([row])}>
               {t(entry && 'result' in entry?'rescan':'analyze')}
-            </button>
+            </button>}
             {row.detached && removable(row) && <button className="ou-btn ou-danger osa-remove" disabled={busy}
               onClick={()=>setPreview([row])}>{t('removeOne')}</button>}
           </div>
@@ -352,6 +410,32 @@ export function OptimizationPage({ t, sessions }: OptimizationProps) {
       })}
       {!loading && !failed && !matched.length && <div className="ou-empty">{t('empty')}</div>}
     </section>
+    {editor && <Dialog title={t(editor.action==='applySlim'?'slim':editor.action)} close={dismissEditor}>
+      <strong>{title(editor.row)}</strong>
+      {title(editor.row)!==editor.row.id && <small>{editor.row.id}</small>}
+      {editor.working ? <div role="status">{t(editor.action==='previewSlim'?'preparing':'editing')}
+        <progress className="osa-working"/></div> : editor.message ? <p role="status">{t(editor.message)}</p> :
+        editor.preview ? <>
+          <div className="osa-estimate">
+            <div>{t('beforeSlim')}<b>{size(editor.preview.before)}</b></div>
+            <div>{t('afterSlim')}<b>{size(editor.preview.after)}</b></div>
+            <div>{t('reduction')}<b>{size(editor.preview.before-editor.preview.after)}</b></div>
+            <div>{t('reducedBody')}<b>{size(editor.preview.logicalSaved)}</b></div>
+            <div>{t('changedCalls')}<b>{editor.preview.calls}</b></div>
+            <div>{t('changedResults')}<b>{editor.preview.results}</b></div>
+          </div>
+          <small>{t('checkpoint')} #{editor.preview.checkpoint}</small>
+          <p>{t('slimWarning')}</p>
+        </> : <p>{t(editor.action==='restoreSlim'?'confirmRestore':'confirmForget')}</p>}
+      {editProtected && !editor.working && !editor.message && <p role="status">{t('protectedLog')}</p>}
+      <footer>
+        {editor.message ? <button className="ou-btn ou-primary" onClick={dismissEditor}>{t('ok')}</button> : <>
+          <button className="ou-btn" disabled={editor.working && editor.action!=='previewSlim'} onClick={dismissEditor}>{t('back')}</button>
+          {!editor.working && <button className={'ou-btn osa-confirm '+(editor.action==='forgetSlim'?'ou-danger':'ou-primary')}
+            disabled={editProtected} onClick={()=>edit(editor)}>{t(editor.action)}</button>}
+        </>}
+      </footer>
+    </Dialog>}
     {preview && <Dialog title={t('cleanup')+' ('+preview.length+')'} close={()=>{if (!removing) setPreview(undefined)}}>
       <strong>{t(singleDetached?'detachedConfirm':'confirm')}</strong>
       <div>{t(singleDetached?'detachedScope':'scope')}</div>

@@ -113,6 +113,18 @@ export { InvalidLog }
 function invalid(): never { throw new InvalidLog('Invalid or incomplete session log.') }
 const tokenBytes = 1024
 
+// Optional bounded projection for the history editor. Offsets are absolute
+// in the decoded log, including the header and the enclosing JSON quotes.
+// 历史编辑只接收流式投影，位置按解压后的完整日志字节计算，含文件头和引号。
+export interface LogProjection {
+  begin(chunk: Buffer, offset: number): void
+  string(start: number, end: number, units: number): void
+  price(start: number, end: number): void
+  stream(start: number, end: number): void
+  commit(kind: string, end: number): void
+  flush(end: number): void
+}
+
 // Count UTF-8 byte offsets, never buffer a complete line (one tool result can
 // be larger than the heap). Only small keys, tags, IDs and titles are decoded.
 // 仅按字节偏移计数，不缓存整行。单次工具返回也可能超过堆上限。
@@ -157,7 +169,9 @@ export class LogScanner {
   private streamBytes = 0
   private toolBytes = 0
 
-  constructor(private readonly expectedId: string, private readonly format: LogFormat) {}
+  private valueStart?: number
+  private valueUnits = 0
+  constructor(private readonly expectedId: string, private readonly format: LogFormat, private readonly projection?: LogProjection) {}
 
   push(chunk: Buffer) {
     if (!this.rows) {
@@ -180,6 +194,7 @@ export class LogScanner {
       this.rows++
       chunk = chunk.subarray(end)
     }
+    this.projection?.begin(chunk,this.bytes)
     try { this.utf8.decode(chunk, {stream:true}) } catch { invalid() }
     // Hot path: skip ordinary string bytes without allocating substrings.
     for (let i = 0; i < chunk.length; i++) {
@@ -189,6 +204,11 @@ export class LogScanner {
         if (c < 32) invalid()
         if (this.length>=tokenBytes && !this.hex && !this.escape && c!==34 && (c&0xc0)!==0x80)
           this.capture(false)
+        // Same UTF-16 length as JSON.parse(value).length. Count a JSON
+        // escape once and a supplementary UTF-8 code point twice.
+        // 计量使用解码后的 UTF-16 长度。转义按一个单元，四字节码点按两个。
+        if (this.valueStart!==undefined && !this.hex && !this.escape && c!==34 && (c&0xc0)!==0x80)
+          this.valueUnits+=c>=0xf0?2:1
         if (this.hex) {
           if (!((c >= 48 && c <= 57) || (c >= 65 && c <= 70) || (c >= 97 && c <= 102))) invalid()
           this.hex--
@@ -199,6 +219,11 @@ export class LogScanner {
         } else if (c === 92) this.escape = true
         else if (c === 34) {
           this.string = false
+          if (this.projection && this.valueStart!==undefined) {
+            this.projection.string(this.valueStart,this.bytes,this.valueUnits)
+            this.valueStart = undefined
+            this.valueUnits = 0
+          }
           if (this.length >= 0) this.capture(true)
           continue
         }
@@ -232,6 +257,7 @@ export class LogScanner {
         } else if (parent.scope==='definition' && parent.key==='deferLoading' && this.atom==='true') {
           mark(parent,'deferred')
         } else if (parent.scope === 'data') {
+          if (parent.key==='shadowedTokenCount') this.projection?.price(at-this.atom.length,at)
           if (parent.key==='headerSeq' && safeInteger(Number(this.atom)) && Number(this.atom)>=0 &&
               Number(this.atom)<this.rows-1) this.data.set('headerSeq','earlier')
           if (parent.key==='inherited' && this.atom==='true') this.data.set('inherited','true')
@@ -313,6 +339,7 @@ export class LogScanner {
         if (c === 123 || c === 91) this.open(child(top,top.key),at,c === 91)
         else if (c === 34) {
           this.string = true
+          if (this.projection && this.stack[2]?.scope!=='stream') this.valueStart = at
           this.length = (top.scope === 'record' && (top.key === 'type' || top.key==='surfaceOp')) ||
             (top.scope==='operation' && top.key==='op') ||
             (top.scope==='block' && ['toolName','id','name'].includes(top.key)) ||
@@ -327,6 +354,7 @@ export class LogScanner {
         } else this.atom = String.fromCharCode(c)
       }
     }
+    this.projection?.flush(this.bytes)
   }
 
   private open(scope: Scope, start: number, array: boolean) {
@@ -436,7 +464,10 @@ export class LogScanner {
     else if (frame.scope==='chunk' && ((frame.type==='block-end' && frame.retired) ||
       (frame.type==='block-start' && (frame.blockType==='tool-result' || toolChange(frame.blockType))))) this.stack.at(-1)!.retired = true
     else if (frame.scope==='streamEntry' && frame.type==='chunk' && frame.retired) this.data.set('retiredStream','true')
-    else if (frame.scope === 'stream') this.streamBytes += size
+    else if (frame.scope === 'stream') {
+      this.projection?.stream(frame.start,frame.start+size)
+      this.streamBytes += size
+    }
     else if (frame.scope === 'tools' && frame.array) {
       if (frame.expect==='first') this.data.set('invalidHeader','true')
       this.toolBytes += size
@@ -471,6 +502,7 @@ export class LogScanner {
         !this.fields.has('seq') || !this.fields.has('time') || !this.fields.has('data') ||
         (!this.ignorable && !this.format.knownTypes.has(this.kind))) invalid()
     this.validateMessage()
+    this.projection?.commit(this.kind,this.bytes)
     if (this.kind==='session/end-seed') {
       if (!this.dataObject) invalid()
       if (this.data.has('inherited')) this.inherited = true

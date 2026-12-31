@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Sitzungsoptimierung",
-    "description": "Speicherbelegung pro Sitzung prüfen und leere Sitzungen nach Bestätigung löschen."
+    "description": "Speicherbelegung prüfen, zusammengefasste Werkzeugdaten sichern und komprimieren sowie leere Sitzungen löschen."
   }
 }

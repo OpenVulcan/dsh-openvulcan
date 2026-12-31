@@ -7,8 +7,9 @@ import type {} from '@deepseek-ai/dsh-session-persistence'
 import type {} from '@deepseek-ai/dsh-workspace'
 import { batchLimit, type Progress, type Reply, type Listing, type SessionRow, type Update } from './contracts.ts'
 import { inventory, jsonlCompression, jsonlRoot, type Compression } from './inventory.ts'
-import type { Source } from './reader.ts'
+import { workerLimits, type Source } from './reader.ts'
 import { eligible, removeEmpty, type Candidate } from './cleanup.ts'
+import { HistoryEditor, protectedHistory } from './editor.ts'
 
 type Titles = {
   getProjectionsFromCache(header: SessionHeader, keys: ['title'], options: { acceptLowerFormatVersion: true }): {
@@ -38,7 +39,8 @@ export class AnalysisService {
   private job?: Job
   private closed = false
 
-  constructor(private readonly ctx: Context) {}
+  private readonly editor: HistoryEditor
+  constructor(private readonly ctx: Context) { this.editor=new HistoryEditor(ctx) }
 
   private async list(root: string, signal: AbortSignal, compression: Compression): Promise<Listing> {
     const {workspaceRegistry} = this.ctx
@@ -55,13 +57,14 @@ export class AnalysisService {
     const sources = new Map<string,Source>()
     const empty = eligible(this.ctx,items,skippedProjects,live)
     const candidates = new Map<string,Candidate>()
-    const rows = Array.from(items.values(),({id,header,created,source,setupCount,disk,partialDisk,currentDisk,unavailable}): SessionRow => {
+    const protectedLog=protectedHistory(this.ctx,items,skippedProjects)
+    const rows = Array.from(items.values(),({id,header,created,source,setupCount,disk,backup,partialDisk,currentDisk,unavailable}): SessionRow => {
       const workspace = workspaceRegistry.resolveBySession(id as SessionId)
       const isArchived = archived.has(id as SessionId)
       const session = live.get(id as SessionId)
       const blank = setupCount!==undefined && (!session || session.seq===setupCount)
       const candidate = typeof empty==='string' ? undefined : empty.get(id)
-      const key = createHash('sha256').update(JSON.stringify([id,source?.revision,source?.path,
+      const key = createHash('sha256').update(JSON.stringify([id,source?.revision,source?.path,source?.backupRevision,
         candidate && [workspace?.id,isArchived,!!session]])).digest('hex')
       if (source) {
         sources.set(key,source)
@@ -69,7 +72,7 @@ export class AnalysisService {
       }
       const title = header && cache?.getProjectionsFromCache(header,['title'],{acceptLowerFormatVersion:true})?.values.title
       return {
-        id,key,project:workspace?.title,blank,detached:blank && !workspace,removable:!!candidate,
+        id,key,project:workspace?.title,blank,detached:blank && !workspace,removable:!!candidate,backup,locked:protectedLog(id),
         archived:isArchived,title:title?.slice(0,160),created,disk,partialDisk,currentDisk,unavailable,
       }
     })
@@ -190,7 +193,7 @@ export class AnalysisService {
     const tasks: Task[] = job.keys.map(key=>({key,source:this.sources.get(key)}))
     const worker = new Worker(new URL('./optimization-worker.js',import.meta.url), {
       workerData:{tasks,format:{version:SESSION_FORMAT_VERSION,knownTypes:KNOWN_SESSION_EVENT_TYPES}},
-      execArgv:[],resourceLimits:{maxOldGenerationSizeMb:64},
+      execArgv:[],resourceLimits:workerLimits,
     })
     job.worker = worker
     let completed = 0
@@ -271,6 +274,13 @@ export class AnalysisService {
     if (this.closed || signal?.aborted) return {issue:'cancelled'}
     if (this.removing) return {issue:'busy'}
     if (action === 'removeEmpty') return this.remove(key,signal)
+    if (action==='previewSlim' || action==='applySlim' || action==='restoreSlim' || action==='forgetSlim') {
+      if (this.listing || this.job) return {issue:'busy'}
+      const controller=this.removing=new AbortController()
+      const stop=signal ? AbortSignal.any([controller.signal,signal]) : controller.signal
+      try { return await this.editor.edit(action,key,this.sources,stop) }
+      finally { this.removing=undefined }
+    }
     if (action === 'list') {
       const backend = this.ctx.sessionPersistence
       const root = jsonlRoot(backend.persistenceId)

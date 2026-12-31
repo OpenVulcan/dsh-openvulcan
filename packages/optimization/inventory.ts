@@ -17,6 +17,7 @@ export interface Artifact {
   source?: Source
   header?: SessionHeader
   setupCount?: number
+  backup?: number
   unavailable?: SessionRow['unavailable']
 }
 
@@ -159,6 +160,14 @@ async function inspect(root: string, project: string, folder: string, signal: Ab
     if (mode && compressed!==(mode==='zstd')) return {...entry,unavailable:'encoding'}
     if (version !== SESSION_FORMAT_VERSION)
       return {...entry,unavailable:version < SESSION_FORMAT_VERSION ? 'migration' : 'unsupported'}
+    const backup = files.find(f=>f.name===backupName)
+    let backupRevision:string|undefined
+    if (backup) {
+      if (!backup.isFile()) throw new InvalidLog()
+      const info=await lstat(join(dir,backupName),{bigint:true})
+      backupRevision=revisionOf(info)
+      entry.backup = Number(info.size)
+    }
     const revision = revisionOf(stat)
     // DSH deletes the entire directory. Never include old generations or sidecars.
     // 宿主按目录删除，含有历史版本或其他文件的会话一律保留。
@@ -175,7 +184,7 @@ async function inspect(root: string, project: string, folder: string, signal: Ab
       })
       if (canonical !== actual) throw new InvalidLog()
     }
-    return {...entry,id:header.id,header,setupCount,created:header.createdAt,source:{path,id:header.id,revision,size:entry.currentDisk}}
+    return {...entry,id:header.id,header,setupCount,created:header.createdAt,source:{path,id:header.id,revision,backupRevision,size:entry.currentDisk}}
   } catch (error) {
     signal.throwIfAborted()
     const code = (error as NodeJS.ErrnoException).code
@@ -183,6 +192,8 @@ async function inspect(root: string, project: string, folder: string, signal: Ab
       code === 'EACCES' || code === 'EPERM' || code === 'EIO' ? 'failed' : 'invalid'}
   }
 }
+
+export const backupName = '.openvulcan-history.bak'
 
 export async function stillEmpty(source: Source, signal: AbortSignal) {
   const folder = dirname(source.path)

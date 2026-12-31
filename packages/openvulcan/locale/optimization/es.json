@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Optimización de sesiones",
-    "description": "Consulta el uso de espacio por sesión y elimina las sesiones vacías tras confirmar."
+    "description": "Analiza el almacenamiento, guarda una copia y comprime el historial de herramientas ya resumido, y elimina sesiones vacías."
   }
 }

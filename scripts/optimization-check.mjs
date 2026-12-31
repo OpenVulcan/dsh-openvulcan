@@ -5,6 +5,7 @@ import { appendFile, readFile, readdir, stat, utimes, writeFile } from 'node:fs/
 import { zstdCompressSync } from 'node:zlib'
 import path from 'node:path'
 import { seed } from './archive-check.mjs'
+import { checkHistory } from './history-check.mjs'
 
 async function digests(home) {
   const dir = path.join(home,'sessions')
@@ -138,7 +139,7 @@ export async function checkOptimization({home,host,web,browser,button,settings})
     assert.equal(await root.locator('.osa-size b').getAttribute('title'),(currentBytes+older.length)+' B')
     assert.equal(await root.locator('.osa-size small').count(),2)
     assert.ok((await view.locator('.osa-summary').innerText()).includes(older.length+' B'))
-    await root.locator('button').click()
+    await root.locator('.osa-analyze').click()
     await root.locator('.osa-toggle').click()
     assert.equal(await root.locator('[data-category]').count(),12)
     assert.ok(await root.locator('[data-category=assistant] [title]').evaluate(el=>parseInt(el.title)>0))
@@ -220,4 +221,5 @@ export async function checkOptimization({home,host,web,browser,button,settings})
     }
   })
   assert.deepEqual(await digests(home),before)
+  await checkHistory({home,host,web,browser,open})
 }

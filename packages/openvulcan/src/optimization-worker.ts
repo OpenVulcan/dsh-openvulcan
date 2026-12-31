@@ -1,6 +1,7 @@
 import type { LogFormat } from '../../optimization/format.ts'
 import { parentPort, workerData } from 'node:worker_threads'
 import { analyzeFile } from '../../optimization/reader.ts'
+import { historyWork } from '../../optimization/history-io.ts'
 import type { Task } from '../../optimization/service.ts'
 
 const port = parentPort!
@@ -16,4 +17,5 @@ async function run({tasks,format}: {tasks:Task[];format:LogFormat}) {
     port.postMessage({key,outcome})
   }
 }
-void run(workerData)
+if (workerData.history) void historyWork(workerData.history).then(result=>port.postMessage(result))
+else void run(workerData)

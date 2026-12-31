@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Otimização de sessões",
-    "description": "Confira o uso de espaço por sessão e remova sessões vazias após a confirmação."
+    "description": "Analise o armazenamento, faça backup e compacte o histórico de ferramentas já resumido e remova sessões vazias."
   }
 }
