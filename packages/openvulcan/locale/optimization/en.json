@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Session optimization",
-    "description": "Inspect log sizes and storage breakdowns without changing any session."
+    "description": "Inspect log sizes and storage breakdowns, and remove empty sessions after confirmation."
   }
 }

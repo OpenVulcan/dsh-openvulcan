@@ -8,6 +8,7 @@ import type {} from '@deepseek-ai/dsh-workspace'
 import { batchLimit, type Progress, type Reply, type Listing, type SessionRow, type Update } from './contracts.ts'
 import { inventory, jsonlCompression, jsonlRoot, type Compression } from './inventory.ts'
 import type { Source } from './reader.ts'
+import { eligible, removeEmpty, type Candidate } from './cleanup.ts'
 
 type Titles = {
   getProjectionsFromCache(header: SessionHeader, keys: ['title'], options: { acceptLowerFormatVersion: true }): {
@@ -30,6 +31,9 @@ interface Job {
 
 export class AnalysisService {
   private sources = new Map<string,Source>()
+  private candidates = new Map<string,Candidate>()
+  private removing?: AbortController
+  private deleting?: SessionId
   private listing?: { controller: AbortController; readers: number; promise: Promise<Listing> }
   private job?: Job
   private closed = false
@@ -40,7 +44,8 @@ export class AnalysisService {
     const {workspaceRegistry} = this.ctx
     const {items,skippedProjects} = await inventory(root,signal,compression)
     signal.throwIfAborted()
-    for (const {header} of this.ctx.get('sessions')?.list() ?? []) {
+    const live = new Map((this.ctx.get('sessions')?.list() ?? []).map(session=>[session.header.id,session]))
+    for (const {header} of live.values()) {
       if (!items.has(header.id)) items.set(header.id,{
         id:header.id,header,created:header.createdAt,unavailable:'unwritten',
       })
@@ -48,18 +53,71 @@ export class AnalysisService {
     const archived = new Set(workspaceRegistry.archivedSessionIds)
     const cache = this.ctx.get('sessionProjections') as Titles | undefined
     const sources = new Map<string,Source>()
-    const rows = Array.from(items.values(),({id,header,created,source,disk,partialDisk,currentDisk,unavailable}): SessionRow => {
-      const key = createHash('sha256').update(JSON.stringify([id,source?.revision,source?.path])).digest('hex')
-      if (source) sources.set(key,source)
+    const empty = eligible(this.ctx,items,skippedProjects,live)
+    const candidates = new Map<string,Candidate>()
+    const rows = Array.from(items.values(),({id,header,created,source,setupCount,disk,partialDisk,currentDisk,unavailable}): SessionRow => {
+      const workspace = workspaceRegistry.resolveBySession(id as SessionId)
+      const isArchived = archived.has(id as SessionId)
+      const session = live.get(id as SessionId)
+      const blank = setupCount!==undefined && (!session || session.seq===setupCount)
+      const candidate = typeof empty==='string' ? undefined : empty.get(id)
+      const key = createHash('sha256').update(JSON.stringify([id,source?.revision,source?.path,
+        candidate && [workspace?.id,isArchived,!!session]])).digest('hex')
+      if (source) {
+        sources.set(key,source)
+        if (candidate) candidates.set(key,candidate)
+      }
       const title = header && cache?.getProjectionsFromCache(header,['title'],{acceptLowerFormatVersion:true})?.values.title
       return {
-        id,key,project:workspaceRegistry.resolveBySession(id as SessionId)?.title,
-        archived:archived.has(id as SessionId),title:title?.slice(0,160),created,disk,partialDisk,currentDisk,unavailable,
+        id,key,project:workspace?.title,blank,detached:blank && !workspace,removable:!!candidate,
+        archived:isArchived,title:title?.slice(0,160),created,disk,partialDisk,currentDisk,unavailable,
       }
     })
-    if (!this.closed) this.sources = sources
+    if (!this.closed) {
+      this.sources = sources
+      this.candidates = candidates
+    }
     rows.sort((a,b) => (b.disk ?? -1) - (a.disk ?? -1) || b.created - a.created)
-    return {rows,skippedProjects}
+    return {rows,skippedProjects,cleanupIssue:typeof empty==='string'?empty:undefined}
+  }
+
+  beforeRestore(id: SessionId) {
+    if (this.deleting===id) throw new Error('Empty session removal in progress.')
+  }
+
+  private async remove(input: unknown, signal?: AbortSignal) {
+    if (this.job || this.listing) return {issue:'busy'} as const
+    if (!Array.isArray(input) || !input.length || input.length>batchLimit ||
+        !input.every(k=>typeof k==='string' && /^[a-f0-9]{64}$/.test(k)) || new Set(input).size!==input.length)
+      return {issue:'changed'} as const
+    const backend = this.ctx.sessionPersistence
+    const root = jsonlRoot(backend.persistenceId)
+    const mode = root && jsonlCompression(backend)
+    if (!root || !mode) return {issue:'unsupported'} as const
+    const controller = this.removing = new AbortController()
+    const stop = signal ? AbortSignal.any([controller.signal,signal]) : controller.signal
+    const removed: string[] = []
+    try {
+      const confirmed = this.candidates
+      await this.list(root,stop,mode)
+      for (const key of input) {
+        if (stop.aborted) break
+        const candidate = confirmed.get(key)
+        if (!candidate || !this.candidates.has(key)) continue
+        this.deleting = candidate.source.id as SessionId
+        try {
+          if (await removeEmpty(this.ctx,candidate,stop)) {
+            this.sources.delete(key)
+            this.candidates.delete(key)
+            removed.push(key)
+          }
+        } catch {
+          // Keep locked or changed sessions and continue with independent rows.
+          // 跳过锁定或已变化的条目，其他独立会话仍可清理。
+        } finally { this.deleting = undefined }
+      }
+      return {removed}
+    } finally { this.removing = undefined }
   }
 
   // A window leaving the page must not cancel another window's listing.
@@ -210,7 +268,9 @@ export class AnalysisService {
   }
 
   async request(action: unknown, key: unknown, signal?: AbortSignal) {
-    if (this.closed) return {issue:'cancelled'}
+    if (this.closed || signal?.aborted) return {issue:'cancelled'}
+    if (this.removing) return {issue:'busy'}
+    if (action === 'removeEmpty') return this.remove(key,signal)
     if (action === 'list') {
       const backend = this.ctx.sessionPersistence
       const root = jsonlRoot(backend.persistenceId)
@@ -227,8 +287,10 @@ export class AnalysisService {
 
   dispose() {
     this.closed = true
+    this.removing?.abort()
     this.listing?.controller.abort()
     if (this.job) this.stop(this.job.ticket)
     this.sources.clear()
+    this.candidates.clear()
   }
 }

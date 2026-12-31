@@ -72,14 +72,26 @@ export function trackWriters(registry: Registry, owner: Context['fiber']) {
   }
 }
 
+// Cordis traces service.ctx to the caller. The descriptor retains the defining fiber.
+// Cordis 会将 service.ctx 绑定到调用方，原属性描述符保留服务所属的生命周期。
+function controllerOwner(ctx: Context): Context['fiber'] | undefined {
+  const controller = ctx.get('sessionController')
+  return controller && Object.getOwnPropertyDescriptor(controller, 'ctx')?.value?.fiber
+}
+
+// Optimization must work independently of the archive plugin, without
+// installing a second wrapper around the agent registry.
+// 会话优化可以独立于归档管理运行，不重复包装宿主的 Agent 注册表。
+export function controllerLifecycle(ctx: Context, id: SessionId) {
+  const owner = controllerOwner(ctx)
+  return owner && existingLifecycle(owner,id)
+}
+
 export function archiveWriters(ctx: Context) {
   let current: ReturnType<typeof trackWriters> | undefined
   ctx.inject(['agents', 'sessionController'], scope => {
     const registry = scope.get('agents')
-    const controller = scope.get('sessionController')
-    // Cordis traces service.ctx to the caller. The descriptor retains the defining fiber.
-    // Cordis 会将 service.ctx 绑定到调用方，原属性描述符保留服务所属的生命周期。
-    const owner = controller && Object.getOwnPropertyDescriptor(controller, 'ctx')?.value?.fiber
+    const owner = controllerOwner(scope)
     if (!owner || !registry) return
     scope.effect(() => {
       const writers = current = trackWriters(registry, owner)

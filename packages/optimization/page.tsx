@@ -1,17 +1,40 @@
 import { useEffect, useRef, useState } from 'react'
 import { SettingsTabs } from '../settings/tabs.tsx'
-import { Pages } from '../usage/components.tsx'
+import { Dialog, Pages } from '../usage/components.tsx'
 import base from '../usage/usage.css'
 import styles from './page.css'
-import { analysisPath, batchLimit, categories, diskTotals, type Issue, type Listing, type Progress, type Breakdown, type Outcome, type Reply, type SessionRow } from './contracts.ts'
+import { analysisPath, batchLimit, categories, diskTotals, type Issue, type Listing, type Progress, type Breakdown, type Outcome, type Removal, type Reply, type SessionRow } from './contracts.ts'
 import type { OptimizationText } from './locales.ts'
 
-export interface OptimizationProps { t: OptimizationText }
+export interface OptimizationProps {
+  t: OptimizationText
+  sessions: {
+    refresh(): Promise<void>
+    retainInfo(id: string): { getSnapshot(): { referenceCount: number } }
+  }
+}
+type Report = { removed: number; skipped: number; issue?: Issue|'uncertain'|'refreshFailed' }
 type Run = { controller: AbortController; ticket?: string }
 type Active = Progress & { total: number }
 const pageSize = 30
 
-async function request<T>(action: 'list'|'start'|'poll'|'cancel', key?: string | string[], signal?: AbortSignal): Promise<T> {
+// DSH persists composer drafts on the client, outside the JSONL log. Check
+// the current profile without transmitting draft text or opening a session.
+// DSH 草稿存在客户端，日志里看不到。只在当前客户端判断，不传送草稿或打开会话。
+function locallyUnused(sessions: OptimizationProps['sessions'], id: string) {
+  try {
+    if (sessions.retainInfo(id).getSnapshot().referenceCount!==0) return false
+    const raw = localStorage.getItem('dsh.conversation.'+id)
+    if (raw===null) return true
+    const {draft} = JSON.parse(raw)
+    if (typeof draft==='string') return draft===''
+    return draft?.text==='' && Array.isArray(draft.references) && !draft.references.length &&
+      (!draft.quotes || (Array.isArray(draft.quotes) && !draft.quotes.length)) && !draft.command &&
+      Object.keys(draft).every(k=>['text','references','quotes'].includes(k))
+  } catch { return false }
+}
+
+async function request<T>(action: 'list'|'start'|'poll'|'cancel'|'removeEmpty', key?: string | string[], signal?: AbortSignal): Promise<T> {
   const response = await fetch(analysisPath, {
     method: 'POST', signal, keepalive:action==='cancel', headers: { 'X-OpenVulcan':'1', 'Content-Type':'application/json' },
     body: JSON.stringify({ action, key }), cache: 'no-store', redirect: 'error',
@@ -68,7 +91,7 @@ function Distribution({ data, t }: { data: Breakdown; t: OptimizationText }) {
   </>
 }
 
-export function OptimizationPage({ t }: OptimizationProps) {
+export function OptimizationPage({ t, sessions }: OptimizationProps) {
   const [rows,setRows] = useState<SessionRow[]>([])
   const [loading,setLoading] = useState(true)
   const [failed,setFailed] = useState<Issue>()
@@ -77,12 +100,16 @@ export function OptimizationPage({ t }: OptimizationProps) {
   const [order,setOrder] = useState('largest')
   const [page,setPage] = useState(0)
   const [active,setActive] = useState<Active>()
+  const [preview,setPreview] = useState<SessionRow[]>()
+  const [removing,setRemoving] = useState(false)
+  const [report,setReport] = useState<Report>()
   const run = useRef<Run | undefined>(undefined)
   // Keep only summary counters for the current revision in this mounted page.
   // 只在当前页面保留对应版本的统计结果，不落盘。
   const cache = useRef(new Map<string,Outcome>())
   const listing = useRef<AbortController | undefined>(undefined)
   const [skippedProjects,setSkippedProjects] = useState(0)
+  const [cleanupIssue,setCleanupIssue] = useState<Listing['cleanupIssue']>()
   async function refresh() {
     listing.current?.abort()
     const controller = new AbortController()
@@ -99,6 +126,8 @@ export function OptimizationPage({ t }: OptimizationProps) {
       // 筛选重试只替换选中项的结果。其他错误保留到日志变化或再次分析成功。
       for (const key of cache.current.keys()) if (!keys.has(key)) cache.current.delete(key)
       setSkippedProjects(data.skippedProjects)
+      setCleanupIssue(data.cleanupIssue)
+      for (const row of data.rows) if (row.removable && !locallyUnused(sessions,row.id)) row.removable = false
       setRows(data.rows)
       setPage(0)
       return data.rows
@@ -165,16 +194,57 @@ export function OptimizationPage({ t }: OptimizationProps) {
     }
   }
 
+  async function remove() {
+    if (!preview || run.current || loading) return
+    const current = {controller:new AbortController()}
+    const {signal} = current.controller
+    run.current = current
+    setRemoving(true)
+    const summary: Report = {removed:0,skipped:0}
+    try {
+      for (let i=0; i<preview.length && !signal.aborted; i+=batchLimit) {
+        const batch = preview.slice(i,i+batchLimit)
+        const keys = batch.filter(row=>locallyUnused(sessions,row.id)).map(row=>row.key)
+        summary.skipped += batch.length-keys.length
+        if (!keys.length) continue
+        const reply = await request<Removal | {issue:Issue}>('removeEmpty',keys,signal)
+        if ('issue' in reply) { summary.issue = reply.issue; break }
+        summary.removed += reply.removed.length
+        summary.skipped += keys.length-reply.removed.length
+        const deleted = new Set(reply.removed)
+        setRows(rows=>rows.filter(row=>!deleted.has(row.key)))
+      }
+    } catch { summary.issue = 'uncertain' }
+    if (signal.aborted) return
+    const [updated,sidebar] = await Promise.allSettled([refresh(),sessions.refresh()])
+    if (signal.aborted) return
+    if (sidebar.status==='rejected' || updated.status==='rejected' || !updated.value)
+      summary.issue ??= 'refreshFailed'
+    run.current = undefined
+    setRemoving(false)
+    setPreview(undefined)
+    setReport(summary)
+  }
+
   const result = (row:SessionRow) => {
     const entry = cache.current.get(row.key)
     return entry && 'result' in entry ? entry.result : undefined
   }
-  const title = (row:SessionRow) => result(row)?.title || row.title || row.id
+  const title = (row:SessionRow) => row.blank ? t('newSession') : result(row)?.title || row.title || row.id
   const query = search.trim().toLowerCase()
-  const matched = rows.filter(row => (filter==='any' || (filter==='archived')===row.archived) &&
-    (!query || [title(row),row.project,row.id].some(value => value?.toLowerCase().includes(query))))
+  const removable = (row:SessionRow) => {
+    const entry = cache.current.get(row.key)
+    return row.removable && !(entry && 'issue' in entry)
+  }
+  const matched = rows.filter(row => {
+    if (filter==='emptyOnly' && !row.blank || filter==='detachedOnly' && !row.detached ||
+        filter==='archived' && !row.archived || filter==='current' && row.archived) return false
+    return !query || [title(row),row.project,row.id,row.blank ? t('noMessages') : '',row.detached ? t('detached') : '']
+      .some(value => value?.toLowerCase().includes(query))
+  })
   if (order === 'newest') matched.sort((a,b) => b.created-a.created)
   const pending = matched.filter(row => !row.unavailable && !result(row))
+  const empty = matched.filter(removable)
   const errors = matched.filter(row=>{
     const entry = cache.current.get(row.key)
     const issue = row.unavailable ?? (entry && 'issue' in entry ? entry.issue : undefined)
@@ -189,7 +259,8 @@ export function OptimizationPage({ t }: OptimizationProps) {
   }
   const count = Math.ceil(matched.length/pageSize)
   const index = Math.min(page,Math.max(0,count-1))
-  const busy = !!active || loading
+  const busy = !!active || loading || removing
+  const singleDetached = preview?.length===1 && preview[0]?.detached
   const disk = diskTotals(matched,skippedProjects)
   return <section className="ou-page" data-ov-optimization-page="" aria-busy={busy}>
     <style>{base}{styles}</style>
@@ -216,19 +287,22 @@ export function OptimizationPage({ t }: OptimizationProps) {
         <input type="search" aria-label={t('search')} placeholder={t('search')} value={search}
           onChange={e=>{ setSearch(e.target.value); setPage(0) }}/>
         <select aria-label={t('filter')} value={filter} onChange={e=>{ setFilter(e.target.value); setPage(0) }}>
-          {(['any','current','archived'] as const).map(k=><option key={k} value={k}>{t(k)}</option>)}
+          {(['any','current','archived','emptyOnly','detachedOnly'] as const).map(k=><option key={k} value={k}>{t(k)}</option>)}
         </select>
         <select aria-label={t('order')} value={order} onChange={e=>{ setOrder(e.target.value); setPage(0) }}>
           {(['largest','newest'] as const).map(k=><option key={k} value={k}>{t(k)}</option>)}
         </select>
-        {active ? <div className="ou-line ou-push">
+        <button className="ou-btn ou-push osa-cleanup" disabled={busy || !empty.length}
+          onClick={()=>setPreview(empty)}>{t('cleanup')} ({empty.length})</button>
+        {active ? <div className="ou-line">
           <span role="status">{t('scanning')} {active.index} / {active.total}</span>
           <button className="ou-btn" onClick={()=>stop(run.current)}>{t('cancel')}</button>
-        </div> : <button className="ou-btn ou-push osa-start" disabled={loading || !pending.length}
+        </div> : <button className="ou-btn osa-start" disabled={busy || !pending.length}
           onClick={()=>scan(pending)}>{t('all')} ({pending.length})</button>}
       </div>
       <div className="ou-line ou-inset osa-meta">
         <small>{t('stale')}</small>
+        {cleanupIssue && <small>{t(cleanupIssue)}</small>}
         {!!skipped && <small>{t('skipped')} {skipped}</small>}
         {!!errors.length && <button className="ou-btn osa-retry" disabled={busy} onClick={retry}>
           {t('retry')} ({errors.length})
@@ -236,15 +310,20 @@ export function OptimizationPage({ t }: OptimizationProps) {
         <Pages index={index} count={count} change={setPage} t={t}/>
       </div>
       {matched.length>0 && <div className="osa-row osa-head">
-        <span>{t('detail')} / {t('project')}</span><span>{t('size')}</span><span>{t('breakdown')}</span>
+        <span>{t('detail')} / {t('project')}</span><span>{t('size')}</span><span>{t('breakdown')}</span><span>{t('actions')}</span>
       </div>}
       {matched.slice(index*pageSize,(index+1)*pageSize).map(row=>{
         const entry = cache.current.get(row.key)
         const running = row.key === active?.key
         return <article className="osa-row" data-session-id={row.id} key={row.key}>
           <div className="osa-session">
-            <strong title={title(row)+' · '+row.id}>{title(row)}</strong>
-            <small title={row.project}>{[row.archived && t('archived'),row.project,row.created>0 && new Date(row.created).toLocaleDateString()].filter(Boolean).join(' · ')}</small>
+            <strong title={title(row)+' · '+row.id}>{title(row)}
+              {row.blank && <span className="osa-empty">{t('noMessages')}</span>}
+              {row.detached && <span className="osa-empty osa-detached">{t('detached')}</span>}
+            </strong>
+            <small title={row.blank ? row.id : row.project}>{[row.archived && t('archived'),row.project,
+              row.created>0 && (row.blank ? new Date(row.created).toLocaleString() : new Date(row.created).toLocaleDateString()),
+              row.blank && row.id].filter(Boolean).join(' · ')}</small>
           </div>
           <div className="osa-size">
             <b title={row.disk == null ? undefined : row.disk+' B'}>{size(row.disk)}</b>
@@ -260,13 +339,36 @@ export function OptimizationPage({ t }: OptimizationProps) {
               ? t('processed')+' · '+size(active.logical)
               : t('scanning')+' · '+size(active.bytes)+' / '+size(row.currentDisk)}</small>
           </div> : entry && 'result' in entry ? <Distribution data={entry.result} t={t}/> :
-            <small>{t(row.unavailable ?? (entry && 'issue' in entry?entry.issue:'remaining'))}</small>}
-          <button className="ou-btn" disabled={busy || !!row.unavailable} onClick={()=>scan([row])}>
-            {t(entry && 'result' in entry?'rescan':'analyze')}
-          </button>
+            <small>{t(row.unavailable ?? (entry && 'issue' in entry ? entry.issue : row.blank ? 'initialOnly' : 'remaining'))}</small>}
+          <div className="osa-actions">
+            {row.blank && !removable(row) && <small>{t('protected')}</small>}
+            <button className="ou-btn osa-analyze" disabled={busy || !!row.unavailable} onClick={()=>scan([row])}>
+              {t(entry && 'result' in entry?'rescan':'analyze')}
+            </button>
+            {row.detached && removable(row) && <button className="ou-btn ou-danger osa-remove" disabled={busy}
+              onClick={()=>setPreview([row])}>{t('removeOne')}</button>}
+          </div>
         </article>
       })}
       {!loading && !failed && !matched.length && <div className="ou-empty">{t('empty')}</div>}
     </section>
+    {preview && <Dialog title={t('cleanup')+' ('+preview.length+')'} close={()=>{if (!removing) setPreview(undefined)}}>
+      <strong>{t(singleDetached?'detachedConfirm':'confirm')}</strong>
+      <div>{t(singleDetached?'detachedScope':'scope')}</div>
+      <ul className="osa-preview">{preview.map(row=><li key={row.key}>
+        <b>{[row.archived && t('archived'),row.detached ? t('detached') : row.project,new Date(row.created).toLocaleString()].filter(Boolean).join(' · ')}</b>
+        <small>{row.id} · {size(row.disk)}</small>
+      </li>)}</ul>
+      <footer>
+        <button className="ou-btn" disabled={removing} onClick={()=>setPreview(undefined)}>{t('back')}</button>
+        <button className="ou-btn ou-danger" disabled={removing} onClick={remove}>{t(removing?'removing':'remove')}</button>
+      </footer>
+    </Dialog>}
+    {report && <Dialog title={t('cleanupResult')} close={()=>setReport(undefined)}>
+      <strong data-removed={report.removed}>{t('removed')} · {report.removed}</strong>
+      {!!report.skipped && <div data-skipped={report.skipped}>{t('skipped')} · {report.skipped}　{t('kept')}</div>}
+      {report.issue && <div role="alert">{t(report.issue)}</div>}
+      <footer><button className="ou-btn ou-primary" onClick={()=>setReport(undefined)}>{t('ok')}</button></footer>
+    </Dialog>}
   </section>
 }

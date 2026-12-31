@@ -73,8 +73,8 @@ export class SourceReferences {
 }
 
 // Mirrors the physical header admission in DSH JSONL format.ts, before
-// projecting the fields needed by the in-memory title cache.
-// 与 DSH JSONL 的物理文件头校验保持一致，校验后仅保留标题缓存需要的字段。
+// retaining lineage for the empty-session check.
+// 与 DSH JSONL 的物理文件头校验保持一致，保留空会话检查需要的关联信息。
 export function parseHeader(line: Buffer, expectedVersion: number): SessionHeader {
   if (!line.length || line.length > maxHeaderBytes || line.indexOf(10) !== line.length-1) throw new InvalidLog()
   let header
@@ -89,6 +89,33 @@ export function parseHeader(line: Buffer, expectedVersion: number): SessionHeade
       (header.origin !== undefined && !['subagent','side','rewind'].includes(header.origin)) ||
       (header.parentSession !== undefined && typeof header.parentSession !== 'string') ||
       (header.agentPreset !== undefined && typeof header.agentPreset !== 'string')) throw new InvalidLog()
-  const {id,createdAt,version,cwd,isSeeded} = header
-  return {id,createdAt,version,cwd,isSeeded}
+  const {type,...fields} = header
+  return fields
+}
+
+const setupFields = new Map([
+  ['permission/preset',['preset']], ['sandbox/mode',['mode']],
+  ['approval/policy',['policy']], ['model/selection',['provider','model']],
+])
+
+// Strictly recognize DSH's initial settings. Even an ignorable event or a
+// title represents data the user did not authorize us to discard.
+// 只接受宿主初始设置。即使是可忽略的扩展事件或单独的标题，也不属于空会话。
+export function setupEventCount(headerLine: Buffer, body: Buffer): number | undefined {
+  const decoder = new TextDecoder('utf-8',{fatal:true,ignoreBOM:true})
+  const header = decoder.decode(headerLine)
+  if (JSON.stringify(JSON.parse(header))+'\n' !== header) return
+  if (!body.length) return 0
+  const lines = decoder.decode(body).split('\n')
+  if (lines.pop() !== '') return
+  return lines.every((line,seq) => {
+    const event = JSON.parse(line)
+    const fields = setupFields.get(event?.type)
+    // Require the writer's round trip so duplicate JSON keys cannot hide content.
+    // 拒绝重复键覆盖内容等非宿主写入格式。
+    return !!fields && JSON.stringify(event)===line && Object.keys(event).length===4 &&
+      event.seq===seq && safeInteger(event.time) && event.time>=0 &&
+      event.data && Object.keys(event.data).length===fields.length &&
+      fields.every(field=>typeof event.data[field]==='string' && event.data[field].length>0)
+  }) ? lines.length : undefined
 }

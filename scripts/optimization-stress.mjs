@@ -74,7 +74,7 @@ async function batch(keys,rowSize,started) {
 
 try {
   apply({
-    inject(){},effect(fn){cleanup.push(fn())},
+    inject(){},on(){},effect(fn){cleanup.push(fn())},
     connection:{fetch:{register(r){route=r}}},
     sessionPersistence:{persistenceId:JSON.stringify(['jsonl',root]),config:{root,compression:'zstd'},list:forbidden,stat:forbidden,open:forbidden},
     workspaceRegistry:{archivedSessionIds:[],resolveBySession(){}},get(){},

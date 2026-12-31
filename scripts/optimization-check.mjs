@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { readdir, stat, utimes, writeFile } from 'node:fs/promises'
+import { appendFile, readFile, readdir, stat, utimes, writeFile } from 'node:fs/promises'
 import { zstdCompressSync } from 'node:zlib'
 import path from 'node:path'
 import { seed } from './archive-check.mjs'
@@ -31,7 +31,7 @@ export async function checkOptimization({home,host,web,browser,button,settings})
     const view = await open(page)
     await view.locator('.osa-start').waitFor()
   })
-  await seed(home,host)
+  await seed(home,host,{emptySessions:true})
   // A historical artifact survives a DSH upgrade. Only the current generation
   // supplies the event breakdown, while both contribute to disk use.
   // 隔离样本保留历史版本，磁盘占用包含两份，分析只使用当前版本。
@@ -53,9 +53,71 @@ export async function checkOptimization({home,host,web,browser,button,settings})
     const view = await open(page)
     const rows = view.locator('article')
     await rows.nth(3).waitFor()
-    const total = await view.locator('article > button:enabled').count()
+    const total = await view.locator('article .osa-analyze:enabled').count()
     assert.ok(total>=4)
     assert.ok(actions.length && actions.every(action=>action==='list'))
+    const clean = view.locator('.osa-cleanup')
+    const dialog = view.getByRole('dialog')
+    await page.evaluate(()=>localStorage.setItem('dsh.conversation.blank-draft',JSON.stringify({draft:'unsent'})))
+    await view.getByRole('button',{name:/Refresh/}).click()
+    await view.locator('.osa-cleanup:enabled').waitFor()
+    await view.locator('select').first().selectOption('emptyOnly')
+    await view.getByRole('searchbox').fill('blank-project')
+    assert.equal(await rows.count(),1)
+    assert.equal(await rows.locator('.osa-empty').count(),1)
+    assert.equal(await rows.locator('.osa-remove').count(),0)
+    await clean.click()
+    assert.equal(await dialog.locator('li').count(),1)
+    await dialog.locator('footer button').first().click()
+    assert.ok(actions.every(action=>action==='list'))
+    await view.getByRole('searchbox').fill('blank-')
+    assert.equal(await rows.count(),4)
+    assert.equal(await view.locator('[data-session-id=blank-draft] .osa-empty').count(),1)
+    assert.equal(await view.locator('[data-session-id=blank-draft] .osa-remove').count(),0)
+    await view.locator('select').first().selectOption('detachedOnly')
+    assert.equal(await rows.count(),1)
+    const detached = view.locator('[data-session-id=blank-ungrouped]')
+    assert.equal(await detached.locator('.osa-detached').count(),1)
+    assert.ok(!(await detached.locator('.osa-session strong').innerText()).includes('blank-ungrouped'))
+    await detached.locator('.osa-remove').click()
+    assert.equal(await dialog.locator('li').count(),1)
+    await dialog.locator('footer button').first().click()
+    assert.ok(actions.every(action=>action==='list'))
+    await view.locator('select').first().selectOption('emptyOnly')
+    await page.screenshot({path:path.join(home,'optimization-blanks.png')})
+    await detached.locator('.osa-remove').click()
+    assert.equal(await dialog.locator('li').count(),1)
+    await dialog.locator('.ou-danger').click()
+    await dialog.locator('footer .ou-primary').waitFor()
+    assert.equal(await dialog.locator('[data-removed]').getAttribute('data-removed'),'1')
+    await dialog.locator('footer .ou-primary').click()
+    assert.equal(await detached.count(),0)
+    assert.equal(await rows.count(),3)
+    await clean.click()
+    assert.equal(await dialog.locator('li').count(),2)
+    await page.screenshot({path:path.join(home,'optimization-cleanup.png')})
+    // Simulate an edit from another window while confirmation is open.
+    // 确认期间另一窗口追加了内容，原清单不能授权删除这个会话。
+    const changed = path.join(sessions,path.dirname(path.dirname(current)),'blank-changed',path.basename(current))
+    await appendFile(changed,zstdCompressSync(JSON.stringify({type:'session/title',time:Date.now(),seq:1,
+      data:{title:'Keep this session',messageSeqs:[],source:{kind:'user'}}})+'\n'))
+    await dialog.locator('.ou-danger').click()
+    await dialog.locator('footer .ou-primary').waitFor()
+    assert.equal(await dialog.locator('[data-removed]').getAttribute('data-removed'),'1')
+    assert.equal(await dialog.locator('[data-skipped]').getAttribute('data-skipped'),'1')
+    await dialog.locator('footer .ou-primary').click()
+    assert.equal(await rows.count(),1)
+    assert.equal(await rows.first().getAttribute('data-session-id'),'blank-draft')
+    assert.ok(await clean.isDisabled())
+    await view.locator('select').first().selectOption('any')
+    assert.equal(await rows.count(),2)
+    for (const id of ['blank-changed','blank-draft']) assert.equal(await view.locator('[data-session-id='+id+']').count(),1)
+    const workspace = JSON.parse(await readFile(path.join(home,'storages','workspace.json'),'utf8'))
+    const project = workspace.tables.workspaces[workspace.global.defaultWorkspaceId]
+    assert.ok(project.sessionIds.includes('blank-changed') && !project.sessionIds.includes('blank-project'))
+    const files = await readdir(sessions,{recursive:true})
+    for (const id of ['blank-project','blank-ungrouped']) assert.ok(!files.some(f=>path.basename(f)===id))
+    await view.getByRole('searchbox').fill('')
     const lifecycle = await page.evaluate(async()=>{
       const request = async (action,key) => {
         const res = await fetch('/api/openvulcan/session-optimization',{
@@ -108,7 +170,7 @@ export async function checkOptimization({home,host,web,browser,button,settings})
     await view.getByRole('searchbox').fill('')
     await view.getByRole('button',{name:/Refresh/}).click()
     await view.locator('.osa-start').waitFor()
-    await view.locator('article > .ou-btn:enabled').first().waitFor()
+    await view.locator('article .osa-analyze:enabled').first().waitFor()
     await root.locator('.osa-toggle').click()
     for (const id of ['root','keep','restore','side']) assert.equal(await view.locator('[data-session-id='+id+'] .osa-bar').count(),1)
     // Inject two failures without changing either file. Only the archived
@@ -126,8 +188,8 @@ export async function checkOptimization({home,host,web,browser,button,settings})
     await page.route(endpoint,failScan)
     const keep = view.locator('[data-session-id=keep]')
     for (const row of [side,keep]) {
-      await row.locator(':scope > .ou-btn:enabled').click()
-      await row.locator(':scope > .ou-btn:enabled').waitFor()
+      await row.locator('.osa-analyze:enabled').click()
+      await row.locator('.osa-analyze:enabled').waitFor()
       await row.locator('.osa-bar').waitFor({state:'detached'})
     }
     await page.unroute(endpoint,failScan)

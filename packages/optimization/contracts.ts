@@ -15,6 +15,9 @@ export interface SessionRow {
   project?: string
   title?: string
   archived: boolean
+  blank?: boolean
+  detached?: boolean
+  removable?: boolean
   created: number
   disk?: number
   partialDisk?: boolean
@@ -22,7 +25,8 @@ export interface SessionRow {
   unavailable?: 'unsupported' | 'unwritten' | 'migration' | 'encoding' | 'invalid' | 'changed' | 'failed'
 }
 
-export interface Listing { rows: SessionRow[]; skippedProjects: number }
+export interface Listing { rows: SessionRow[]; skippedProjects: number; cleanupIssue?: 'incomplete'|'noCleanup' }
+export interface Removal { removed: string[] }
 
 export function diskTotals(rows: SessionRow[], skippedProjects: number) {
   let total = 0, current = 0, known = false, incomplete = skippedProjects > 0

@@ -10,6 +10,7 @@ export const inject = ['openvulcanControl','connection','workspaceRegistry','ses
 export function apply(ctx: Context) {
   exposeFeature(ctx)
   const service = new AnalysisService(ctx)
+  ctx.on('workspace/session-unarchiving', ({sessionId})=>service.beforeRestore(sessionId))
   ctx.effect(() => () => service.dispose(), 'OpenVulcan storage analysis')
   ctx.effect(() => ctx.connection.fetch.register({
     path:analysisPath, methods:['POST'], requestBody:'buffered',

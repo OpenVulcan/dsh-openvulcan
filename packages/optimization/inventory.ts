@@ -1,11 +1,11 @@
 import { lstat, open, readdir, realpath } from 'node:fs/promises'
-import { basename, isAbsolute, join, relative } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative } from 'node:path'
 import { promisify } from 'node:util'
 import { constants, zstdDecompress } from 'node:zlib'
 import { SESSION_FORMAT_VERSION, type SessionHeader } from '@deepseek-ai/dsh-session'
 import { ZstdFrames } from './frames.ts'
 import { revisionOf, type Source } from './reader.ts'
-import { InvalidLog, maxHeaderBytes, parseHeader } from './format.ts'
+import { InvalidLog, maxHeaderBytes, parseHeader, setupEventCount } from './format.ts'
 import type { SessionRow } from './contracts.ts'
 
 export interface Artifact {
@@ -16,6 +16,7 @@ export interface Artifact {
   currentDisk?: number
   source?: Source
   header?: SessionHeader
+  setupCount?: number
   unavailable?: SessionRow['unavailable']
 }
 
@@ -46,8 +47,26 @@ export function jsonlCompression(backend: object): Compression | undefined {
 
 const decompress = promisify(zstdDecompress)
 class ChangedLog extends Error {}
+const headerBlock = 8192
+// DSH's async writer advertises a 2 MiB window even for tiny headers.
+// 宿主异步压缩小文件头时也会声明 2 MiB 窗口，需与输出长度分别限额。
+const params = {[constants.ZSTD_d_windowLogMax]:21}
 
-async function readHeader(path: string, revision: string, signal: AbortSignal): Promise<SessionHeader> {
+// Reuse the first read. Never scan a large log or trust its compressed size
+// to prove emptiness. An inconclusive probe does not affect normal analysis.
+// 复用首次读取的小块，限制解压量。无法证明为空的日志仍可正常分析。
+async function probeSetup(line: Buffer, tail: Buffer, frames?: ZstdFrames) {
+  try {
+    if (frames) {
+      frames.push(tail)
+      frames.finish()
+      if (tail.length) tail = await decompress(tail,{maxOutputLength:headerBlock,params})
+    }
+    return setupEventCount(line,tail)
+  } catch { return undefined }
+}
+
+async function readHeader(path: string, revision: string, signal: AbortSignal, probeSize?: number) {
   signal.throwIfAborted()
   const file = await open(path,'r')
   try {
@@ -57,7 +76,7 @@ async function readHeader(path: string, revision: string, signal: AbortSignal): 
     let length = 0
     while (length < maxHeaderBytes) {
       signal.throwIfAborted()
-      const block = Buffer.allocUnsafe(Math.min(8192,maxHeaderBytes-length))
+      const block = Buffer.allocUnsafe(Math.min(headerBlock,maxHeaderBytes-length))
       const {bytesRead} = await file.read(block)
       if (!bytesRead) break
       const chunk = block.subarray(0,bytesRead)
@@ -67,14 +86,12 @@ async function readHeader(path: string, revision: string, signal: AbortSignal): 
       if (!end) continue
       signal.throwIfAborted()
       const raw = Buffer.concat(blocks,length)
-      const line = frames ? await decompress(raw,{
-        maxOutputLength:maxHeaderBytes,
-        // Native async DSH writers advertise a 2 MiB window even for tiny
-        // headers. This bounds decoder history independently of output size.
-        // 宿主异步压缩小文件头时也会声明 2 MiB 窗口，需与输出长度分别限额。
-        params:{[constants.ZSTD_d_windowLogMax]:21},
-      }) : raw
-      return parseHeader(line,SESSION_FORMAT_VERSION)
+      const line = frames ? await decompress(raw,{maxOutputLength:maxHeaderBytes,params}) : raw
+      const header = parseHeader(line,SESSION_FORMAT_VERSION)
+      const setupCount = blocks.length===1 && bytesRead===probeSize && !header.isSeeded &&
+        header.delegationDepth===0 && header.origin===undefined && header.parentSession===undefined
+        ? await probeSetup(line,chunk.subarray(end),frames) : undefined
+      return {header,setupCount}
     }
     throw new InvalidLog()
   } finally {
@@ -143,7 +160,10 @@ async function inspect(root: string, project: string, folder: string, signal: Ab
     if (version !== SESSION_FORMAT_VERSION)
       return {...entry,unavailable:version < SESSION_FORMAT_VERSION ? 'migration' : 'unsupported'}
     const revision = revisionOf(stat)
-    const header = await readHeader(path,revision,signal)
+    // DSH deletes the entire directory. Never include old generations or sidecars.
+    // 宿主按目录删除，含有历史版本或其他文件的会话一律保留。
+    const single = files.every(f=>f.isFile() && (f.name===basename(path) || f.name==='session.lock'))
+    const {header,setupCount} = await readHeader(path,revision,signal,single ? entry.currentDisk : undefined)
     const segment = header.id === '.' || header.id === '..' ? '~002E'.repeat(header.id.length) : encode(header.id)
     const expected = projectKey(header.cwd)
     if (expected !== project || segment !== folder) {
@@ -155,13 +175,21 @@ async function inspect(root: string, project: string, folder: string, signal: Ab
       })
       if (canonical !== actual) throw new InvalidLog()
     }
-    return {...entry,id:header.id,header,created:header.createdAt,source:{path,id:header.id,revision,size:entry.currentDisk}}
+    return {...entry,id:header.id,header,setupCount,created:header.createdAt,source:{path,id:header.id,revision,size:entry.currentDisk}}
   } catch (error) {
     signal.throwIfAborted()
     const code = (error as NodeJS.ErrnoException).code
     return {...entry,unavailable:error instanceof ChangedLog || code === 'ENOENT' ? 'changed' :
       code === 'EACCES' || code === 'EPERM' || code === 'EIO' ? 'failed' : 'invalid'}
   }
+}
+
+export async function stillEmpty(source: Source, signal: AbortSignal) {
+  const folder = dirname(source.path)
+  const project = dirname(folder)
+  const row = await inspect(dirname(project),basename(project),basename(folder),signal)
+  return row?.setupCount!==undefined && row.id===source.id && row.source?.path===source.path &&
+    row.source.revision===source.revision
 }
 
 export async function inventory(root: string, signal = new AbortController().signal, mode?: Compression) {

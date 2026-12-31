@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Optimisation des sessions",
-    "description": "Consulter la taille et la répartition des données des journaux sans modifier les sessions."
+    "description": "Consultez l’espace occupé par chaque session et supprimez les sessions vides après confirmation."
   }
 }

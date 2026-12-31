@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Otimização de sessões",
-    "description": "Verifique o tamanho dos registros e o espaço por tipo de dado sem alterar as sessões."
+    "description": "Confira o uso de espaço por sessão e remova sessões vazias após a confirmação."
   }
 }

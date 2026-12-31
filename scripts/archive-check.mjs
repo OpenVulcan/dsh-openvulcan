@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url'
 // Seed only the fresh matrix profile, with the actual DSH JSONL writer while
 // the Web process is stopped. No inference or user profile is involved.
 // 仅在矩阵创建的空白测试目录中，通过真实宿主写入模拟会话。此时 Web 已退出。
-export async function seed(home, host) {
+export async function seed(home, host, {emptySessions = false} = {}) {
   const file = path.join(home,'storages','workspace.json')
   const state = JSON.parse(await readFile(file,'utf8'))
   const project = state.tables.workspaces[state.global.defaultWorkspaceId]
@@ -45,6 +45,15 @@ export async function seed(home, host) {
       if (!origin) {
         project.sessionIds.push(id)
         state.global.archivedSessionIds.push(id)
+      }
+    }
+    if (emptySessions) {
+      for (const id of ['blank-project','blank-ungrouped','blank-changed','blank-draft']) {
+        const time = Date.now()
+        const handle = await ctx.sessionPersistence.create({id,version,cwd,createdAt:time,isSeeded:false})
+        await handle.append([{type:'model/selection',seq:0,time,data:{provider:'deepseek-official',model:'deepseek-flash'}}])
+        await handle.close()
+        if (id!=='blank-ungrouped') project.sessionIds.push(id)
       }
     }
     await writeFile(file,JSON.stringify(state))

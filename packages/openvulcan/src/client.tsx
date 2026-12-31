@@ -52,7 +52,7 @@ import statusStyles from './status.css'
 
 type Navigation = ConstructorParameters<typeof ModelWorkspace>[0]
 interface Client extends Navigation {
-  inject(names: ['slots', 'locale', 'sessions'], setup: (scope: Client & ArchiveHost) => void): Feature
+  inject(names: ['slots', 'locale', 'sessions'], setup: (scope: Client & ArchiveHost & Pick<OptimizationProps,'sessions'>) => void): Feature
   inject(names: ['slots', 'locale', 'sessions', 'uiWorkspace', 'layout', 'remote'], setup: (scope: Client & NoticeHost) => void): Feature
   inject(names: ['pluginNavigation', 'remoteAccess'], setup: (scope: UpdateContext) => void): Feature
   inject(names: ['slots', 'locale', 'workspaces', 'contextMenus'], setup: (scope: Client & ProjectServices) => void): Feature
@@ -209,12 +209,13 @@ export function apply(ctx: Client & SettingsContext) {
       name: usageSlot, id, order: 14, label: () => text('title'), inject: () => ({ t: text }),
     }, UsagePage))
   }))
-  feature('openvulcan-optimization', () => ctx.inject(['slots', 'locale'], scope => {
+  feature('openvulcan-optimization', () => ctx.inject(['slots', 'locale', 'sessions'], scope => {
     const id = 'openvulcan-optimization'
+    const sessions = scope.sessions
     scope.effect(() => scope.locale.register(id, optimizationLocales), 'OpenVulcan optimization locales')
     const text = scope.locale.bind(id)
     scope.slots.inject(optimizationSlot, () => scope.slots.register<OptimizationProps>({
-      name: optimizationSlot, id, order: 17, label: () => text('title'), inject: () => ({ t: text }),
+      name: optimizationSlot, id, order: 17, label: () => text('title'), inject: () => ({ t: text, sessions }),
     }, OptimizationPage))
   }))
   feature('openvulcan-archive', () => ctx.inject(['slots', 'locale', 'sessions'], scope => {
