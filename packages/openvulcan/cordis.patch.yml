@@ -23,6 +23,8 @@
       name: '@openvulcan/dsh-openvulcan/skills'
     - id: openvulcan-usage
       name: '@openvulcan/dsh-openvulcan/usage'
+    - id: openvulcan-optimization
+      name: '@openvulcan/dsh-openvulcan/optimization'
     - id: openvulcan-archive
       name: '@openvulcan/dsh-openvulcan/archive'
     - id: openvulcan-notifications

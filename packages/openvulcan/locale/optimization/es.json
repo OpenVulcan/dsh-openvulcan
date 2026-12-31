@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Optimización de sesiones",
+    "description": "Consulta el tamaño de los registros y el espacio por tipo de datos sin modificar las sesiones."
+  }
+}

@@ -10,8 +10,9 @@ export const projectGroupsSlot = 'openvulcan.settings.project-groups'
 export const usageSlot = 'openvulcan.settings.usage'
 export const notificationsSlot = 'openvulcan.settings.notifications'
 export const detectionSlot = 'openvulcan.settings.detection'
+export const optimizationSlot = 'openvulcan.settings.optimization'
 export const archiveSlot = 'openvulcan.settings.archive'
-const extras = [detectionSlot, environmentSlot, skillsSlot, projectGroupsSlot, usageSlot, archiveSlot, notificationsSlot] as const
+const extras = [detectionSlot, environmentSlot, skillsSlot, projectGroupsSlot, usageSlot, optimizationSlot, archiveSlot, notificationsSlot] as const
 export const modelsSlot = 'openvulcan.settings.models'
 type Dispose = () => void
 interface Observable<T> {
@@ -137,7 +138,8 @@ export function installSettings(ctx: SettingsContext, t: Translate) {
       children: { [actionSlot]: { kind: 'list', scope: 'root' }, [modelsSlot]: { kind: 'list', scope: 'root' },
         [environmentSlot]: { kind: 'list', scope: 'root' }, [skillsSlot]: { kind: 'list', scope: 'root' },
         [projectGroupsSlot]: { kind: 'list', scope: 'root' }, [usageSlot]: { kind: 'list', scope: 'root' },
-        [detectionSlot]: { kind: 'list', scope: 'root' }, [archiveSlot]: { kind: 'list', scope: 'root' }, [notificationsSlot]: { kind: 'list', scope: 'root' } },
+        [detectionSlot]: { kind: 'list', scope: 'root' }, [optimizationSlot]: { kind: 'list', scope: 'root' },
+        [archiveSlot]: { kind: 'list', scope: 'root' }, [notificationsSlot]: { kind: 'list', scope: 'root' } },
       inject: () => ({ t, navigation, actionSlot }),
     }, SettingsPage)
     const actions = slots.inject(actionSlot, () => mountActions(ctx))

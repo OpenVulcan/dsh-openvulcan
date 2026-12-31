@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url'
 // Seed only the fresh matrix profile, with the actual DSH JSONL writer while
 // the Web process is stopped. No inference or user profile is involved.
 // 仅在矩阵创建的空白测试目录中，通过真实宿主写入模拟会话。此时 Web 已退出。
-async function seed(home, host) {
+export async function seed(home, host) {
   const file = path.join(home,'storages','workspace.json')
   const state = JSON.parse(await readFile(file,'utf8'))
   const project = state.tables.workspaces[state.global.defaultWorkspaceId]

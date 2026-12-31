@@ -17,7 +17,7 @@ const sdk = new URL(import.meta.resolve('@deepseek-ai/dsh-llm-pi-ai/src/config.t
 const license = await readFile(new URL('../LICENSE', sdk), 'utf8')
 
 await build({
-  entryPoints: ['index', 'models', 'detection', 'theme', 'environment', 'project-groups', 'usage', 'archive', 'notifications'].map(file => root + '/src/' + file + '.ts').concat(root + '/src/skills.js'),
+  entryPoints: ['index', 'models', 'detection', 'theme', 'environment', 'project-groups', 'usage', 'optimization', 'optimization-worker', 'archive', 'notifications'].map(file => root + '/src/' + file + '.ts').concat(root + '/src/skills.js'),
   outdir: root + '/lib',
   target: 'node24', bundle: true, platform: 'node', format: 'esm', packages: 'external',
   alias: {

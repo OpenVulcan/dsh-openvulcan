@@ -32,7 +32,7 @@ export async function checkPackages({ cli, web, home, browser, button, modelButt
       await page.locator('html[data-ov-skin="vulcan-light"]').waitFor()
       assert.equal(await page.locator('[data-ov-rail]').count(), 1)
       await settings(page)
-      for (const label of ['VulcanSkills', 'Environment variables', 'Project groups', ...(installed(names[0]).version === manifest.version ? ['Usage statistics', 'Archive management'] : [])]) {
+      for (const label of ['VulcanSkills', 'Environment variables', 'Project groups', ...(installed(names[0]).version === manifest.version ? ['Usage statistics', 'Archive management', 'Session optimization'] : [])]) {
         assert.equal(await button(page.locator('[data-ov-settings]'), label).count(), 1, label)
       }
     })

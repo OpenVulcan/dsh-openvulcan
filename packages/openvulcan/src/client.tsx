@@ -19,6 +19,10 @@ import { envLocales, type EnvText } from '../../environment/locales.ts'
 import { SkillsPage } from '../../skills/page.tsx'
 import { skillLocales, type SkillText } from '../../skills/locales.ts'
 import { UsagePage } from '../../usage/page.tsx'
+import { OptimizationPage, type OptimizationProps } from '../../optimization/page.tsx'
+import { optimizationLocales, type OptimizationText } from '../../optimization/locales.ts'
+import { optimizationSlot } from '../../settings/navigation.ts'
+import optimizationLogo from '../icons/optimization.png'
 import { ArchivePage, type ArchiveHost, type ArchiveProps } from '../../archive/page.tsx'
 import { archiveLocales, type ArchiveText } from '../../archive/locales.ts'
 import { archiveSlot } from '../../settings/navigation.ts'
@@ -67,6 +71,8 @@ interface Client extends Navigation {
   locale: {
     register(namespace: typeof detectionId, locales: typeof detectionLocales): () => void
     bind(namespace: typeof detectionId): DetectionText
+    register(namespace: 'openvulcan-optimization', locales: typeof optimizationLocales): () => void
+    bind(namespace: 'openvulcan-optimization'): OptimizationText
     register(namespace: 'openvulcan-archive', locales: typeof archiveLocales): () => void
     bind(namespace: 'openvulcan-archive'): ArchiveText
     register(namespace: 'openvulcan-notifications', locales: typeof noticeLocales): () => void
@@ -130,6 +136,7 @@ export function apply(ctx: Client & SettingsContext) {
       ['openvulcan-skills', skillsLogo],
       [projectSection, groupsLogo],
       ['openvulcan-usage', usageLogo],
+      ['openvulcan-optimization', optimizationLogo],
       ['openvulcan-archive', archiveLogo],
       ['openvulcan-notifications', noticeLogo],
     ].map(([id, logo]) => `[data-plugin-row$=":${id}"] span[aria-hidden="true"] > img[alt=""] { content: url("${logo}"); }`).join('\n')
@@ -201,6 +208,14 @@ export function apply(ctx: Client & SettingsContext) {
     scope.slots.inject(usageSlot, () => scope.slots.register({
       name: usageSlot, id, order: 14, label: () => text('title'), inject: () => ({ t: text }),
     }, UsagePage))
+  }))
+  feature('openvulcan-optimization', () => ctx.inject(['slots', 'locale'], scope => {
+    const id = 'openvulcan-optimization'
+    scope.effect(() => scope.locale.register(id, optimizationLocales), 'OpenVulcan optimization locales')
+    const text = scope.locale.bind(id)
+    scope.slots.inject(optimizationSlot, () => scope.slots.register<OptimizationProps>({
+      name: optimizationSlot, id, order: 17, label: () => text('title'), inject: () => ({ t: text }),
+    }, OptimizationPage))
   }))
   feature('openvulcan-archive', () => ctx.inject(['slots', 'locale', 'sessions'], scope => {
     const id = 'openvulcan-archive'

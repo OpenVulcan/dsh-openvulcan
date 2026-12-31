@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
 export async function checkComponentIcons({ page, home, button, modelButton, closeSettings }) {
-  const names = { detection: 'Model fingerprint detection', usage: 'Usage statistics', archive: 'Archive management', notifications: 'Notifications', environment: 'Environment variables', skills: 'VulcanSkills', 'project-groups': 'Project groups' }
+  const names = { detection: 'Model fingerprint detection', usage: 'Usage statistics', optimization: 'Session optimization', archive: 'Archive management', notifications: 'Notifications', environment: 'Environment variables', skills: 'VulcanSkills', 'project-groups': 'Project groups' }
   const sidebar = page.locator('[data-slot=sidebar]')
   const nav = page.locator('[data-ov-settings] > nav')
   const row = id => page.locator('[data-plugin-row$=":openvulcan-' + id + '"]')
