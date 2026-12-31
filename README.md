@@ -70,11 +70,17 @@ For a manually added model, select a protocol and set **Reasoning level mapping*
 
 ![OpenAI API and Codex subscription entries with sample quota and reset times](docs/screenshots/accounts.png)
 
+For Anthropic Messages, choose the thinking mode per model. If a service rejects `thinking.budget_tokens`, choose **Adaptive thinking** for that model. Other models keep their settings.
+
+In **Model fingerprint detection**, select an account and the models to compare. Quick mode sends one request per model and standard mode sends three. Check the request count before starting. The provider may charge for these requests.
+
 ## Usage statistics
 
 Open **Settings → Usage statistics** to see how many tokens each model used and how much each request would cost at current reference rates. Select a day on the heatmap to inspect its requests. Compare providers and accounts, or combine accounts for the same service.
 
 **Model pricing** updates daily from [OpenCode Zen](https://opencode.ai/docs/console/models/) and [DeepSeek](https://api-docs.deepseek.com/quick_start/pricing/). Select a request to see its context tier, peak or off-peak window and cache costs. Use **Price matching** for model aliases or custom rates. Unpriced requests stay visible and are excluded from cost totals. Estimates can differ from your bill.
+
+OpenVulcan records new usage as sessions run. It reads missing events when needed so an active conversation does not have to be scanned in full after every turn.
 
 In **Settings → Archive management**, filter by project, restore conversations or preview permanent deletion and its effect on related sessions. Usage stays in a separate local database until you clear it in **Usage statistics → Data management**. Picking a cutoff date keeps that day.
 
@@ -93,6 +99,8 @@ Expand a skill to choose how the assistant calls each tool. For example, expose 
 Use **Add skill** for a trusted skill directory on the DSH host, a `.tgz` archive or a pinned `npm:package@version`.
 
 ## Multimodal tools and search
+
+With OpenDesign, expand a chat model under its account to allow PDF, MP4 or audio attachments. Each option starts off and appears only for eligible models with verified input support on that protocol. Enabled attachments in one message can total up to 16 MiB. The selected model receives their contents directly. Transcription and analysis by a separate model have their own settings.
 
 Choose providers separately for image generation, speech and web search. Your chat model can stay the same.
 
