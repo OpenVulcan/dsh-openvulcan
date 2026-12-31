@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { studioId, studioOrigin, workspacePattern } from '../accounts/studio.ts'
 import type { SettingsNamespaceView } from '@deepseek-ai/dsh-settings/types'
 import type { AccountDirectory, AccountSource } from '../accounts/contracts.ts'
-import { platformId, isStepPlan, signInMethod } from '../accounts/contracts.ts'
+import { canOmitName, platformId, isStepPlan, signInMethod } from '../accounts/contracts.ts'
 import { planId } from '../provider-chatgpt/contracts.ts'
 import { profileOptions, type ModelRemote, type Profile, type SettingsSchema } from '../harness/providers.ts'
 import type { availableEntries } from './brands.ts'
@@ -29,7 +29,7 @@ interface Props {
   onLogin(info: AccountDirectory): void
   retryPoll?(): void
   close(): void
-  done(id?: string, keyError?: boolean, account?: string): void
+  done(id?: string, keyError?: boolean, account?: string, nameError?: boolean): void
 }
 
 export function accountFirst(source: AccountSource) {
@@ -60,6 +60,7 @@ export function Providers(props: Props) {
   const method = managed && signInMethod(managed)
   const alternateLogin = method && (method !== 'api_key' || !managed?.maintained)
   const login = managed && (!managed.key || authorize) ? method : undefined
+  const optional = managed && info && canOmitName(managed, info.accounts)
   const requiresKey = managed?.key && !login
   const studio = managed?.id === studioId
   const missing = (requiresKey && !key.trim()) || (studio && !workspacePattern.test(workspace.trim()))
@@ -215,13 +216,13 @@ export function Providers(props: Props) {
         {t('retry')}</button></p>}
     </fieldset> : managed ? <form className="ov-editor ov-add-account" onSubmit={async e => {
       e.preventDefault()
-      if (busy || !label.trim() || missing) return
+      if (busy || (!optional && !label.trim()) || missing) return
       lock(true)
       fail(false)
       try {
         const request = accounts({ action: 'add', provider: managed.id, binding: managed.binding,
           ...(managed.id === planId && { owner: planOwner, language: t('languageTag') }),
-          label, method: login, key: requiresKey ? key : undefined, workspaceId: studio ? workspace.trim() : undefined })
+          label: label.trim() || null, method: login, key: requiresKey ? key : undefined, workspaceId: studio ? workspace.trim() : undefined })
         setKey('')
         const next = await request
         if (managed.id === planId) {
@@ -237,7 +238,7 @@ export function Providers(props: Props) {
           props.onLogin(next)
           return
         }
-        const row = next.accounts.find(a => a.provider === managed.id && a.label === label.trim() && a.ready)
+        const row = next.accounts.find(a => a.provider === managed.id && (label.trim() ? a.label === label.trim() : a.unnamed) && a.ready)
         if (!row) throw new Error('Account not ready.')
         done(managed.id, false, row.id)
       } catch { fail(true) }
@@ -257,7 +258,7 @@ export function Providers(props: Props) {
       <p>{t(requiresKey ? 'serviceKey' : managed.deviceLogin && !isStepPlan(managed.id) ? 'codeHint' : 'serviceLogin')}</p>
       <label>{t('accountLabel')}
         <input autoComplete="off" value={label} onChange={e => setLabel(e.target.value)}
-          required maxLength={48} disabled={busy} />
+          required={!optional} placeholder={optional ? t('optionalAccount') : undefined} maxLength={48} disabled={busy} />
       </label>
       {studio && <label>{t('studioWorkspace')}
         <input autoComplete="off" required placeholder="ws-…" pattern={workspacePattern.source} value={workspace}
@@ -268,18 +269,18 @@ export function Providers(props: Props) {
           onChange={e => setKey(e.target.value)} disabled={busy} />
       </label>}
       <div className="ov-actions">
-        <button className="ov-primary" type="submit" disabled={busy || !label.trim() || missing}>
+        <button className="ov-primary" type="submit" disabled={busy || (!optional && !label.trim()) || missing}>
           {t(login || managed.id === planId ? 'accountContinue' : 'addAccount')}</button>
       </div>
       {failed ? <p role="alert">{t('accountFail')}</p> :
         loginId && info?.failed === loginId && login && <p role="alert">{t('loginFailed')}</p>}
     </form> : chat ? <AccountControls t={t} plan={plan} />
       : <>
-        {source && <div className="ov-actions">
+        {source && !source.custom && <div className="ov-actions">
           <button type="button" disabled={busy} onClick={() => switchMode('account')}>{t('addAccount')}</button>
         </div>}
         <ProviderEditor {...props} {...options} pi={pi} row={draft} busy={busy} lock={lock}
-          managedModels={!!source?.modelApis?.length} />
+          managedModels={!!source?.modelApis?.length} source={source} />
       </>}
   </dialog>
 }

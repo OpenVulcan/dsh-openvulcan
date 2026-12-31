@@ -1,15 +1,16 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Extension } from '../toolbox/index.ts'
 import { mediaAccountChoice, mediaDefaults } from './access.ts'
-import { capabilities } from './capabilities.ts'
+import { capabilities, type HideExternalVision } from './capabilities.ts'
 import type { MediaModel, MediaProvider } from './catalog.ts'
 import { operations, type Operation } from './manifest.ts'
 import { miniMaxTools } from './minimax.ts'
 import { aiSelected, needsAiSelection } from './selection.ts'
 
-type Target = { service: 'web' | 'speechToText' }
+type Target = { service: 'web' }
   | { tool: 'image_gen' | 'video_gen' | 'speech_gen' | 'media_read' | 'media_run'; route?: string }
 export type MediaChoice = Target & {
+  unverified?: boolean
   resolutions?: string[]
   action: Operation; provider: string; model: string; name: string; default: boolean; billing?: MediaModel['billing']
 }
@@ -18,7 +19,7 @@ function target(id: string, model: MediaModel): Target {
   if (model.local) return { tool: 'media_run', route: model.local.id }
   const action = model.operation ?? 'image_gen'
   if (action === 'search' || action === 'fetch') return { service: 'web' }
-  if (id === 'openai') return action === 'transcribe' ? { service: 'speechToText' } : { tool: 'image_gen' }
+  if (id === 'openai') return { tool: 'image_gen' }
   if (id === 'minimax' || id === 'minimax-cn') {
     if (action === 'image_gen' || action === 'video_gen' || action === 'speech' || action === 'vision') {
       return { tool: miniMaxTools[action] }
@@ -46,14 +47,18 @@ export function selectedMedia(ctx: Context, providers: MediaProvider[], action?:
     for (const model of models) {
       const kind = model.operation ?? 'image_gen'
       if (model.unavailable || (action && kind !== action)) continue
+      // Microphone services cannot transcribe attached files through media_run.
+      // 仅供麦克风听写的服务不能作为文件转写工具提供给模型。
+      if (kind === 'transcribe' && !needsAiSelection(id, kind, model.local)) continue
       if (needsAiSelection(id, kind, model.local)) {
         if (!aiSelected(model.key, kind, excluded, preferences)) continue
         const chosen = mediaAccountChoice(ctx, model.key)
         if (chosen && !model.accounts?.some(a => a.account === chosen)) continue
       }
       result.push({ action: kind, provider: id, model: model.id, name: model.name,
-        default: defaults[kind] === model.key, ...((kind === 'video_gen' || model.design) && model.billing && { billing: model.billing }),
-        ...(model.design && { resolutions: model.design.resolutions }),
+        default: defaults[kind] === model.key, ...((kind === 'video_gen' || model.generation) && model.billing && { billing: model.billing }),
+        ...(model.generation && { resolutions: model.generation.resolutions }),
+        ...(model.unverified && { unverified: true }),
         ...target(id, model) })
     }
   }
@@ -62,7 +67,7 @@ export function selectedMedia(ctx: Context, providers: MediaProvider[], action?:
 
 // Discovery can refresh account entitlements but never submits a generation request.
 // 查询可刷新账号授权范围，不发起生成请求。
-export function mediaList(ctx: Context, list: () => Promise<MediaProvider[]>, hideExternalVision: (scope?: object) => boolean): Extension {
+export function mediaList(ctx: Context, list: () => Promise<MediaProvider[]>, hideExternalVision: HideExternalVision): Extension {
   function readOnly(): never { throw new Error('Use media_list with type help only.') }
   return {
     name: 'media_list',
@@ -78,7 +83,7 @@ export function mediaList(ctx: Context, list: () => Promise<MediaProvider[]>, hi
     async available() { return true },
     async help(params, _policy, exec) {
       const action = actionFilter(params)
-      const actions = operations.filter(id => id !== 'vision' || !hideExternalVision(exec?.agent))
+      const actions = operations.filter(id => !hideExternalVision(exec?.agent, id))
       const models = selectedMedia(ctx, await list(), action).filter(row => actions.includes(row.action))
       const skills = Object.fromEntries(models.map(row => [row.action, capabilities[row.action].name]))
       return { actions, skills, models }

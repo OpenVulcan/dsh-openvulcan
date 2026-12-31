@@ -129,7 +129,8 @@ export function brandsFor(groups: Group[], directory: AccountDirectory | undefin
     const family = brand(id, name)
     const service: Service = { id, name, routes: [] }
     const all = matches(family.name, id, name, label?.(service) ?? '')
-    const candidates = [...(routes.has(id) ? [{ id, label: sources.get(id)?.originalLabel }] : []), ...(byService.get(id) ?? [])]
+    const candidates = [...(routes.has(id) ? [{ id, label: sources.get(id)?.originalLabel }] : []),
+      ...(byService.get(id) ?? []).map(row => ({ id: row.id, label: row.unnamed ? undefined : row.label }))]
     for (const account of candidates) {
       const route = extras.get(account.id)?.blocked ? undefined : routes.get(account.id)
       const group = route ?? { id: account.id, name, models: [] }

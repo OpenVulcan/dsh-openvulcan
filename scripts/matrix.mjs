@@ -399,7 +399,7 @@ async function checkWebProviders(page, home) {
   assert.equal(await entry.locator('[data-media-entry]').count(), 0)
   await entry.screenshot({ path: path.join(home, 'step-media-collapsed.png') })
   await heading.click()
-  const audio = entry.locator('[data-media-entry*="/audio_read/"]')
+  const audio = entry.locator('[data-media-entry="' + preferred + '"]')
   await audio.click()
   await planAudio.waitFor()
   assert.equal(await media.locator('#ov-preferred-model').inputValue(), preferred)

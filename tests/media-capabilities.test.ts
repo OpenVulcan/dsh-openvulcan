@@ -25,7 +25,7 @@ async function harness(t: TestContext, selectAll = true) {
     async resolveModelInfo(provider: string, id: string) {
       resolutions.push(id)
       if (id === 'unresolved') throw new Error('Unavailable')
-      return { provider, id, inputModalities: vision.has(id) ? ['text', 'image'] : ['text'] }
+      return { provider, id, inputModalities: id === 'video' ? ['text', 'video'] : vision.has(id) ? ['text', 'image'] : ['text'] }
     },
   })
   ctx.provide('tools', {})
@@ -68,7 +68,7 @@ async function harness(t: TestContext, selectAll = true) {
 test('an empty profile keeps native services and only exposes external AI skills after opt-in', async t => {
   const { ctx, excluded, list } = await harness(t, false)
   const names = async () => (await ctx.skills.list()).map(s => s.name).sort()
-  const native = [capabilities.search.name, capabilities.fetch.name, capabilities.transcribe.name].sort()
+  const native = [capabilities.search.name, capabilities.fetch.name].sort()
   assert.deepEqual(await names(), native)
   assert.equal(await ctx.skills.get(capabilities.image_gen.name), undefined)
   excluded['custom-image_gen'] = false
@@ -81,6 +81,22 @@ test('an empty profile keeps native services and only exposes external AI skills
   assert.deepEqual(data.models, [])
 })
 
+test('file ASR and external listening are independent of microphone dictation and each other', async t => {
+  const { ctx, excluded, defaults, load } = await harness(t, false)
+  const exposed = async (action: Operation) => !!(await ctx.skills.get(capabilities[action].name))
+  assert(!await exposed('transcribe'))
+  assert(!await exposed('audio_read'))
+  defaults.transcribe = 'custom-transcribe'
+  ctx.emit('openvulcan/media-updated')
+  assert.deepEqual((await load('transcribe')).map(row => [row.provider, row.default]), [['custom', true]])
+  assert(!await exposed('audio_read'))
+  excluded['custom-transcribe'] = true
+  excluded['custom-audio_read'] = false
+  ctx.emit('openvulcan/media-updated')
+  assert(!await exposed('transcribe'))
+  assert.deepEqual((await load('audio_read')).map(row => [row.provider, row.default]), [['custom', false]])
+})
+
 test('one skill per operation reads only relevant choices and native services across providers', async t => {
   const { ctx, load } = await harness(t)
   const entries = await ctx.skills.list()
@@ -90,7 +106,7 @@ test('one skill per operation reads only relevant choices and native services ac
     const rows = await load(action)
     assert(!rows.some(r => r.provider === 'offline'))
     assert.deepEqual(rows.map(r => 'route' in r && r.route).filter(Boolean), ['route-' + action])
-    const expected = action === 'transcribe' ? ['speechToText'] : ['search', 'fetch'].includes(action) ? ['web'] : []
+    const expected = ['search', 'fetch'].includes(action) ? ['web'] : []
     assert.deepEqual(rows.flatMap(r => 'service' in r ? [r.service] : []), expected)
   }
 })
@@ -142,4 +158,12 @@ test('external vision follows model changes per agent in both discovery paths', 
   await check(text, false)
   await step(text, 'text')
   await check(text, true)
+  await step(text, 'video')
+  await check(text, true)
+  assert.equal(await ctx.skills.get('openvulcan-video-read', { scope: text }), undefined)
+  const data = await list.help({}, 'unavailable', { agent: text } as ToolRunContext) as { actions: Operation[] }
+  assert(!data.actions.includes('video_read'))
+  assert(await ctx.skills.get('openvulcan-video-read', { scope: camera }))
+  await step(text, 'text')
+  assert(await ctx.skills.get('openvulcan-video-read', { scope: text }))
 })

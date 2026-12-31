@@ -19,6 +19,7 @@ export const mediaIcons: Record<MediaNode, string> = {
 
 const icons = {
   ...mediaIcons,
+  pdf: 'M5 2h9l5 5v15H5ZM14 2v6h5M8 13h8M8 17h5',
   edit: 'M13 5H3v16h16V11M18 2l4 4-11 11-5 1 1-5ZM15 5l4 4',
   down: 'M12 3v18m-6-6 6 6 6-6',
   up: 'M12 21V3m-6 6 6-6 6 6',
@@ -42,6 +43,9 @@ export function Modalities({ row, t }: { row: LibraryRow; t: Translate }) {
       <Modality icon="down" />
       {inputs.includes('text') && <Modality icon="text" label={t('textIn')} />}
       {inputs.includes('image') && <Modality icon="image" label={t('imageIn')} />}
+      {inputs.includes('audio') && <Modality icon="audio_read" label={t('audioInput')} />}
+      {inputs.includes('file') && <Modality icon="pdf" label={t('pdfInput')} />}
+      {inputs.includes('video') && <Modality icon="video_read" label={t('videoInput')} />}
     </span>
     <span className="vk-mcat-modality-group">
       <Modality icon="up" /><Modality icon="text" label={t('textOut')} />

@@ -22,7 +22,7 @@ import { AdditionalModels } from './additions.tsx'
 import { addedModels, saveAdditions } from '../harness/additions.ts'
 import { Details } from './details.tsx'
 import { AccountCards, accounts } from './accounts.tsx'
-import { serviceLevels, codexId, accountRouteIds, originalAccountId, platformId, type AccountSource, type AccountDirectory } from '../accounts/contracts.ts'
+import { serviceLevels, codexId, accountRouteIds, originalAccountId, platformId, directSettings, type DirectInput, type AccountSource, type AccountDirectory } from '../accounts/contracts.ts'
 import { availableEntries, brand, brandsFor, configuredGroups, moveProvider, providerRail, type Service } from './brands.ts'
 import { accountFirst, Providers } from './providers.tsx'
 import { Auxiliary } from './auxiliary.tsx'
@@ -278,12 +278,15 @@ export function ModelPage({ remote, t, webText, lifetime, schema, workspace, det
   // 入口设置保留全部账号的并集，账号列表只展示入口允许的模型。
   const accountModels = group?.models.filter(row => !row.serviceHidden) ?? []
   const base = entry && info?.sources.find(s => s.id === entry.id)
+  const credits = base?.credits
   const profile = entry && profiles.get(entry.id)
   const pi = view?.namespaces.find(n => n.ns === piNamespace)
   const control = view?.namespaces.find(n => n.ns === section)
-  const choices = control?.value as { mediaAccountChoices?: Record<string, string>; utilityModels?: Record<string, UtilityTarget>
+  type InputField = typeof directSettings[DirectInput]
+  const choices = control?.value as Partial<Record<InputField, Record<string, boolean>>> & {
+    mediaAccountChoices?: Record<string, string>; utilityModels?: Record<string, UtilityTarget>
     responseSpeeds?: Record<string, SpeedPreference> } | undefined
-  function chooseTarget(field: 'mediaAccountChoices' | 'utilityModels' | 'responseSpeeds', key: string, value?: UtilityTarget | SpeedPreference | string) {
+  function chooseTarget(field: 'mediaAccountChoices' | 'utilityModels' | 'responseSpeeds' | InputField, key: string, value?: UtilityTarget | SpeedPreference | string | boolean) {
     if (!control) return
     void write(async () => {
       const path = [field, key]
@@ -336,9 +339,9 @@ export function ModelPage({ remote, t, webText, lifetime, schema, workspace, det
   }
   const hiddenDefault = groups.some(group => group.models.some(row => row.isDefault && (row.serviceHidden || !row.visible || row.accountEnabled === false)))
   const reset = () => { choose(''); setQuery('') }
-  function finish(id?: string, keyError?: boolean, account?: string) {
+  function finish(id?: string, keyError?: boolean, account?: string, nameError?: boolean) {
     setDialog(undefined)
-    setWriteError(keyError ? t('credentialFailure') : '')
+    setWriteError([keyError && t('credentialFailure'), nameError && t('nameFailed')].filter(Boolean).join(' '))
     if (panel === 'media') {
       void reload()
       return
@@ -346,7 +349,7 @@ export function ModelPage({ remote, t, webText, lifetime, schema, workspace, det
     if (id) {
       setQuery('')
       choose(brand(id, id).id, id, account ?? id)
-      if (!keyError && id !== planId && !account) setSaved(t('serviceSaved'))
+      if (!keyError && !nameError && id !== planId && !account) setSaved(t('serviceSaved'))
     } else {
       setQuery('')
       choose(active?.id ?? '')
@@ -538,8 +541,14 @@ export function ModelPage({ remote, t, webText, lifetime, schema, workspace, det
               setService(entry.id)
               selectAccount(entry.id, id)
             }} />
-          {(entry.id === 'open-design' || entry.id === 'open-design-account') && <p className="ov-design-credits">
-            {t('designCredits')} <a href={designCredits} target="_blank" rel="noreferrer">{t('designOffer')} ↗</a>
+          {credits && <p className="ov-design-credits">
+            {credits.shared && t('sharedCredits') + ' '}
+            {!!credits.baseOnly.length && t('baseOnlyCredits').replace('{plans}', () => credits.baseOnly.join(' / '))
+              .replace('{base}', () => credits.base) + ' '}
+            {credits.overflow === 'premium' && t('premiumOverflow') + ' '}
+            {!!credits.premiumDirect.length && t('premiumDirect').replace('{models}', () => credits.premiumDirect.join(' / ')) + ' '}
+            {(entry.id === 'open-design' || entry.id === 'open-design-account') &&
+              <a href={designCredits} target="_blank" rel="noreferrer">{t('designOffer')} ↗</a>}
           </p>}
           <EntryMedia key={'media:' + entry.id} id={entry.id} t={t} media={workspace.media} open={action => setPanel('media', action)} />
           {!preview && !isPlan && base?.id !== 'tavily' && !group.models.length && <p className="ov-missing">{t(info?.accounts.find(a => a.id === group.id)?.listingFailed ? 'catalogError' : 'notConfigured')}</p>}
@@ -561,7 +570,7 @@ export function ModelPage({ remote, t, webText, lifetime, schema, workspace, det
             const limits = base?.modelLimits && Object.hasOwn(base.modelLimits, row.id) ? base.modelLimits[row.id] : undefined
             const targetModel = expanded && view.writable && (limits && control && base
               ? serviceTarget(control, base.id + '/' + row.id, limits)
-              : profile && nativeTarget(profile, row.id))
+              : profile && nativeTarget(profile, row.id, base?.anthropicModels))
             const stored = view.reasoningDefaults?.[provider + '/' + row.id]
             const effort = savedLevel({ provider, model: row.id }, row.reasoning, view.reasoningDefaults, directory.default)
             return <div key={row.key} className="ov-item">
@@ -590,6 +599,10 @@ export function ModelPage({ remote, t, webText, lifetime, schema, workspace, det
               </div>
               {expanded && <Details key={JSON.stringify([row.key, row.isDefault, effort])} t={t}
                 catalog={directory} row={row} provider={provider}
+                inputs={control ? info?.accounts.find(a => a.id === provider)?.directInputs?.[row.id]?.map(kind => ({
+                  kind, enabled: !!choices?.[directSettings[kind]]?.[provider + '/' + row.id], writable: view.writable,
+                  change: value => chooseTarget(directSettings[kind], provider + '/' + row.id, value),
+                })) : undefined}
                 speed={control && (isPlan || entry.id === codexId) ? {
                   preference: choices?.responseSpeeds?.[provider + '/' + row.id], writable: view.writable,
                   change: value => chooseTarget('responseSpeeds', provider + '/' + row.id, value),

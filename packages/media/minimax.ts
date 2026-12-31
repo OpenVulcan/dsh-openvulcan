@@ -13,6 +13,7 @@ import type { Visibility } from '../core/catalog.ts'
 import type { Catalog, MediaEntry, Provider } from '../model-catalog/runtime.ts'
 import type { Extension } from '../toolbox/index.ts'
 import { object } from '../provider-chatgpt/protocol.ts'
+import { inputLimit } from './input.ts'
 import { imageFiles, mediaAccountChoice, mediaAccountEnabled, preferredMedia } from './access.ts'
 
 export type MiniMaxProvider = keyof typeof origins
@@ -21,16 +22,17 @@ export interface MediaSpec {
   id: string
   name: string
   action: MediaEntry['models'][number]['action']
-  billing: 'plan' | 'api'
+  billing: MediaEntry['models'][number]['billing']
 }
 type MediaCatalog = Pick<Catalog, 'provider'>
 type Params = Record<string, unknown>
 export type MiniMaxAuth = { providerId: MiniMaxProvider; account: string; origin: string; key: string }
-export const inputLimit = 16 * 1024 ** 2
+export { inputLimit }
 export const jsonLimit = 24 * 1024 ** 2
 export const resourceLimit = 128 * 1024 ** 2
 
-export const mediaKey = (provider: string, model: MediaSpec) => provider + '/media/' + model.action + '/' + model.id
+export const mediaKey = (provider: string, model: { id: string; action: import('./manifest.ts').Operation }) =>
+  provider + '/media/' + model.action + '/' + model.id
 export function mediaSpecs(
   provider: Provider | undefined,
   providerId: string,
@@ -286,7 +288,7 @@ export function publicIP(address: string) {
 
 // Provider delivery URLs are fetched without credentials and must resolve to public HTTPS addresses.
 // 资源下载不携带凭据，且只接受解析到公网地址的 HTTPS 链接。
-export async function downloadMedia(value: unknown, signal: AbortSignal, limit = resourceLimit) {
+export async function mediaAddress(value: unknown) {
   if (typeof value !== 'string') throw new Error('Missing Media delivery URL.')
   const url = URL.parse(value)
   if (
@@ -301,7 +303,11 @@ export async function downloadMedia(value: unknown, signal: AbortSignal, limit =
   const addresses = await lookup(url.hostname, { all: true })
   if (!addresses.length || addresses.some(({ address }) => !publicIP(address)))
     throw new Error('Non-public Media delivery URL.')
-  const address = addresses[0]!
+  return { url, address: addresses[0]! }
+}
+
+export async function downloadMedia(value: unknown, signal: AbortSignal, limit = resourceLimit) {
+  const { url, address } = await mediaAddress(value)
   return new Promise<Buffer>((resolve, reject) => {
     const request = get(
       url,

@@ -111,9 +111,10 @@ function useChoices({ modelDirectory: { store }, translate: t, directory, prefer
     ?.models.some(m => m.id === state.current?.model)) ?? base)
   const choices = base && (extra.length || original) ? [
     ...(source?.managed || source?.hasProfile === false ? [] : [{ id: originalId!, label: original ?? t('originalAccount'), blocked: false, ready: true }]),
-    ...extra,
+    ...extra.map(row => row.unnamed ? { ...row, label: t('originalAccount') } : row),
   ].filter(row => !flags || !state.current || modelAdmitted(flags, row.id, state.current.model, base, originalAccountId(row.id, info), originalAccountId(goSupplementId, info) === base)) : []
-  return { ...state, info, base, choices, defaults: flags?.reasoningDefaults, caption: selected?.label ?? original ?? t('originalAccount') }
+  return { ...state, info, base, choices, defaults: flags?.reasoningDefaults,
+    caption: selected?.unnamed ? t('originalAccount') : selected?.label ?? original ?? t('originalAccount') }
 }
 
 function AccountOption(props: Props & Options) {
@@ -202,7 +203,7 @@ function UsageLabel(props: Props) {
   const name = source?.name ?? groups.find(g => g.id === id)?.name ?? id
   const spec = extra && (!extra.ready || extra.blocked) ? undefined : source?.usage
   if (unboundAccount(id, info)) return null
-  const label = extra?.label ?? source?.originalLabel ??
+  const label = extra?.unnamed ? t('originalAccount') : extra?.label ?? source?.originalLabel ??
     (service === planId ? 'ChatGPT' : service === codexId ? 'Codex' : brand(service, name).name)
   return <UsageButton key={JSON.stringify([props.session, id, current.model])} id={account} store={store}
     model={current.model} spec={spec?.bar === 'off' ? undefined : spec} namespace={source?.usageNamespace}

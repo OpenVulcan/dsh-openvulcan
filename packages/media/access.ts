@@ -22,7 +22,8 @@ export function mediaAccountChoice(ctx: Context, key: string) {
 
 export function mediaDefaults(ctx: Context) {
   const preferences = ctx.get?.('openvulcanControl')?.mediaPreferences.get() ?? {}
-  return { ...nativeMediaDefaults(ctx.settings.describe({ redactSecrets: true }), ctx.get?.('textToSpeech')?.snapshot().selected),
+  const native = nativeMediaDefaults(ctx.settings.describe({ redactSecrets: true }), ctx.get?.('textToSpeech')?.snapshot().selected)
+  return { ...native, transcribe: undefined,
     ...Object.fromEntries(Object.entries(preferences).filter(([, key]) => !!key)) }
 }
 

@@ -4,10 +4,12 @@ import { detailsPath, type Directory, type LibraryRow, type ModelDetails } from 
 import { automaticWindow, windowCeiling, windowOptions, type PlanWindow } from '../provider-chatgpt/windows.ts'
 import { modelEdits, readDraft, supportedLevels, type ModelTarget, type Draft } from '../harness/model-options.ts'
 import type { SettingsPathOpView } from '@deepseek-ai/dsh-settings/types'
-import { InputTypes, Mapping } from './capabilities.tsx'
+import { InputTypes, ReasoningOptions } from './capabilities.tsx'
 import { levelName } from './levels.ts'
 import type { Translate } from './locales.ts'
 import type { SpeedPreference, SpeedOptions } from '../provider-chatgpt/contracts.ts'
+import type { DirectInput } from '../accounts/contracts.ts'
+import { inputLimit } from '../media/input.ts'
 
 export async function fetchDetails(provider: string, model: string, signal: AbortSignal): Promise<ModelDetails> {
   const response = await fetch(detailsPath, {
@@ -123,7 +125,8 @@ function ModelParameters({ options, details, t, busy, row }: {
         })}
         {target.custom && <InputTypes t={t} inherit inputs={draft.input ?? []}
           change={input => patch({ input: input.filter(v => typeof v === 'string') })} />}
-        {target.pi && <Mapping t={t} levels={levels} identity={target.api === 'google-generative-ai'}
+        {target.pi && <ReasoningOptions t={t} levels={levels} api={target.api} mode={draft.forceAdaptiveThinking}
+          changeMode={forceAdaptiveThinking => patch({ forceAdaptiveThinking })}
           value={draft.reasoningEfforts} defaults={row.reasoning?.efforts.map(e => e.id)}
           change={reasoningEfforts => patch({ reasoningEfforts })} />}
       </div>
@@ -131,7 +134,7 @@ function ModelParameters({ options, details, t, busy, row }: {
       <div className="ov-actions">
         <p>{t('sharedModel')} {target.explicitCatalog && t('explicitHint')}</p>
         <button type="button" onClick={() => setDraft(reset)} disabled={!draft.contextWindow && !draft.maxTokens &&
-          !draft.input?.length && draft.reasoningEfforts === undefined}>{t('resetModel')}</button>
+          !draft.input?.length && draft.reasoningEfforts === undefined && draft.forceAdaptiveThinking === undefined}>{t('resetModel')}</button>
         <button type="submit" className="ov-primary" disabled={!ops?.length}>{t('saveModel')}</button>
       </div>
     </fieldset>
@@ -143,6 +146,7 @@ interface Props {
   node?: DefaultNode
   windowSetting?: WindowSetting
   speed?: SpeedSetting
+  inputs?: { kind: DirectInput; enabled: boolean; writable: boolean; change(value: boolean): void }[]
   t: Translate
   catalog: Directory
   row: LibraryRow
@@ -154,7 +158,9 @@ interface Props {
   onSave(effort?: string): void
 }
 
-export function Details({ t, catalog, row, provider, effort, stored, editable, busy, onSave, windowSetting, speed, options, node }: Props) {
+const inputLabels = { audio: 'audioInput', file: 'pdfInput', video: 'videoInput' } as const
+
+export function Details({ t, catalog, row, provider, effort, stored, editable, busy, onSave, windowSetting, speed, inputs, options, node }: Props) {
   const [details, setDetails] = useState<ModelDetails>()
   const [failed, setFailed] = useState(false)
   const [retry, setRetry] = useState(0)
@@ -187,7 +193,8 @@ export function Details({ t, catalog, row, provider, effort, stored, editable, b
           </div>}
           {details.defaultMaxTokens != null && <div><dt>{t('output')}</dt><dd>{details.defaultMaxTokens.toLocaleString()}</dd></div>}
           {!!details.input?.length && <div><dt>{t('inputs')}</dt><dd>{details.input.map(input =>
-            input === 'image' || input === 'text' ? t(input) : input).join(' · ')}</dd></div>}
+            input === 'audio' || input === 'video' || input === 'file' ? t(inputLabels[input]) :
+              input === 'image' || input === 'text' ? t(input) : input).join(' · ')}</dd></div>}
         </dl>
         <code>{row.key}</code>
       </div>
@@ -195,6 +202,14 @@ export function Details({ t, catalog, row, provider, effort, stored, editable, b
         options={options} details={details} t={t} busy={busy} row={row} />}
       {node && !!details.contextWindow && <DefaultPicker setting={node} limit={details.contextWindow} t={t} />}
       <div className="ov-preferences">
+        {!!inputs?.length && <div className="ov-window">
+          <div className="ov-actions">{inputs.map(input => <label key={input.kind}>
+            <input type="checkbox" className="vk-check" data-direct-input={input.kind} checked={input.enabled}
+              disabled={!input.writable || busy} onChange={e => input.change(e.target.checked)} />
+            {t(inputLabels[input.kind])}{input.kind === 'audio' && ' (WAV / MP3)'}
+          </label>)}</div>
+          <p>{t('directInputHint')} · {inputLimit / 1024 ** 2} MiB</p>
+        </div>}
         {speed && <SpeedPicker provider={provider} model={row.id} setting={speed} t={t} busy={busy} />}
         {windowSetting && <WindowPicker setting={windowSetting} t={t} busy={busy} />}
         {(!!choices.length || editable) && <div>

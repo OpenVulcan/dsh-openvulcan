@@ -10,7 +10,7 @@ import type { MediaModel } from '../media/catalog.ts'
 import { aiSelected, nativeMediaKey, needsAiSelection } from '../media/selection.ts'
 import type { Snapshot } from '../harness/settings.ts'
 import { SearchIcon } from './library.tsx'
-import { designCredits, designPromotions } from '../media/design-plans.ts'
+import { designCredits, formatLimits } from '../media/design-plans.ts'
 import { mediaGroups, mediaLabels, mediaTree, type MediaNode } from './media-tree.ts'
 import type { Translate } from './locales.ts'
 
@@ -45,12 +45,13 @@ function ModelInfo({ model, t }: { model: MediaModel; t: Translate }) {
   const price = model.pricing
   return <div className="ov-media-info">
     <span>{model.id}</span>
-    {model.design && <span>· {model.design.resolutions.join(' / ')}
-      {model.design.duration && ' · ' + model.design.duration.join('–') + 's'}</span>}
-    {model.design?.promotion && <details>
+    {model.unverified && <span>· {t('mediaUnverified')}</span>}
+    {model.generation && <span>· {model.generation.resolutions.join(' / ')}
+      {model.generation.duration && ' · ' + [...new Set(model.generation.duration)].join('–') + 's'}</span>}
+    {model.generation?.limits && <details>
       <summary>{t('designOffer')}</summary>
-      <span>{designPromotions[model.design.promotion]} · {t('designCharges')} </span>
-      <a href={designCredits} target="_blank" rel="noreferrer">OpenDesign ↗</a>
+      <span>{formatLimits(model.generation.limits)} · {t('designCharges')} </span>
+      {model.designOffer && <a href={designCredits} target="_blank" rel="noreferrer">OpenDesign ↗</a>}
     </details>}
     {model.local && <span>· {model.local.label} · {model.local.id}</span>}
     {model.local?.usdPerCall !== undefined && <span>· ${model.local.usdPerCall} / {t('perCall')}</span>}
@@ -101,7 +102,8 @@ export function EntryMedia({ t, media, id, open }: Pick<Props, 't' | 'media'> & 
           <MediaFeatures model={model} t={t} />
           <span className="ov-entry-purpose">{t(mediaLabels[action])}</span>
           <strong>{model.name}{model.local && ' · ' + model.local.label}
-            {model.design && <small> · {model.design.resolutions.join(' / ')}</small>}</strong>
+            {model.unverified && <small> · {t('mediaUnverified')}</small>}
+            {model.generation && <small> · {model.generation.resolutions.join(' / ')}</small>}</strong>
           {model.unavailable && <small>{t('inactive')}</small>}
           <span aria-hidden="true">›</span>
         </button>
@@ -136,7 +138,8 @@ export function MediaManager({ t, media, view, busy, web, speech, transcription,
     !node.providers.some(p => p.models.some(m => m.key === key)))
   const candidates = node.providers.flatMap(provider => provider.models.filter(m => !m.unavailable &&
     needsAiSelection(provider.id, active, m.local))
-    .map(m => ({ key: m.key, label: [provider.name, m.name, m.local?.label, m.local?.id].filter(Boolean).join(' · ') })))
+    .map(m => ({ key: m.key, label: [provider.name, m.name, m.local?.label, m.local?.id,
+      m.unverified && t('mediaUnverified')].filter(Boolean).join(' · ') })))
   const checked = (key: string) => aiSelected(key, active, view.mediaExcluded, view.mediaPreferences)
   const included = candidates.filter(m => checked(m.key)).length
   const term = query.trim().toLowerCase()
@@ -203,6 +206,8 @@ export function MediaManager({ t, media, view, busy, web, speech, transcription,
               ? t('availableMedia') + ' ' + node.available + ' / ' + node.total
               : t('selectionCount').replace('{count}', included + ' / ' + candidates.length)}</span>}
           </div>
+          {active === 'transcribe' && <p>{t('transcribeHint')}</p>}
+          {active === 'audio_read' && <p>{t('externalAudioHint')}</p>}
           {webNode &&
             <WebProviders settings={web} kind={active} disabled={locked} t={t} />}
           {legacySpeech && <p role="status">{t('reselectMiniMaxVoice')}</p>}
@@ -255,6 +260,8 @@ export function MediaManager({ t, media, view, busy, web, speech, transcription,
                 <div className="ov-media-name">
                   <span className="ov-media-brand">{provider.name}</span>
                   <strong>{model.name}</strong>
+                  {model.operation === 'video_gen' && model.inputFormats && <Modality icon="image" label={t('imageIn')} />}
+                  {model.inputFormats?.map(format => <span className="ov-badge" key={format}>{format.toUpperCase()}</span>)}
                   {model.local && <span className="ov-badge">{t('localManifest')}</span>}
                   {(model.billing === 'plan' || model.billing === 'both') && <span className="ov-badge">{t('mediaPlan')}</span>}
                   {(model.billing === 'api' || model.billing === 'both') && <span className="ov-badge">{t('mediaApi')}</span>}
@@ -276,7 +283,9 @@ export function MediaManager({ t, media, view, busy, web, speech, transcription,
                 : <button type="button" className="ov-connect" data-connect={provider.id}
                   disabled={locked || !connect(provider.id)} onClick={connect(provider.id)}>
                   ＋ {t('addAccount')}</button>
-                : (preferred || native) === key && <span className="ov-badge">{t('preferredMedia')}</span>}
+                : active === 'transcribe' && !needsAiSelection(provider.id, active, model.local)
+                  ? <span className="ov-badge">{t('transcriptionProvider')}</span>
+                  : (preferred || (active !== 'transcribe' && native)) === key && <span className="ov-badge">{t('preferredMedia')}</span>}
             </div>)}
         </>}
         {editor && <MediaManifest action={active} t={t} close={() => setEditor(false)} saved={() => {

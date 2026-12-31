@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { studioOrigin } from '../accounts/studio.ts'
-import { accountPath, platformId, isStepPlan, type AccountDirectory, type AccountRow, type AccountSource, type Challenge } from '../accounts/contracts.ts'
+import { accountPath, canOmitName, platformId, isStepPlan, type AccountDirectory, type AccountRow, type AccountSource, type Challenge } from '../accounts/contracts.ts'
 import { commitProfile, removeProfile, type ModelRemote, type Profile } from '../harness/providers.ts'
 import { planId } from '../provider-chatgpt/contracts.ts'
 import type { Translate } from './locales.ts'
@@ -220,6 +220,7 @@ function AccountCard({ entry, info, base, current, disabled, title, profile, rem
   const id = group.id
   const row = info?.accounts.find(a => a.id === id)
   const original = id === base?.id
+  const optional = base && info && canOmitName(base, info.accounts, id)
   const selected = current === id
   const chat = entry.id === planId && !row?.blocked
   const [editor, setEditor] = useState<Editor>()
@@ -268,7 +269,7 @@ function AccountCard({ entry, info, base, current, disabled, title, profile, rem
     setError(false)
     try {
       if (editor === 'rename') {
-        const value = reset ? null : draft.trim()
+        const value = reset || (optional && !draft.trim()) ? null : draft.trim()
         saved(await accounts(row ? { action: 'rename', id, label: value } : {
           action: 'name-original', provider: id, binding: base!.binding, previous: label ?? null, label: value,
         }))
@@ -368,16 +369,17 @@ function AccountCard({ entry, info, base, current, disabled, title, profile, rem
       </> : (editor === 'rename' || (acceptsKey && !info?.challenge)) &&
         <form className="ov-name-editor" onSubmit={e => { e.preventDefault(); void confirm() }}>
           <label>{t(editor === 'rename' ? 'accountLabel' : 'editKey')}
-            <input autoComplete="off" required type={editor === 'rename' ? 'text' : 'password'} value={draft}
+            <input autoComplete="off" required={editor !== 'rename' || !optional} type={editor === 'rename' ? 'text' : 'password'} value={draft}
+              placeholder={editor === 'rename' && optional ? t('optionalAccount') : undefined}
               maxLength={editor === 'rename' ? 48 : undefined} disabled={locked}
               onKeyDown={e => { if (e.key === 'Enter' && e.nativeEvent.isComposing) e.preventDefault() }}
               onChange={e => { edit(e.target.value); setError(false) }} />
           </label>
           <div className="ov-actions">
-            {editor === 'rename' && original && label && <button type="button" disabled={locked}
+            {editor === 'rename' && original && label && (!base?.custom || optional) && <button type="button" disabled={locked}
               onClick={() => void confirm(true)}>{t('resetName')}</button>}
             <button type="button" disabled={locked} onClick={() => open()}>{t('cancel')}</button>
-            <button type="submit" className="ov-primary" disabled={locked || !draft.trim()}>{t('accountSave')}</button>
+            <button type="submit" className="ov-primary" disabled={locked || (!draft.trim() && !(editor === 'rename' && optional && label))}>{t('accountSave')}</button>
           </div>
         </form>}
       {error && <p role="alert">{t(editor === 'rename' ? 'nameFailed' : 'accountFail')}</p>}

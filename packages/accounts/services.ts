@@ -1,7 +1,7 @@
 import type { ServiceLimit } from './contracts.ts'
 import type { Provider } from '@earendil-works/pi-ai'
 import type { PiAiProviderProfile, ResolvedPiAiProviderProfile } from '@deepseek-ai/dsh-llm-pi-ai'
-import type { Catalog, ModelSpec, ModelApi } from '../model-catalog/runtime.ts'
+import type { Catalog, ModelSpec, ModelApi, PlanPolicy } from '../model-catalog/runtime.ts'
 import { resolveProfiles } from './resolver.mjs'
 import { designBase, designLogin, requireDesignModel } from './open-design.ts'
 import { studioId, studioPath } from './studio.ts'
@@ -25,7 +25,10 @@ const services: Service[] = [
   { owner: 'tavily', id: 'tavily', name: 'Tavily', baseURL: 'https://api.tavily.com', apis: [] },
   { owner: 'tokenrhythm', id: 'tokenrhythm', name: 'Token Rhythm · 基元律动', baseURL: 'https://tokenrhythm.studio/v1', apis: [chat] },
 ]
-export type Gateway = Service & { models: (ModelSpec & { effortOverride?: ServiceLimit['reasoningEfforts'] })[] }
+export type Gateway = Service & { credits?: PlanPolicy['credits']; models: (ModelSpec & {
+  effortOverride?: ServiceLimit['reasoningEfforts']
+  forceAdaptiveThinking?: boolean
+})[] }
 
 export function gateways(catalog: Pick<Catalog, 'info'>) {
   const docs = new Map(catalog.info().providers.map(p => [p.id, p.installed]))
@@ -35,7 +38,7 @@ export function gateways(catalog: Pick<Catalog, 'info'>) {
     const entry = doc.entries.find(e => e.binding.kind === 'plugin' && e.protocol === 'pi-ai.v1' &&
       e.binding.providerId === (service.entry ?? service.id))
     if (!entry && !(service.id === 'tavily' && doc.usage?.some(u => u.providerId === service.id))) return []
-    return [{ ...service, models: entry?.models ?? [] }]
+    return [{ ...service, credits: doc.plans?.credits, models: entry?.models ?? [] }]
   })
 }
 
@@ -49,17 +52,22 @@ export function withLimits(service: Gateway, limits: Record<string, ServiceLimit
     const contextWindow = Math.min(limit.contextWindow ?? model.contextWindow, model.maxContextWindow)
     const maxOutputTokens = limit.maxTokens === undefined ? model.maxOutputTokens
       : Math.min(limit.maxTokens, model.maxOutputTokens ?? model.maxContextWindow)
-    return { ...model, contextWindow, maxOutputTokens, ...(limit.reasoningEfforts !== undefined && { effortOverride: limit.reasoningEfforts }) }
+    return { ...model, contextWindow, maxOutputTokens,
+      ...(limit.reasoningEfforts !== undefined && { effortOverride: limit.reasoningEfforts }),
+      ...(model.api === messages && limit.forceAdaptiveThinking !== undefined && { forceAdaptiveThinking: limit.forceAdaptiveThinking }) }
   }) }
 }
 
-function fields(m: Gateway['models'][number], adaptive: boolean) {
+function fields(m: Gateway['models'][number]) {
   const item: NonNullable<PiAiProviderProfile['models']>[number] = {
     id: m.id, name: m.name, input: m.input, contextWindow: m.contextWindow,
     reasoningEfforts: m.effortOverride ?? (m.reasoningEfforts.length ?
       Object.fromEntries(m.reasoningEfforts.map(e => [e === 'none' ? 'off' : e, e])) : false),
   }
-  if (adaptive) item.compat = { forceAdaptiveThinking: true }
+  const thinking = m.capabilities?.thinking
+  if (m.api === messages && (thinking || m.forceAdaptiveThinking !== undefined)) {
+    item.compat = { forceAdaptiveThinking: m.forceAdaptiveThinking ?? (thinking === 'adaptive') }
+  }
   if (m.maxOutputTokens) item.maxTokens = m.maxOutputTokens
   return item
 }
@@ -79,8 +87,7 @@ export function compileGateway(service: Gateway) {
     const baseURL = service.id === 'opencode-go'
       ? service.baseURL + (api === messages ? '/anthropic' : api === 'google-generative-ai' ? '/google/v1beta' : '/openai/v1')
       : api === messages ? service.baseURL.replace(/\/v1$/, '') : service.baseURL
-    const adaptive = service.owner === 'open-design' && api === messages
-    const channel = resolveProfiles({ [key]: { baseURL, api, models: bucket.map(m => fields(m, adaptive)) } }).get(key)
+    const channel = resolveProfiles({ [key]: { baseURL, api, models: bucket.map(fields) } }).get(key)
     const impl = channel?.piProvider
     if (!channel || !impl || channel.catalogError || channel.modelErrors.size) throw new Error('Invalid service protocol.')
     first ??= channel

@@ -8,8 +8,11 @@ import { actionFilter } from './list.ts'
 import { applyManifest, localInfo, localRoutes } from './local.ts'
 import { stepRoutes } from './stepfun.ts'
 import { qwenRoutes } from './qwen.ts'
-import { designPromotions } from './design-plans.ts'
+import { formatLimits } from './design-plans.ts'
 import { designRoutes } from './open-design.ts'
+import { allowsFirstFrame } from './design-video.ts'
+import { inputLimit } from './minimax.ts'
+import { referenceLimit } from './design-images.ts'
 import { rhythmRoutes } from './tokenrhythm.ts'
 import { dispatch } from './dispatch.ts'
 import { example, operations, fileTypes, parseManifest } from './manifest.ts'
@@ -89,13 +92,23 @@ export function mediaSkills(ctx: Context, catalog: Pick<Catalog, 'info'>, flags:
       const action = actionFilter(params)
       const defaults = mediaDefaults(ctx)
       const routes = (await enabled()).filter(({ rule }) => !action || rule.action === action)
-      return { policy, routes: routes.map(({ rule, account, key, design }) => ({
+      return { policy, routes: routes.map(({ rule, account, key, design, designImage, designVideo, designAudio, designFormats, designVideoRead, unverified }) => ({
         ...(defaults[rule.action] === key && { preferred: true }),
         id: rule.id, provider: rule.provider, account: rule.account, label: account!.label,
         action: rule.action, model: rule.model, name: rule.name, prompt: JSON.stringify(rule.body).includes('"$prompt"'),
         file: rule.file?.format ?? null, output: rule.result.format ?? null, options: rule.options ?? {},
-        ...(design && { billing: 'OpenDesign shared credits. Do not assume free generation. Higher specifications may incur charges.',
-          ...(design.promotion && { promotionalCaps: designPromotions[design.promotion] }) }),
+        ...(designAudio && { inputFormats: designFormats, maxInputBytes: inputLimit, api: designAudio, unverified,
+          billing: 'OpenDesign audio requests may consume credits. Check the selected account before submitting.' }),
+        ...(designVideoRead && { inputFormats: ['mp4'], maxInputBytes: inputLimit, api: 'openai-completions',
+          billing: 'OpenDesign video analysis may consume credits. Use native input when available.' }),
+        ...(design && rule.poll?.job === 'task_id' && { resume: 'Use only id, task_id and output to retrieve a submitted task. Keep the same account, model and file format.' }),
+        ...(allowsFirstFrame(design, designVideo) && { optionalFile: { role: 'first_frame', formats: ['png','jpg'], maxBytes: referenceLimit,
+          instruction: 'For image-to-video pass a single first frame as file and omit options.ratio.' } }),
+        ...(designImage && { generateProfiles: designImage.generations,
+          outputFormats: designImage.formats.length ? designImage.formats : ['png'],
+          ...(designImage.edits && { editProfiles: designImage.edits, optionalFile: { formats: ['png','jpg','webp'], maxBytes: referenceLimit } }) }),
+        ...(design && { billing: 'OpenDesign credits may apply. Do not assume free generation. Higher specifications may incur charges.',
+          ...(design.limits && { promotionalCaps: formatLimits(design.limits) }) }),
         usdPerCall: rule.usdPerCall ?? null,
       })) }
     },

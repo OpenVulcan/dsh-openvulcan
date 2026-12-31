@@ -1,5 +1,6 @@
 import { deepSeekDirectory } from './deepseek-directory.ts'
 import { designKey, designGrants, designGranted, type DesignGrants } from './open-design.ts'
+import { designModalities, attachmentOptionsForRequest } from './attachment-input.ts'
 import { createHash } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import { credentialKey, credentialRef, isCredentialRefName } from '@deepseek-ai/dsh-credentials'
@@ -27,6 +28,18 @@ import { resolveProfiles } from './resolver.mjs'
 import { officialId, platformId, PlatformLogin } from './deepseek.ts'
 
 const builtins = new Map(builtinProviders().map(provider => [provider.id as string, provider]))
+// A mixed native route inherits the protocol by model ID. Only a uniform catalog supplies a route default.
+// 混合协议入口按模型 ID 继承，只有协议一致的内置目录才会为新模型提供默认协议。
+const anthropicModels = new Map<string, AccountSource['anthropicModels']>()
+function nativeAnthropicModels(provider: Provider) {
+  if (!anthropicModels.has(provider.id)) {
+    const models = provider.getModels()
+    const ids = models.filter(m => m.api === 'anthropic-messages').map(m => m.id)
+    anthropicModels.set(provider.id, !ids.length ? undefined : ids.length === models.length ? 'all' : ids)
+  }
+  return anthropicModels.get(provider.id)
+}
+
 export interface Source extends AccountSource {
   automaticCatalog?: true
   usage?: UsageSpec
@@ -101,6 +114,8 @@ export function sources(ctx: Context, catalog?: Pick<Catalog, 'info'>): Source[]
       ? nativeSupplement(owner, signed.models, native, config, additions?.[id] ?? []) : undefined
     const supplement = service?.models.length ? service : undefined
     result.push({ id, name, endpoint, binding, config, usage, reference, supplement, legacyBinding,
+      anthropicModels: native && nativeAnthropicModels(native),
+      custom: route.declared === true ? true : undefined,
       tokenPlan: tokenPlan ? true : undefined,
       automaticCatalog: owner ? true : undefined,
       modelApis: service?.apis,
@@ -268,14 +283,17 @@ export function nativeAccount(ctx: Context, row: Profile, source: Source, store:
   const extensions = new Set(extra?.piProvider.getModels().map(m => m.id))
   const route = (model: string) => extra && extensions.has(model) ? extra.piProvider : base
   const models = [...base.getModels(), ...extra?.piProvider.getModels() ?? []].map(m => ({ ...m, provider: id }))
+  const designModels = source.gateway?.owner === 'open-design'
+    ? new Map(source.gateway.models.map(m => [m.id, m])) : undefined
   const provider: Provider = {
     id, name: displayName, baseUrl: base.baseUrl, getModels: () => models,
     auth: source.deviceLogin && isMiniMax(row.provider) ? { ...base.auth, oauth: miniMaxLogin(row.provider) } : base.auth,
     stream: (model, context, options) => route(model.id).stream({ ...model, provider: row.provider }, context, options),
     streamSimple: (model, context, options) => {
       signal.throwIfAborted()
-      return route(model.id).streamSimple({ ...model, provider: row.provider }, context, { ...options,
-        signal: options?.signal ? AbortSignal.any([options.signal, signal]) : signal })
+      const scoped = { ...options, signal: options?.signal ? AbortSignal.any([options.signal, signal]) : signal }
+      return route(model.id).streamSimple({ ...model, provider: row.provider }, context,
+        designModels ? attachmentOptionsForRequest(ctx, id, model, scoped, designModels.get(model.id)) : scoped)
     },
   }
   const routes = new Map([[id, { ...resolved, provider: id, displayName, piProvider: provider,
@@ -287,7 +305,7 @@ export function nativeAccount(ctx: Context, row: Profile, source: Source, store:
     prepareHeaders: (request, headers) => ctx.waterfall('llm-pi-ai/request-headers', request, headers, () => headers),
     ...attachmentOptions(ctx),
   })
-  if (source.gateway?.owner === 'open-design') {
+  if (designModels) {
     const listing = async () => recorded ? recorded() : designGrants(designKey(await requireCredential()))
     const list = adapter.listModels.bind(adapter)
     const resolve = adapter.resolveModel.bind(adapter)
@@ -297,7 +315,9 @@ export function nativeAccount(ctx: Context, row: Profile, source: Source, store:
       if (!offered.length) return []
       const grants = await listing()
       signal.throwIfAborted()
-      return offered.filter(model => grants?.models.get(model.id) === 'chat')
+      if (!grants) return []
+      return offered.filter(model => designGranted(grants, model.id, 'chat')).map(m =>
+        designModalities(ctx, id, m.id, m, grants, designModels.get(m.id)))
     }
     const admit = async (model: string, executing = false) => {
       const grants = executing ? await designGrants(designKey(await requireCredential())) : await listing()
@@ -306,12 +326,13 @@ export function nativeAccount(ctx: Context, row: Profile, source: Source, store:
       return grants
     }
     adapter.resolveModel = async (provider, model, stop) => {
-      await admit(model)
-      return resolve(provider, model, stop)
+      const grants = await admit(model)
+      return designModalities(ctx, id, model, await resolve(provider, model, stop), grants, designModels.get(model))
     }
     adapter.prepareCall = async (provider, model, stop) => {
-      await admit(model, true)
-      return prepare(provider, model, stop)
+      const grants = await admit(model, true)
+      const call = await prepare(provider, model, stop)
+      return { ...call, model: designModalities(ctx, id, model, call.model, grants, designModels.get(model)) }
     }
   }
   return { adapter, provider }

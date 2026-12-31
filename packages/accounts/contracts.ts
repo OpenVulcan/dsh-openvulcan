@@ -1,5 +1,5 @@
 import type { PlanModel } from '../provider-chatgpt/contracts.ts'
-import type { ModelApi, UsageSpec } from '../model-catalog/runtime.ts'
+import type { ModelApi, PlanPolicy, UsageSpec } from '../model-catalog/runtime.ts'
 
 export const isStepPlan = (id: string) => id === 'stepfun-plan-cn' || id === 'stepfun-plan-global'
 export const accountPath = '/api/openvulcan/accounts'
@@ -86,8 +86,10 @@ export interface Quota {
 }
 export const directInputs = ['audio', 'file', 'video'] as const
 export type DirectInput = typeof directInputs[number]
+export const directSettings = { audio: 'nativeAudio', file: 'nativePdf', video: 'nativeVideo' } as const
 
 export interface AccountRow {
+  unnamed?: true
   id: string
   provider: string
   label: string
@@ -96,6 +98,7 @@ export interface AccountRow {
   blocked: boolean
   hasKey?: boolean
   offeredModels?: string[]
+  directInputs?: Record<string, DirectInput[]>
   listingFailed?: boolean
   planModels?: Omit<PlanModel, 'spec'>[]
 }
@@ -103,9 +106,13 @@ export const serviceLevels = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'
 export type ServiceLimit = {
   contextWindow?: number
   maxTokens?: number
+  forceAdaptiveThinking?: boolean
   reasoningEfforts?: false | Partial<Record<typeof serviceLevels[number], string | null>>
 }
 export interface AccountSource {
+  credits?: PlanPolicy['credits']
+  custom?: true
+  anthropicModels?: 'all' | string[]
   tokenPlan?: true
   modelApis?: ModelApi[]
   modelLimits?: Record<string, { contextWindow: number; maxTokens?: number; api?: ModelApi }>
@@ -125,6 +132,12 @@ export interface AccountSource {
   interactive: boolean
   usage?: AccountUsageSpec
   usageNamespace?: string
+}
+
+export function canOmitName(source: Pick<AccountSource, 'custom' | 'originalLabel' | 'id'>,
+  rows: readonly Pick<AccountRow, 'id' | 'provider' | 'unnamed'>[], editing?: string) {
+  return !!source.custom && (editing === source.id || !!source.originalLabel) &&
+    !rows.some(row => row.provider === source.id && row.id !== editing && row.unnamed)
 }
 
 // Only offer the sign-in method supported by this route. Manual keys and

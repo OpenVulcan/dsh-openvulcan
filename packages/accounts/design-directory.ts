@@ -1,3 +1,4 @@
+import { generationInfo } from '../media/design-plans.ts'
 import type { Catalog } from '../model-catalog/runtime.ts'
 import { designMedia, restoreDesignMedia } from '../media/design-images.ts'
 import { object } from '../provider-chatgpt/protocol.ts'
@@ -6,7 +7,8 @@ import { designGrants, designKey, restoreDesign, serializeDesign } from './open-
 
 export function designMediaModels(catalog: Pick<Catalog, 'info'>) {
   const doc = catalog.info().providers.find(p => p.id === 'open-design')?.installed
-  return doc?.media?.find(entry => entry.providerId === 'open-design')?.models ?? []
+  const models = doc?.media?.find(entry => entry.providerId === 'open-design')?.models ?? []
+  return models.map(model => ({ ...model, generation: generationInfo(doc, model) }))
 }
 
 // This is the account's recorded list, distinct from the request-time authorization check.
@@ -22,7 +24,7 @@ export async function designDirectory(store: Parameters<typeof accountListing>[0
   const saved = recorded(snapshot.listing)
   if (!refresh && snapshot.listing !== undefined) return { ...saved, failed: !saved.grants }
   const grants = await designGrants(key, refresh)
-  const hasMedia = grants && mediaModels.some(m => m.design &&
+  const hasMedia = grants && mediaModels.some(m => m.generation &&
     grants.models.get(m.id) === (m.action === 'image_gen' ? 'image' : 'video'))
   const fresh = hasMedia ? await designMedia(key, refresh) : undefined
   const media = fresh ?? saved.media

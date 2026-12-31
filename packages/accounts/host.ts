@@ -6,12 +6,13 @@ import { planListing } from '../provider-chatgpt/adapter.ts'
 import { loginLifetime, type PlanAccount } from '../provider-chatgpt/account.ts'
 import { planId } from '../provider-chatgpt/contracts.ts'
 import { object } from '../provider-chatgpt/protocol.ts'
-import { codexId, goSupplementId, supplementOwners, accountPath, usagePath, platformUsage, qwenPersonal, qwenUsage, signInMethod, type AccountDirectory } from './contracts.ts'
+import { canOmitName, codexId, goSupplementId, supplementOwners, accountPath, usagePath, platformUsage, qwenPersonal, qwenUsage, signInMethod, type AccountDirectory } from './contracts.ts'
 import type { Catalog } from '../model-catalog/runtime.ts'
 import { accountUsage, qwenBinding, UsageLoginRequired } from './usage.ts'
 import { authorizeQwen, queryQwen, qwenKey, QwenGrantExpired, QwenPlanMissing, QwenUsage } from './qianwen.ts'
 import { designDirectory, designMediaModels } from './design-directory.ts'
-import { designGranted } from './open-design.ts'
+import { designGranted, designInputs } from './open-design.ts'
+import { installAttachmentInput } from './attachment-input.ts'
 import { withLimits } from './services.ts'
 import { accountProfile, linkedNativeStore, nativeAccount, sources, type Source } from './native.ts'
 import { ProviderLogin } from './login.ts'
@@ -35,6 +36,7 @@ interface PlanRoute { plan: PlanAccount; activate(): void; dispose(): void }
 export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row: Profile, firstGrant?: () => Promise<void>) => PlanRoute,
   flags: () => Visibility, primary: PlanAccount) {
   const mounted = new Map<string, Mounted>()
+  installAttachmentInput(ctx)
   const nativeSpeed = installCodexSpeed(ctx)
   const pending = new Map<string, { owner: string; route: PlanRoute; timer: NodeJS.Timeout }>()
   function release(id: string, keep = false) {
@@ -70,8 +72,9 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
     const snapshot = JSON.stringify([source.config, source.gateway, source.supplement, source.reference, row.binding, row.workspaceId])
     const previous = mounted.get(row.id)
     if (previous?.snapshot === snapshot) {
-      if (previous.profile.label !== row.label) {
+      if (previous.profile.label !== row.label || previous.profile.unnamed !== row.unnamed) {
         previous.profile.label = row.label
+        previous.profile.unnamed = row.unnamed
         notify(row.id)
       }
       return
@@ -152,12 +155,23 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
     if (body.action !== 'status' && !ctx.settings.writable) throw new Error('Read-only profile.')
     const target = rows.find(row => row.id === body.id)
     const name = (provider: string, except?: string) => uniqueName(rows, names, provider, body.label, except)
+    // Keep a nonempty stored label for older clients. Only the marker identifies an unnamed account.
+    // 旧客户端要求存储名称非空。用标记区分未命名账号，不依赖界面语言。
+    const optionalName = (provider: string, except?: string) => {
+      if (body.label !== null) return name(provider, except)
+      const source = available.find(s => s.id === provider)
+      if (!source || !canOmitName({ ...source, originalLabel: names.get(provider) }, rows, except)) {
+        throw new Error('Account name required.')
+      }
+      return uniqueName(rows, names, provider, 'Unnamed account', except)
+    }
     switch (body.action) {
       case 'status': break
       case 'name-original': {
         const source = available.find(s => s.id === body.provider && s.binding === body.binding)
         if (!source || source.managed || body.id !== undefined || body.key !== undefined ||
           (names.get(source.id) ?? null) !== body.previous) throw new Error('Original account changed.')
+        if (source.custom && body.label === null && !canOmitName(source, rows, source.id)) throw new Error('Account name required.')
         const next = await setOriginalName(store, source, body.label === null ? null : name(source.id, source.id))
         if (next) names.set(source.id, next)
         else names.delete(source.id)
@@ -233,7 +247,8 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
           break
         }
         if (!value?.ok) throw new Error('Missing API key.')
-        const row = newProfile(source.id, source.binding, name(source.id))
+        const row = newProfile(source.id, source.binding, optionalName(source.id))
+        if (body.label === null) row.unnamed = true
         if (source.gateway?.owner === studioId) row.workspaceId = studioWorkspace(body.workspaceId)
         await saveNew(store, row, { type: 'api_key', key: value.value })
         try { mount(row, source) }
@@ -266,7 +281,7 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
       }
       case 'rename': {
         if (!target) throw new Error('Unknown account.')
-        const next = await rename(store, target, name(target.provider, target.id))
+        const next = await rename(store, target, optionalName(target.provider, target.id), body.label === null)
         rows.splice(rows.indexOf(target), 1, next)
         reconcile(rows, available)
         break
@@ -347,6 +362,7 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
     return {
       sources: available.map(({ gateway, supplement, automaticCatalog: _automatic, legacyBinding: _legacy, config: _config, mediaBase: _base, reference: _ref, environment: _env, ...source }) =>
         ({ ...source,
+          credits: gateway?.credits,
           usage: source.id === platformId ? platformUsage : qwenPersonal(source) ? qwenUsage : source.usage,
           modelLimits: (gateway ?? supplement) && Object.fromEntries((gateway ?? supplement)!.models.map(m =>
             [m.id, { contextWindow: m.maxContextWindow, maxTokens: m.maxOutputTokens, api: m.api }])),
@@ -364,9 +380,10 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
         const snapshot = design?.owner === 'open-design' && ready
           ? await designDirectory(store, row, designMediaModels(catalog)).catch(() => undefined) : undefined
         const offered = snapshot?.grants
-        return { id: row.id, provider: row.provider, label: row.label, workspaceId: row.workspaceId,
+        return { id: row.id, provider: row.provider, label: row.label, unnamed: row.unnamed, workspaceId: row.workspaceId,
           ...(design?.owner === 'open-design' && {
             offeredModels: design.models.filter(m => designGranted(offered, m.id, 'chat')).map(m => m.id),
+            directInputs: Object.fromEntries(design.models.map(m => [m.id, designInputs(offered, m)])),
             listingFailed: ready && !offered,
           }),
           ready, blocked: !item, planModels, hasKey: auth?.type === 'api_key' }

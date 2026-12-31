@@ -81,6 +81,22 @@ test('adding and removing models only writes the selected entry under the contro
   })))
 })
 
+test('new Anthropic models store a mode with their mapping, other protocols never receive it', async () => {
+  const { remote, view, writes } = session()
+  const model: Addition = { ...local, api: 'anthropic-messages' }
+  const settings = { id: model.id, value: { high: 'high' }, forceAdaptiveThinking: false }
+  await saveAdditions(remote, view, 'gateway', [model], settings)
+  const path = ['serviceLimits', 'gateway/' + model.id]
+  assert.deepEqual(writes.flatMap(w => w.ops), [
+    { op: 'set', path: ['additionalModels', 'gateway'], value: [model] },
+    { op: 'set', path: [...path, 'reasoningEfforts'], value: settings.value },
+    { op: 'set', path: [...path, 'forceAdaptiveThinking'], value: false },
+  ])
+  assert.equal(writes.length, 1)
+  await saveAdditions(remote, view, service, [local], settings)
+  assert(!writes.at(-1)!.ops.some(op => op.path.includes('forceAdaptiveThinking')))
+})
+
 test('a stale edit is not replayed and a native profile is never a write target', async () => {
   const { remote, view, writes } = session(true)
   await assert.rejects(saveAdditions(remote, { ...view, ns: 'llm-pi-ai' }, service, [local]))

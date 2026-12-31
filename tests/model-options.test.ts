@@ -71,6 +71,44 @@ test('custom inputs and effort mapping preserve unrelated fields, a stale index 
   assert.equal(calls, 1)
 })
 
+test('Anthropic thinking is per model, reversible, and preserves sibling compatibility flags', () => {
+  const compat = { supportsLongCacheRetention: true, forceAdaptiveThinking: true }
+  const models: Fields[] = [{ id: 'other' }, { id: 'chosen', compat }]
+  const profile = source('custom', { api: 'anthropic-messages', models }, true)
+  const chosen = nativeTarget(profile, 'chosen')!
+  const draft = readDraft(chosen)
+  assert.equal(draft.forceAdaptiveThinking, true)
+  assert.equal(readDraft(nativeTarget(profile, 'other')!).forceAdaptiveThinking, undefined)
+  for (const forceAdaptiveThinking of [false, undefined]) {
+    assert.deepEqual(modelEdits(chosen, { ...draft, forceAdaptiveThinking }, {}, []).ops, [
+      { op: 'set', path: [...chosen.path, 'compat'], value: forceAdaptiveThinking === false
+        ? { ...compat, forceAdaptiveThinking } : { supportsLongCacheRetention: true } },
+    ])
+  }
+  assert.equal(compat.forceAdaptiveThinking, true)
+  const mixed = source('mixed', { modelOverrides: { chosen: { compat: { forceAdaptiveThinking: false } } } }, false)
+  const target = nativeTarget(mixed, 'chosen', ['chosen'])!
+  assert.equal(readDraft(target).forceAdaptiveThinking, false)
+  assert.deepEqual(modelEdits(target, { ...readDraft(target), forceAdaptiveThinking: undefined }, {}, []).ops,
+    [{ op: 'unset', path: target.path }])
+  assert.equal(nativeTarget(mixed, 'other', ['chosen'])!.api, undefined)
+  assert.equal(nativeTarget(mixed, 'other', 'all')!.api, 'anthropic-messages')
+  const chat = nativeTarget(source('mixed', { api: 'openai-completions' }, false), 'chosen', 'all')!
+  assert.deepEqual(modelEdits(chat, { ...readDraft(chat), forceAdaptiveThinking: true }, {}, []).ops, [])
+})
+
+test('managed Anthropic overrides are shared at the service and model boundary', () => {
+  const key = 'gateway/demo'
+  const target = serviceTarget(source('gateway', {}).namespace, key, { contextWindow: 32768, api: 'anthropic-messages' })
+  const draft = readDraft(target)
+  for (const forceAdaptiveThinking of [true, false]) {
+    assert.deepEqual(modelEdits(target, { ...draft, forceAdaptiveThinking }, {}, []).ops,
+      [{ op: 'set', path: ['serviceLimits', key, 'forceAdaptiveThinking'], value: forceAdaptiveThinking }])
+    assert.deepEqual(modelEdits({ ...target, current: { forceAdaptiveThinking } }, draft, {}, []).ops,
+      [{ op: 'unset', path: target.path }])
+  }
+})
+
 test('wire values distinguish inheritance, disabled reasoning, omitted off and protocol restrictions', () => {
   const levels = ['off', 'high']
   const valid: Array<Fields | false | undefined> = [false, undefined, { off: null, high: 'max' }, { high: 'medium' }]

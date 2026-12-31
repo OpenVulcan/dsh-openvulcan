@@ -524,6 +524,42 @@ html[data-ov-skin] .ov-provider-preview .vk-ms-rail-meta {
 .ov-modal .ov-model-edit { border-top: 1px solid var(--dsw-alias-settings-card-stroke); padding: 12px 0; }
 .ov-model-edit summary { cursor: pointer; }
 .ov-model-edit .ov-ack { align-items: center; gap: 4px; }
+.ov-modal:has(.ov-provider-form) {
+  width: min(620px, calc(100vw - 40px));
+  max-height: calc(100dvh - 48px);
+  box-sizing: border-box;
+  padding-bottom: 0;
+}
+.ov-provider-section { display: grid; gap: 10px; min-width: 0; }
+.ov-provider-section + .ov-provider-section {
+  border-top: 1px solid var(--dsw-alias-settings-card-stroke);
+  padding-top: 14px;
+}
+.ov-provider-section .ov-heading > strong { margin-right: auto; }
+.ov-credential-state { display: flex; align-items: center; gap: 10px; color: var(--dsw-alias-label-tertiary); }
+.ov-provider-section summary { cursor: pointer; color: var(--dsw-alias-label-secondary); }
+.ov-provider-section details[open] > select { margin-top: 8px; }
+.ov-modal .ov-provider-section .ov-model-edit {
+  border: 1px solid var(--dsw-alias-settings-card-stroke);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-settings-card-fill);
+  padding: 12px;
+  gap: 10px;
+}
+.ov-modal .ov-model-edit .ov-delete { color: var(--dsw-alias-state-error-primary); margin: 0; }
+.ov-models .ov-thinking {
+  grid-column: 1 / -1; display: grid; gap: 8px 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+}
+.ov-models .ov-thinking > label { display: grid; gap: 5px; min-width: 0; }
+.ov-models .ov-thinking > label select { width: 100%; }
+.ov-models .ov-thinking > :is(p, .ov-level-grid) { grid-column: 1 / -1; margin: 0; }
+.ov-provider-form .ov-provider-footer {
+  position: sticky; bottom: 0; z-index: 1; margin: 0; padding-block: 12px;
+  border-top: 1px solid var(--dsw-alias-settings-card-stroke);
+  background: var(--dsw-alias-bg-layer-2);
+}
+.ov-provider-form input, .ov-provider-form select { scroll-margin-bottom: 70px; }
 @container (max-width: 680px) {
   .ov-library { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .ov-library aside { position: static; }

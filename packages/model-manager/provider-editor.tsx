@@ -3,12 +3,16 @@ import type { LlmDiscoveredModel } from '@deepseek-ai/dsh-llm/types'
 import type { SettingsNamespaceView } from '@deepseek-ai/dsh-settings/types'
 import { commitProfile, customProfile, fields, inLibrary, keyRef, piNamespace, removeProfile,
   type Fields, type ModelRemote, type Profile } from '../harness/providers.ts'
-import { supportedLevels, validMapping } from '../harness/model-options.ts'
-import { InputTypes, Mapping } from './capabilities.tsx'
+import { adaptiveOverride, modelProtocol, supportedLevels, thinkingCompat, validMapping } from '../harness/model-options.ts'
+import { canOmitName, type AccountDirectory, type AccountSource } from '../accounts/contracts.ts'
+import { accounts } from './accounts.tsx'
+import { InputTypes, ReasoningOptions } from './capabilities.tsx'
 import type { Translate } from './locales.ts'
 
 type Props = {
   row?: Profile
+  source?: AccountSource
+  info?: AccountDirectory
   managedModels?: boolean
   pi?: SettingsNamespaceView
   protocols: string[]
@@ -19,7 +23,7 @@ type Props = {
   remote: ModelRemote
   busy: boolean
   lock(value: boolean): void
-  done(id?: string, keyError?: boolean): void
+  done(id?: string, keyError?: boolean, account?: string, nameError?: boolean): void
   close(): void
 }
 
@@ -29,10 +33,12 @@ function validURL(value: string) {
 }
 
 const text = (value: unknown) => typeof value === 'string' ? value : ''
-export function ProviderEditor({ row, managedModels, pi, protocols, levels, retries, taken, t, remote, busy, lock, done, close }: Props) {
+export function ProviderEditor({ row, source, info, managedModels, pi, protocols, levels, retries, taken, t, remote, busy, lock, done, close }: Props) {
   const data = row?.data ?? {}
   const [id, setId] = useState(row?.route.provider ?? '')
   const [name, setName] = useState(text(data.displayName))
+  const [original] = useState(source)
+  const [label, setLabel] = useState(original?.originalLabel ?? '')
   const [url, setUrl] = useState(text(data.baseURL))
   const [protocol, setProtocol] = useState(text(data.api) || (!row ? protocols[0] ?? '' : ''))
   const policy = fields(data.retryPolicy) ? data.retryPolicy : {}
@@ -58,6 +64,9 @@ export function ProviderEditor({ row, managedModels, pi, protocols, levels, retr
   const ref = text(data.apiKeyEnv) || keyRef(id)
   const keyRequired = (!editing && !piRoute) || (gemini && !row?.credential?.configured)
   const endpoint = url.trim()
+  const namedAccount = custom && acceptsKey
+  const optional = !original || canOmitName(original, info?.accounts ?? [], original.id)
+  const apiOf = (model: Fields) => modelProtocol(protocol, text(model.id).trim(), source?.anthropicModels)
   function updateModels(rows: Fields[]) {
     mark(true)
     setModels(rows)
@@ -93,6 +102,10 @@ export function ProviderEditor({ row, managedModels, pi, protocols, levels, retr
   }
   async function save() {
     const target = row ?? customProfile(pi!, id.trim(), taken)
+    const provider = target.route.provider
+    const accountName = label.trim()
+    if (namedAccount && ((!optional && !accountName) || info?.accounts.some(a =>
+      a.provider === provider && a.label.toLowerCase() === accountName.toLowerCase()))) throw new Error(t('nameFailed'))
     const ids = models.map(m => text(m.id).trim())
     if ((custom && (!protocols.includes(protocol) || !models.length)) || (change && !authorized) ||
       ((custom || endpoint) && !validURL(endpoint)) || (keyRequired && !secret.trim()) ||
@@ -104,10 +117,34 @@ export function ProviderEditor({ row, managedModels, pi, protocols, levels, retr
     if (mode !== text(policy.mode)) patch.retryPolicy = mode ? { mode, ...(policy.backoff && { backoff: policy.backoff }) } : ''
     if (piRoute && (canEditModels && edited || patch.api !== undefined) &&
       models.some(m => !validMapping(m.reasoningEfforts, supported, gemini))) throw new Error(t('invalidMapping'))
-    if (canEditModels && edited) patch.models = models.map(m => ({ ...m, id: text(m.id).trim() }))
+    if (canEditModels && (edited || (patch.api !== undefined && models.some(m => adaptiveOverride(m) !== undefined)))) {
+      patch.models = models.map(m => {
+        const next: Fields = { ...m, id: text(m.id).trim() }
+        if (apiOf(m) !== 'anthropic-messages' && adaptiveOverride(m) !== undefined) {
+          const compat = thinkingCompat(m, undefined)
+          if (compat) next.compat = compat
+          else delete next.compat
+        }
+        return next
+      })
+    }
     const stored = await commitProfile(remote, target, patch, secret.trim())
     setSecret('')
-    done(target.route.provider, !stored)
+    // The profile must exist before its name can be bound. Never replay a credential write on a name conflict.
+    // 先创建入口再绑定账号名，名称冲突时不要重复写入密钥。
+    if (namedAccount && (accountName !== (original?.originalLabel ?? '') || (accountName && (change || patch.api !== undefined)))) {
+      try {
+        const current = (await accounts()).sources.find(s => s.id === provider && s.custom)
+        if (!current || (!change && patch.api === undefined && original && current.binding !== original.binding)) {
+          throw new Error('Account binding changed.')
+        }
+        const previous = current.binding === original?.binding ? original.originalLabel : undefined
+        if (current.originalLabel !== previous) throw new Error('Account name changed.')
+        if ((previous ?? '') !== accountName) await accounts({ action: 'name-original', provider, binding: current.binding,
+          previous: previous ?? null, label: accountName || null })
+      } catch { done(provider, !stored, undefined, true); return }
+    }
+    done(provider, !stored)
   }
   async function remove() {
     if (!row) return
@@ -127,43 +164,55 @@ export function ProviderEditor({ row, managedModels, pi, protocols, levels, retr
         onClick={() => void run(remove)}>{t(confirm === 'remove' ? 'removeProvider' : 'removeKey')}</button>
     </div>
   </div>
-  return <form onSubmit={e => { e.preventDefault(); void run(save) }}>
+  return <form className="ov-provider-form" onSubmit={e => { e.preventDefault(); void run(save) }}>
     <fieldset disabled={busy} className="ov-editor">
       {row?.route.error && <p role="alert">{row.route.error}</p>}
-      {piRoute && <div className="ov-pair">
-        <label>{t('serviceId')}<input required disabled={!!row} pattern="[a-z][a-z0-9]*(?:-[a-z0-9]+)*"
-          value={id} onChange={e => setId(e.target.value)} /></label>
-        <label>{t('serviceName')}<input value={name} placeholder={row?.route.displayName}
-          onChange={e => setName(e.target.value)} /></label>
-      </div>}
-      <div className="ov-pair">
-        {piRoute && <label>{t('protocol')}<select value={protocol} required={custom}
-          onChange={e => { setProtocol(e.target.value); setFound(undefined) }}>
-          {!custom && <option value="">{t('automatic')}</option>}
-          {protocols.map(p => <option key={p} value={p}>{p}</option>)}
-        </select></label>}
-        <label>{t('endpoint')}<input type="url" required={custom} value={url} placeholder={row?.route.defaultBaseURL ?? 'https://…'}
-          onChange={e => { setUrl(e.target.value); setAuthorized(false); setFound(undefined) }} /></label>
-      </div>
-      {change && <label className="ov-ack"><input type="checkbox" required checked={authorized}
-        onChange={e => setAuthorized(e.target.checked)} />{t('changeEndpoint')}</label>}
-      {acceptsKey && <label>{t('accountKey')}<input type="password" required={keyRequired} autoComplete="off"
-        placeholder={editing ? t('keepCredential') : id ? ref : ''} value={secret}
-        onChange={e => { setSecret(e.target.value); setFound(undefined) }} /></label>}
-      {row?.credential?.configured && <div className="ov-heading">
-        <span>{t('credentialSaved')}</span>
-        {row.credential.writable && text(data.apiKeyEnv) && <button type="button"
-          onClick={() => setConfirm('clear')}>{t('removeKey')}</button>}
-      </div>}
-      {row?.route.nativeAuth?.oauth && <p>{t('useAccount')}</p>}
-      {retries.length > 0 && <label>{t('retryPolicy')}<select value={mode} onChange={e => setMode(e.target.value)}>
-        <option value="">{t('automatic')}</option>
-        {retries.map(value => <option key={value} value={value}>{value === 'normal' ? t('retryNormal')
-          : value === 'always' ? t('retryAlways') : value}</option>)}
-      </select></label>}
+      <section className="ov-provider-section">
+        <strong>{t('connectionSettings')}</strong>
+        {piRoute && <div className="ov-pair">
+          <label>{t('serviceId')}<input required disabled={!!row} pattern="[a-z][a-z0-9]*(?:-[a-z0-9]+)*"
+            value={id} onChange={e => setId(e.target.value)} /></label>
+          <label>{t('serviceName')}<input value={name} placeholder={row?.route.displayName}
+            onChange={e => setName(e.target.value)} /></label>
+        </div>}
+        <div className="ov-pair">
+          {piRoute && <label>{t('protocol')}<select value={protocol} required={custom}
+            onChange={e => { setProtocol(e.target.value); setFound(undefined) }}>
+            {!custom && <option value="">{t('automatic')}</option>}
+            {protocols.map(p => <option key={p} value={p}>{p}</option>)}
+          </select></label>}
+          <label>{t('endpoint')}<input type="url" required={custom} value={url} placeholder={row?.route.defaultBaseURL ?? 'https://…'}
+            onChange={e => { setUrl(e.target.value); setAuthorized(false); setFound(undefined) }} /></label>
+        </div>
+        {change && <label className="ov-ack"><input type="checkbox" required checked={authorized}
+          onChange={e => setAuthorized(e.target.checked)} />{t('changeEndpoint')}</label>}
+        {retries.length > 0 && <details><summary>{t('retryPolicy')}</summary>
+          <select aria-label={t('retryPolicy')} value={mode} onChange={e => setMode(e.target.value)}>
+            <option value="">{t('automatic')}</option>
+            {retries.map(value => <option key={value} value={value}>{value === 'normal' ? t('retryNormal')
+              : value === 'always' ? t('retryAlways') : value}</option>)}
+          </select></details>}
+      </section>
+      {(acceptsKey || row?.credential?.configured || row?.route.nativeAuth?.oauth) && <section className="ov-provider-section">
+        <div className="ov-heading"><strong>{t('accountChoice')}</strong>
+          {row?.credential?.configured && <span className="ov-credential-state">{t('credentialSaved')}
+            {row.credential.writable && text(data.apiKeyEnv) && <button type="button"
+              onClick={() => setConfirm('clear')}>{t('removeKey')}</button>}
+          </span>}
+        </div>
+        <div className="ov-pair">
+          {namedAccount && <label>{t('accountLabel')}<input autoComplete="off" value={label} maxLength={48}
+            required={!optional} placeholder={optional ? t('optionalAccount') : undefined}
+            onChange={e => setLabel(e.target.value)} /></label>}
+          {acceptsKey && <label>{t('accountKey')}<input type="password" required={keyRequired} autoComplete="off"
+            placeholder={editing ? t('keepCredential') : id ? ref : ''} value={secret}
+            onChange={e => { setSecret(e.target.value); setFound(undefined) }} /></label>}
+        </div>
+        {row?.route.nativeAuth?.oauth && <p>{t('useAccount')}</p>}
+      </section>}
       {!canEditModels && <p>{t(entryModels ? 'entryModelHint' : 'overrideHint')}</p>}
-      {canEditModels && <>
-        <div className="ov-heading"><strong>{t('nav')}</strong>
+      {canEditModels && <section className="ov-provider-section">
+        <div className="ov-heading"><strong>{t('modelName')} · {models.length}</strong>
           <button type="button" onClick={() => void run(discover)}>{t('fetchModels')}</button>
           <button type="button" onClick={() => updateModels([...models, { id: '' }])}>{t('newModel')}</button>
         </div>
@@ -179,33 +228,38 @@ export function ProviderEditor({ row, managedModels, pi, protocols, levels, retr
           {found.map(m => <option key={m.id} disabled={models.some(row => row.id === m.id)} value={m.id}>{m.name ?? m.id}</option>)}
         </select> : <p>{t('noResults')}</p>)}
         {models.map((model, index) => <div className="ov-model-edit" key={index}>
+          <div className="ov-heading">
+            <strong>{t('modelName')} {index + 1}</strong>
+            <button className="ov-delete" type="button"
+              onClick={() => updateModels(models.filter((_, i) => i !== index))}>{t('deleteModel')}</button>
+          </div>
           <div className="ov-pair">
-            <label>{t('modelId')} {index + 1}<input required value={text(model.id)}
+            <label>{t('modelId')}<input aria-label={t('modelId') + ' ' + (index + 1)} required value={text(model.id)}
               onChange={e => update(index, 'id', e.target.value)} /></label>
-            <label>{t('serviceName')} {index + 1}<input value={text(model.name)}
+            <label>{t('serviceName')}<input aria-label={t('serviceName') + ' ' + (index + 1)} value={text(model.name)}
               onChange={e => update(index, 'name', e.target.value)} /></label>
           </div>
           <div className="ov-pair">
             {(['contextWindow', 'maxTokens'] as const).map(field => <label key={field}>
-              {t(field === 'contextWindow' ? 'capacity' : 'maxOutput')} {index + 1}
-              <input type="number" min="1" step="1" value={typeof model[field] === 'number' ? model[field] : ''}
+              {t(field === 'contextWindow' ? 'capacity' : 'maxOutput')}
+              <input type="number" min="1" step="1" aria-label={t(field === 'contextWindow' ? 'capacity' : 'maxOutput') + ' ' + (index + 1)}
+                value={typeof model[field] === 'number' ? model[field] : ''}
                 onChange={e => update(index, field, e.target.value ? Number(e.target.value) : '')} />
             </label>)}
           </div>
+          <ReasoningOptions t={t} levels={supported} api={apiOf(model)} mode={adaptiveOverride(model)}
+            changeMode={value => update(index, 'compat', thinkingCompat(model, value) ?? '')}
+            value={model.reasoningEfforts} change={value => update(index, 'reasoningEfforts', value ?? '')} />
           <details>
             <summary>{t('advanced')}</summary>
             <InputTypes t={t} inherit={piRoute}
               inputs={Array.isArray(model[inputField]) ? model[inputField] : piRoute ? [] : ['text']}
               change={next => update(index, inputField, next)} />
-            <Mapping t={t} levels={supported} identity={gemini} value={model.reasoningEfforts}
-              change={value => update(index, 'reasoningEfforts', value ?? '')} />
           </details>
-          <button className="ov-delete" type="button"
-            onClick={() => updateModels(models.filter((_, i) => i !== index))}>{t('deleteModel')}</button>
         </div>)}
-      </>}
+      </section>}
       {error && <p role="alert">{error}</p>}
-      <div className="ov-actions">
+      <div className="ov-actions ov-provider-footer">
         {row?.removable && <button type="button" className="ov-delete" onClick={() => setConfirm('remove')}>{t('removeProvider')}</button>}
         <button type="button" onClick={close}>{t('cancel')}</button>
         <button type="submit" className="ov-primary">{t(editing ? 'accountSave' : 'addService')}</button>

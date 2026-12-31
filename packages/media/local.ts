@@ -6,6 +6,8 @@ import { officialId } from '../accounts/deepseek.ts'
 import { studioId, studioOrigin } from '../accounts/studio.ts'
 import { accountRecords, isolated, type Profile } from '../accounts/store.ts'
 import { mediaAccountEnabled } from './access.ts'
+import { inputEvidence } from '../model-catalog/runtime.ts'
+import { designServices } from './open-design.ts'
 import { section } from '../core/catalog.ts'
 import type { Catalog } from '../model-catalog/runtime.ts'
 import { object } from '../provider-chatgpt/protocol.ts'
@@ -16,7 +18,13 @@ interface Binding { key: string; binding: string }
 interface Stored { manifest: LocalInfo['manifest']; bindings: Record<string, Binding> }
 export interface Account extends Target { source: Source; profile?: Profile; binding: string }
 export interface Resolved {
-  design?: import('../model-catalog/runtime.ts').MediaEntry['models'][number]['design']
+  designAudio?: import('./design-audio.ts').AudioProtocol
+  designFormats?: import('./design-audio.ts').AudioFormat[]
+  designVideoRead?: boolean
+  unverified?: boolean
+  designImage?: import('./design-images.ts').ImageSpec
+  designVideo?: import('./design-video.ts').VideoSpec
+  design?: import('./design-plans.ts').Generation
   stepAudio?: true; dashScope?: true; rhythmVideo?: true; rule: Rule; key: string; account?: Account
 }
 
@@ -109,7 +117,13 @@ export async function localRoutes(ctx: Context, catalog: CatalogSource, index?: 
   const { manifest, bindings } = snapshot(ctx)
   if (!manifest.routes.length) return []
   const targets = await mediaAccounts(ctx, catalog, undefined, index)
-  return manifest.routes.map(rule => {
+  const signed = catalog.info().providers.find(p => p.id === 'open-design')?.installed?.entries.flatMap(e => e.models)
+  const models = new Map(signed?.map(model => [model.id, model]))
+  return manifest.routes.filter(rule => {
+    if (!designServices.some(id => rule.provider === id)) return true
+    const kind = rule.action === 'audio_read' ? 'audio' : rule.action === 'video_read' ? 'video' : undefined
+    return !kind || !inputEvidence(models.get(rule.model), kind)?.failed
+  }).map(rule => {
     const pinned = bindings[rule.id]!
     const current = find(targets, rule)
     return { rule, key: pinned.key, account: current?.binding === pinned.binding ? current : undefined }

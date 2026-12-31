@@ -5,6 +5,9 @@ import { deviceResponse } from './device-response.ts'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Provider } from '@earendil-works/pi-ai'
 import { object } from '../provider-chatgpt/protocol.ts'
+import type { ModelSpec } from '../model-catalog/runtime.ts'
+import { designAudioInput } from '../media/design-audio.ts'
+import { verifiedDesignInput } from '../media/design-input.ts'
 import { directInputs, type DirectInput } from './contracts.ts'
 import manifest from '../openvulcan/package.json' with { type: 'json' }
 
@@ -147,10 +150,18 @@ export async function designModels(key?: string) {
   return (await designGrants(key))?.models
 }
 
-export function designGranted(grants: DesignGrants | undefined, model: string, kind: DesignKind) {
+export function designGranted(grants: DesignGrants | undefined, model: string, kind: DesignKind | 'audio', spec?: ModelSpec) {
+  if (kind === 'audio') return spec?.id === model && !!designAudioInput(spec) && grants?.models.get(model) === 'chat' && grants.inputs.get(model)?.includes('audio') === true
   return grants?.models.get(model) === kind
 }
 
-export async function requireDesignModel(key: string | undefined, model: string, kind: DesignKind) {
-  if (!designGranted(await designGrants(key), model, kind)) throw new Error('OpenDesign model unavailable for this account.')
+export function designInputs(grants: DesignGrants | undefined, spec: ModelSpec | undefined) {
+  if (!spec) return []
+  const { id } = spec
+  if (grants?.models.get(id) !== 'chat') return []
+  return (grants.inputs.get(id) ?? []).filter(kind => verifiedDesignInput(spec, kind))
+}
+
+export async function requireDesignModel(key: string | undefined, model: string, kind: DesignKind | 'audio', spec?: ModelSpec) {
+  if (!designGranted(await designGrants(key), model, kind, spec)) throw new Error('OpenDesign model unavailable for this account.')
 }

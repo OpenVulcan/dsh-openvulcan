@@ -22,6 +22,7 @@ export const Config = z.object({
   }))).default({}).volatile(),
   serviceLimits: z.dict(z.object({
     contextWindow: tokens, maxTokens: tokens,
+    forceAdaptiveThinking: z.boolean(),
     reasoningEfforts: z.union([z.const(false), z.dict(z.union([z.string(), z.const(null)]), z.union(serviceLevels))]),
   })).default({}).volatile(),
   thresholdNodes: z.array(tokens).default(initialNodes).volatile(),
@@ -36,6 +37,9 @@ export const Config = z.object({
   mediaPreferences: z.dict(z.string()).default({}).volatile(),
   mediaExcluded: z.dict(z.boolean()).default({}).volatile(),
   mediaAccountChoices: z.dict(z.string()).default({}).volatile(),
+  nativeAudio: z.dict(z.boolean()).default({}).volatile(),
+  nativePdf: z.dict(z.boolean()).default({}).volatile(),
+  nativeVideo: z.dict(z.boolean()).default({}).volatile(),
   utilityModels: z.dict(z.object({
     provider: z.string().required(), account: z.string().required(), model: z.string().required(),
   })).default({}).volatile(),
@@ -69,6 +73,9 @@ interface Control {
   mediaPreferences: { get(): Readonly<Record<string, string>> }
   mediaExcluded: { get(): Visibility }
   mediaAccountChoices: { get(): Readonly<Record<string, string>> }
+  nativeAudio: { get(): Visibility }
+  nativePdf: { get(): Visibility }
+  nativeVideo: { get(): Visibility }
   utilityModels: { get(): Readonly<Record<string, import('../../media/utilities.ts').UtilityTarget>> }
   contextWindows: { get(): WindowPreferences }
   responseSpeeds: { get(): Record<string, SpeedPreference> }
@@ -90,7 +97,8 @@ export function apply(ctx: Context, config: Control) {
   // Loader notifications only reach the plugin that owns the volatile fields.
   // 加载器只通知配置所属的主控，子插件需要在值已经生效后刷新。
   ctx.on('loader/volatile-update', paths => {
-    if (paths.some(([key]) => key === 'models' || key === 'modelAccounts' || key === 'selectorServices' || key === 'additionalModels')) {
+    if (paths.some(([key]) => key === 'models' || key === 'modelAccounts' || key === 'selectorServices' ||
+      key === 'additionalModels' || key === 'serviceLimits' || key === 'nativeAudio' || key === 'nativePdf' || key === 'nativeVideo')) {
       ctx.emit('openvulcan/models-updated')
     }
     if (paths.some(([key]) => key === 'modelAccounts' || key === 'mediaManifest' || key === 'mediaPreferences' ||

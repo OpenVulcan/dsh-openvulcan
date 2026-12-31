@@ -5,19 +5,31 @@ import { levelName } from './levels.ts'
 type Props = {
   t: Translate
   levels: string[]
-  identity: boolean
+  api?: string
+  mode?: boolean
+  changeMode(value: boolean | undefined): void
   value?: Fields[string]
   defaults?: readonly string[]
   change(value: Fields | false | undefined): void
 }
 
-export function Mapping({ t, levels, identity, value, defaults, change }: Props) {
-  if (!levels.length) return null
+export function ReasoningOptions({ t, levels, api, mode, changeMode, value, defaults, change }: Props) {
+  const anthropic = api === 'anthropic-messages'
+  const identity = api === 'google-generative-ai'
+  if (!levels.length && !anthropic) return null
   const map = fields(value) ? value : undefined
   const initial = levels.filter(l => defaults?.length ? defaults.includes(l) : l !== 'off')
   const wire = (level: string) => level === 'off' ? null : level
-  return <div className="ov-mapping">
-    <label>{t('mapping')}
+  return <div className={anthropic ? 'ov-mapping ov-thinking' : 'ov-mapping'}>
+    {anthropic && <label>{t('thinkingMode')}
+      <select value={mode === undefined ? '' : mode ? 'adaptive' : 'budget'}
+        onChange={e => changeMode(e.target.value ? e.target.value === 'adaptive' : undefined)}>
+        <option value="">{t('automatic')}</option>
+        <option value="adaptive">{t('thinkingAdaptive')}</option>
+        <option value="budget">{t('thinkingBudget')}</option>
+      </select>
+    </label>}
+    {levels.length > 0 && <label>{t('mapping')}
       <select value={map ? 'levels' : value === false ? 'off' : ''} onChange={e =>
         change(e.target.value === 'off' ? false : e.target.value
           ? Object.fromEntries(initial.map(l => [l, wire(l)])) : undefined)}>
@@ -25,8 +37,9 @@ export function Mapping({ t, levels, identity, value, defaults, change }: Props)
         <option value="off">{t('disabled')}</option>
         <option value="levels">{t('customEffort')}</option>
       </select>
-    </label>
-    {map && <>
+    </label>}
+    {anthropic && mode !== undefined && !map && !defaults?.length && <p>{t('thinkingHint')}</p>}
+    {map && levels.length > 0 && <>
       {!identity && <p>{t('mappingHint')}</p>}
       <div className="ov-level-grid">
         {levels.map(l => {

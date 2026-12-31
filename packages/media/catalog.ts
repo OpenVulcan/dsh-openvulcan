@@ -1,3 +1,4 @@
+import { generationInfo, type Generation } from './design-plans.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Visibility } from '../core/catalog.ts'
 import type { Catalog, ImageModel, ImagePrice, Provider } from '../model-catalog/runtime.ts'
@@ -12,6 +13,9 @@ import { mediaKey, mediaSpecs, miniMaxOffers } from './minimax.ts'
 import { qwenBase } from './qwen.ts'
 import { studioId } from '../accounts/studio.ts'
 import { designOffers, designServices } from './open-design.ts'
+import { designReaders } from './design-input.ts'
+import { allowsFirstFrame, videoOptions } from './design-video.ts'
+import { mediaAccountChoice } from './access.ts'
 import { rhythmAccount } from './tokenrhythm.ts'
 import { builtinProviders } from '@earendil-works/pi-ai/providers/all'
 
@@ -21,9 +25,12 @@ export interface MediaModel extends ImageModel {
   pricing?: ImagePrice
   operation?: Operation
   unavailable?: boolean
+  unverified?: boolean
+  inputFormats?: readonly string[]
   local?: { id: string; label: string; usdPerCall?: number; edit: boolean }
   billing?: 'plan' | 'api' | 'both'
-  design?: import('../model-catalog/runtime.ts').MediaEntry['models'][number]['design']
+  generation?: Generation
+  designOffer?: boolean
 }
 export interface MediaProvider {
   id: string
@@ -52,6 +59,11 @@ export function catalogMedia(catalog: Pick<Catalog, 'info'>, excluded: Visibilit
   }
   for (const { installed } of catalog.info().providers) {
     for (const model of imageModels(installed, 'manage')) add(model.key, 'image_gen')
+    if (installed?.provider === 'open-design' && excluded !== 'native') {
+      for (const model of designReaders(installed)) {
+        for (const id of designServices) add(mediaKey(id, model), model.action)
+      }
+    }
     for (const route of installed?.media ?? []) {
       const entries = installed?.provider === 'open-design' ? designServices : [route.providerId]
       for (const id of entries) for (const model of route.models) add(mediaKey(id, model), model.action)
@@ -87,7 +99,7 @@ export async function mediaProviders(ctx: Context, catalog: Pick<Catalog, 'provi
     const specs = mediaSpecs(mini, id, 'manage')
     for (const { model, accounts, billing } of await miniMaxOffers(ctx, id, specs, index)) {
       add(id, id === 'minimax' ? 'MiniMax International' : 'MiniMax China',
-        { ...empty, ...model, billing, accounts, key: mediaKey(id, model), operation: model.action }, accounts.length > 0)
+        { ...empty, ...model, generation: generationInfo(mini, model), billing, accounts, key: mediaKey(id, model), operation: model.action }, accounts.length > 0)
     }
   }
   const qwen = catalog.provider('qwen')
@@ -99,7 +111,7 @@ export async function mediaProviders(ctx: Context, catalog: Pick<Catalog, 'provi
       const accounts = (await mediaAccounts(ctx, catalog, entry.providerId, index)).filter(qwenBase)
         .map(({ account, label }) => ({ account, label }))
       for (const model of entry.models) add(entry.providerId, service.name,
-        { ...empty, ...model, accounts, key: mediaKey(entry.providerId, model), operation: model.action }, accounts.length > 0)
+        { ...empty, ...model, generation: generationInfo(qwen, model), accounts, key: mediaKey(entry.providerId, model), operation: model.action }, accounts.length > 0)
     }
   }
   const services = gateways(catalog)
@@ -113,11 +125,24 @@ export async function mediaProviders(ctx: Context, catalog: Pick<Catalog, 'provi
         owner === 'tokenrhythm' ? rhythmAccount(a) : owner === studioId ? qwenBase(a) : a.source.gateway?.owner === owner)
         .map(({ account, label }) => ({ account, label }))
       for (const model of entry.models) add(service.id, service.name,
-        { ...empty, ...model, accounts, key: mediaKey(service.id, model), operation: model.action }, accounts.length > 0)
+        { ...empty, ...model, generation: generationInfo(doc, model), accounts, key: mediaKey(service.id, model), operation: model.action }, accounts.length > 0)
     }
   }
-  for (const { provider, name, key, model, accounts } of await designOffers(ctx, catalog, undefined, index)) {
-    add(provider, name, { ...empty, ...model, key, operation: model.action, billing: 'both',
+  for (const { provider, name, key, model, accounts, specs, videos } of await designOffers(ctx, catalog, undefined, index)) {
+    const selected = mediaAccountChoice(ctx, key)
+    const images = selected ? [specs.get(selected)].filter(s => !!s) : [...specs.values()]
+    const video = selected ? [videos.get(selected)].filter(s => !!s) : [...videos.values()]
+    const options = video.map(v => videoOptions(model.generation, v)!)
+    const durations = options.flatMap(o => o.duration)
+    const resolutions = [...new Set(images.flatMap(s => Object.keys(s.generations)))].sort((a,b) => parseFloat(a)-parseFloat(b))
+    add(provider, name, { ...empty, ...model, key, operation: model.action, designOffer: !!model.generation?.limits,
+      ...(model.audioApi || model.action === 'video_read'
+        ? { inputFormats: model.audioApi ? model.audioFormats : ['mp4'], billing: undefined } : {}),
+      ...(resolutions.length && { generation: { ...model.generation!, resolutions } }),
+      ...(options.length && { generation: { ...model.generation!, resolutions: [...new Set(options.flatMap(o => o.resolution))],
+        duration: [Math.min(...durations), Math.max(...durations)] as [number, number] } }),
+      ...(video.some(v => allowsFirstFrame(model.generation, v)) && { inputFormats: ['png','jpg'] }),
+      ...(images.some(s => s.edits) && { actions: ['edit'], maxImages: 1 }),
       accounts: accounts.map(({ account, label }) => ({ account, label })) }, accounts.length > 0)
   }
   const tavily = catalog.provider('tavily')

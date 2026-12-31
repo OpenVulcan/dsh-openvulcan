@@ -3,9 +3,9 @@ import type { Translate } from './locales.ts'
 
 export const mediaGroups = [
   { title: 'mediaFind', items: ['search', 'fetch'] },
-  { title: 'mediaUnderstand', items: ['vision', 'video_read', 'audio_read'] },
+  { title: 'mediaUnderstand', items: ['vision', 'video_read'] },
+  { title: 'mediaVoice', items: ['transcribe', 'audio_read', 'speech'] },
   { title: 'mediaCreate', items: ['image_gen', 'video_gen', 'audio_gen', 'music_gen', 'model_3d'] },
-  { title: 'mediaVoice', items: ['speech', 'transcribe'] },
 ] as const
 
 export type MediaNode = typeof mediaGroups[number]['items'][number]

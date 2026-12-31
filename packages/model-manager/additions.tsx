@@ -2,7 +2,8 @@ import { serviceLevels } from '../accounts/contracts.ts'
 import type { SettingsPathOpView } from '@deepseek-ai/dsh-settings/types'
 import { modelEdits, readDraft, supportedLevels, validMapping, type ModelTarget } from '../harness/model-options.ts'
 import type { Fields } from '../harness/providers.ts'
-import { Mapping } from './capabilities.tsx'
+import type { AdditionSettings } from '../harness/additions.ts'
+import { ReasoningOptions } from './capabilities.tsx'
 import { useState } from 'react'
 import { validAddition, type Addition } from '../accounts/additions.ts'
 import type { ModelApi } from '../model-catalog/runtime.ts'
@@ -16,15 +17,16 @@ export function AdditionalModels({ t, apis, rows, known, disabled, save, target,
   disabled: boolean
   target(id: string): ModelTarget | undefined
   commit(target: ModelTarget, ops: SettingsPathOpView[], done: () => void): void
-  save(rows: Addition[], done: () => void, effort?: { id: string; value: Fields | false }): void
+  save(rows: Addition[], done: () => void, effort?: AdditionSettings): void
 }) {
   const [open, setOpen] = useState(false)
   const [api, setApi] = useState<ModelApi | ''>(apis.length === 1 ? apis[0]! : '')
   const [efforts, setEfforts] = useState<Fields | false>()
+  const [forceAdaptiveThinking, setThinking] = useState<boolean>()
   const [edit, setEdit] = useState<{ id: string; model: ModelTarget }>()
   const protocol = edit?.model.api ?? api
   const levels = supportedLevels(protocol, [...serviceLevels])
-  const updated = edit && modelEdits(edit.model, { ...readDraft(edit.model), reasoningEfforts: efforts }, {}, levels)
+  const updated = edit && modelEdits(edit.model, { ...readDraft(edit.model), reasoningEfforts: efforts, forceAdaptiveThinking }, {}, levels)
   const [invalid, setInvalid] = useState<'invalidMapping' | 'invalidExtraModel'>()
   const error = invalid ?? updated?.error
   const [removing, setRemoving] = useState<string>()
@@ -33,6 +35,7 @@ export function AdditionalModels({ t, apis, rows, known, disabled, save, target,
     setEdit(undefined)
     setApi(apis.length === 1 ? apis[0]! : '')
     setEfforts(undefined)
+    setThinking(undefined)
     setInvalid(undefined)
     setRemoving(undefined)
   }
@@ -55,7 +58,7 @@ export function AdditionalModels({ t, apis, rows, known, disabled, save, target,
       setInvalid('invalidExtraModel')
       return
     }
-    save([...rows, item], close, efforts === undefined ? undefined : { id, value: efforts })
+    save([...rows, item], close, { id, value: efforts, forceAdaptiveThinking })
   }
   return <div className="ov-additional-models">
     <div className="ov-actions">
@@ -73,7 +76,9 @@ export function AdditionalModels({ t, apis, rows, known, disabled, save, target,
               if (!item) return
               close()
               setEdit({ id: model.id, model: item })
-              setEfforts(readDraft(item).reasoningEfforts)
+              const draft = readDraft(item)
+              setEfforts(draft.reasoningEfforts)
+              setThinking(draft.forceAdaptiveThinking)
               setOpen(true)
             }}>{model.id}</button>
           <button type="button" disabled={disabled || open}
@@ -86,7 +91,7 @@ export function AdditionalModels({ t, apis, rows, known, disabled, save, target,
           <label>{t('modelId')}<input name="id" autoFocus required /></label>
           <label>{t('serviceName')}<input name="name" /></label>
           {apis.length > 1 && <label>{t('protocol')}<select name="api" value={api} required
-            onChange={e => { setApi(e.target.value as ModelApi); setEfforts(undefined) }}>
+            onChange={e => { setApi(e.target.value as ModelApi); setEfforts(undefined); setThinking(undefined) }}>
             <option value="" disabled>—</option>
             {apis.map(api => <option key={api} value={api}>{api}</option>)}
           </select></label>}
@@ -97,7 +102,7 @@ export function AdditionalModels({ t, apis, rows, known, disabled, save, target,
         </div>
         <label className="ov-ack"><input name="image" type="checkbox" />{t('imageIn')}</label>
       </>}
-      {protocol && <Mapping t={t} levels={levels} identity={protocol === 'google-generative-ai'} value={efforts}
+      {protocol && <ReasoningOptions t={t} levels={levels} api={protocol} mode={forceAdaptiveThinking} changeMode={setThinking} value={efforts}
         change={value => { setEfforts(value); setInvalid(undefined) }} />}
       {error && <div role="alert">{t(error)}</div>}
       <div className="ov-actions">

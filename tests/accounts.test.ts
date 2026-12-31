@@ -9,7 +9,7 @@ import { deepSeekDirectory } from '../packages/accounts/deepseek-directory.ts'
 import { PlatformLogin, platformKey } from '../packages/accounts/deepseek.ts'
 import { accountRecords, add, isolated, label, newProfile, planKey, remove, rename, saveNew, setOriginalName } from '../packages/accounts/store.ts'
 import { planId } from '../packages/provider-chatgpt/contracts.ts'
-import { codexId } from '../packages/accounts/contracts.ts'
+import { canOmitName, codexId } from '../packages/accounts/contracts.ts'
 import { accountUsage, codexUsage as queryCodex, UsageLoginRequired as CodexLoginRequired, parseUsage } from '../packages/accounts/usage.ts'
 import type { Source } from '../packages/accounts/native.ts'
 
@@ -31,6 +31,27 @@ function memory() {
   } satisfies Pick<CredentialProvider, 'listRecords' | 'readRecord' | 'describeRecord' | 'deleteRecord' | 'modifyRecord'>
   return { store, data }
 }
+
+test('one custom account per provider may omit its name, including the original and later renames', async () => {
+  const { store } = memory()
+  const source = { id: 'custom', custom: true as const, originalLabel: 'Personal' }
+  assert(!canOmitName({ id: source.id }, [], source.id))
+  assert(!canOmitName({ ...source, originalLabel: undefined }, []))
+  assert(canOmitName(source, []))
+  const row = newProfile(source.id, 'bound', 'Unnamed account')
+  row.unnamed = true
+  await saveNew(store, row, { type: 'api_key', key: 'fixture' })
+  const { rows } = await accountRecords(store, [])
+  assert.deepEqual(rows, [row])
+  assert(!canOmitName(source, rows))
+  assert(!canOmitName(source, rows, source.id))
+  assert(canOmitName(source, rows, row.id))
+  assert(canOmitName({ ...source, id: 'other' }, rows))
+  const named = await rename(store, row, 'Work')
+  assert(canOmitName(source, (await accountRecords(store, [])).rows, source.id))
+  await rename(store, named, row.label, true)
+  assert.deepEqual((await accountRecords(store, [])).rows, [row])
+})
 
 test('plan profiles require a grant and legacy placeholders do not reserve a name', async () => {
   const { store, data } = memory()

@@ -10,6 +10,7 @@ import { accountPrefix, originalScope, platformId, type AccountSource } from './
 type Store = Pick<CredentialProvider, 'listRecords' | 'readRecord' | 'deleteRecord' | 'modifyRecord'>
 
 export interface Profile {
+  unnamed?: true
   workspaceId?: string
   id: string
   provider: string
@@ -34,11 +35,13 @@ function saved(id: string, record: CredentialRecord | undefined) {
   if (version !== 1 || typeof provider !== 'string' || !provider || typeof binding !== 'string' ||
     (auth !== undefined && (!object(auth) || (auth.type !== 'api_key' && auth.type !== 'oauth')))) throw new Error('Invalid account.')
   const workspace = provider === studioId ? { workspaceId: studioWorkspace(record.payload.workspaceId) } : {}
-  return { profile: { id, provider, binding, label: label(name), ...workspace }, auth: auth as Credential | undefined, listing: record.payload.listing }
+  const unnamed = record.payload.unnamed === true ? { unnamed: true as const } : {}
+  return { profile: { id, provider, binding, label: label(name), ...workspace, ...unnamed }, auth: auth as Credential | undefined, listing: record.payload.listing }
 }
 
 function pack(row: Profile, auth?: Credential, listing?: unknown): CredentialRecord {
   return { kind: 'grant', payload: { version: 1, name: row.label, provider: row.provider, binding: row.binding,
+    ...(row.unnamed && { unnamed: true }),
     ...(row.provider === studioId && { workspaceId: studioWorkspace(row.workspaceId) }),
     ...(listing !== undefined && { listing: JSON.parse(JSON.stringify(listing)) }),
     ...(auth && { auth: JSON.parse(JSON.stringify(auth)) }) } }
@@ -117,8 +120,10 @@ export async function saveNew(store: Store, row: Profile, auth?: Credential, sig
   return row
 }
 
-export async function rename(store: Store, row: Profile, name: unknown) {
+export async function rename(store: Store, row: Profile, name: unknown, unnamed = false) {
   const next = { ...row, label: label(name) }
+  if (unnamed) next.unnamed = true
+  else delete next.unnamed
   await store.modifyRecord(key(row.id), async prior => {
     const { auth, listing } = saved(row.id, prior)
     return pack(next, auth, listing)
