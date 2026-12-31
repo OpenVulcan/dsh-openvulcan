@@ -51,9 +51,9 @@ async function seed(home, host) {
   } finally { await ctx.fiber.dispose() }
 }
 
-export async function checkArchive({home,host,web,browser,button,modelButton,settings}) {
+export async function checkArchive({home,host,web,browser,button,settings}) {
   const open = async page => {
-    await modelButton(page).waitFor({timeout:35000})
+    await button(page,'Account menu').waitFor({timeout:35000})
     await settings(page)
   }
   await web(browser,async page=>{
@@ -77,30 +77,82 @@ export async function checkArchive({home,host,web,browser,button,modelButton,set
     await rows.nth(2).waitFor()
     assert.equal(await rows.count(),3)
     await page.screenshot({path:path.join(home,'archive-native.png')})
+    // Simulate a locked session without modifying the fixture's stored history.
+    // 模拟写锁占用，保留完整的测试会话供后续真实删除。
+    const endpoint = '**/api/openvulcan/archives'
+    const locked = async route => route.request().postDataJSON().action==='delete'
+      ? route.fulfill({json:{completed:[],issue:'locked'}}) : route.continue()
+    await page.route(endpoint,locked)
+    const native = rows.filter({hasText:'Current notes'})
+    await button(native,'Delete permanently').click()
+    await button(view.locator('dialog'),'Delete permanently').click()
+    const result = view.getByRole('dialog',{name:'Deletion result'})
+    await result.getByRole('alert').waitFor()
+    assert.match(await result.innerText(),/Deleted.*0/)
+    await result.getByText('Current notes',{exact:true}).waitFor()
+    await page.screenshot({path:path.join(home,'archive-locked.png')})
+    await page.keyboard.press('Escape')
+    await result.waitFor({state:'detached'})
+    await page.unroute(endpoint,locked)
+    assert.equal(await rows.count(),3)
+    assert.equal(await view.locator(':scope > [role=alert], :scope > [role=status]').count(),0)
     await view.getByRole('searchbox').fill('Release notes')
     assert.equal(await rows.count(),1)
     await button(rows.first(),'Restore').click()
     await view.locator('[role=status]').filter({hasText:/Restored/}).waitFor()
     await view.getByRole('searchbox').fill('')
     assert.equal(await rows.count(),2)
+    // Open the restored session before re-archiving it. The controller now owns
+    // a writer, while the other archived sessions are cold.
+    // 重新打开再归档，覆盖宿主持有写锁的会话和未加载会话混合删除。
+    await button(page,'Back to chat').click()
+    const restored = page.getByText(/^(Untitled|Release notes)$/).first()
+    await restored.click()
+    await page.getByText('Test', {exact:true}).first().waitFor()
+    await page.keyboard.press(process.platform==='darwin'?'Meta+Alt+A':'Control+Alt+A')
+    await restored.waitFor({state:'hidden'})
+    // Drop the archive component's handle cache while the controller keeps
+    // the restored session open, as happens during an in-place plugin update.
+    // 模拟插件热更新，清空归档组件的句柄缓存，宿主仍持有刚才打开的会话。
+    await button(page,'Plugins').click()
+    const archive = page.locator('[data-plugin-row$=":openvulcan-archive"]')
+    if (!await archive.isVisible()) await page.getByText(/OpenVulcan/i).first().click()
+    await archive.locator('[role=switch][aria-checked=true]').click()
+    await archive.locator('[role=switch][aria-checked=false]').click()
+    await archive.locator('[role=switch][aria-checked=true]').waitFor()
+    await open(page)
+    await button(page,'Archive management').click()
+    await rows.nth(2).waitFor()
     await button(page,'General').click()
     await page.locator('.ov-appearance:enabled [data-ov-choice="vulcan-light"]').click()
     await page.locator('html[data-ov-skin=vulcan-light]').waitFor()
     await button(page.locator('[data-ov-settings]'),'Archive management').click()
     await rows.nth(1).waitFor()
     await rows.filter({hasText:'Prototype review'}).getByRole('checkbox').check()
+    await rows.filter({hasText:'Release notes'}).getByRole('checkbox').check()
     await button(view.locator('.ou-selection'),'Delete permanently').click()
     const dialog = view.locator('dialog')
     await dialog.waitFor()
-    assert.match(await dialog.innerText(),/300 Token/)
+    assert.match(await dialog.innerText(),/450 Token/)
     await page.screenshot({path:path.join(home,'archive-preview.png')})
     await button(dialog,'Cancel').click()
-    assert.equal(await rows.count(),2)
+    assert.equal(await rows.count(),3)
     await button(view.locator('.ou-selection'),'Delete permanently').click()
     await button(dialog,'Delete permanently').click()
-    await view.locator('[role=status]').filter({hasText:/Deleted.*2/}).waitFor()
+    await result.waitFor()
+    assert.match(await result.innerText(),/Deleted.*3/)
+    assert.equal(await result.getByRole('alert').count(),0)
+    await page.screenshot({path:path.join(home,'archive-deleted.png')})
+    await button(result,'OK').click()
+    await result.waitFor({state:'detached'})
+    assert.equal(await view.locator(':scope > [role=status]').count(),0)
+    assert.equal(await view.getByText(/Deleted.*3/).count(),0)
+    await rows.nth(1).waitFor({state:'detached'})
     assert.equal(await rows.count(),1)
     assert.equal(await usage(page),600)
+    await button(page,'Back to chat').click()
+    await button(page,'Account menu').waitFor()
+    assert.equal(await page.getByText(/^(Prototype review|Related discussion|Release notes)$/).count(),0)
   })
   await web(browser,async page=>{
     await open(page)

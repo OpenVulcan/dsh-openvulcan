@@ -6,13 +6,15 @@ import { archivePath, type ArchivedRow, type ArchiveList, type BatchResult, type
 import type { ArchiveText } from './locales.ts'
 
 const size = 30
+type Action = 'list' | 'preview' | 'restore' | 'delete'
+type DeletionResult = { count?: number; remaining?: ArchivedRow[]; issue?: Issue; refreshFailed?: boolean }
 export interface ArchiveHost {
-  sessions: { list: {
+  sessions: { refresh(): Promise<void>; list: {
     getSnapshot(): { byId: Record<string,{title?: string}> }
     subscribe(callback: () => void): () => void
   } }
 }
-export interface ArchiveProps { t: ArchiveText; list: ArchiveHost['sessions']['list'] }
+export interface ArchiveProps { t: ArchiveText; sessions: ArchiveHost['sessions'] }
 
 class Rejected extends Error {
   constructor(readonly issue: Issue) { super(issue) }
@@ -25,16 +27,19 @@ async function post<T>(body: object): Promise<T> {
   return data
 }
 
-export function ArchivePage({ t, list }: ArchiveProps) {
+export function ArchivePage({ t, sessions }: ArchiveProps) {
+  const { list } = sessions
   const {byId} = useSyncExternalStore(list.subscribe,list.getSnapshot)
   const [data, set] = useState<ArchiveList>()
   const [project, filter] = useState('')
   const [query, search] = useState('')
   const [page, change] = useState(0)
   const [chosen, select] = useState(new Set<string>())
-  const [busy, working] = useState(false)
+  const [pending, working] = useState<Action>()
+  const busy = !!pending
   const [issue, fail] = useState<Issue>()
-  const [result, notice] = useState<{label:'restored'|'deleted';count:number}>()
+  const [restored, notice] = useState<number>()
+  const [result, report] = useState<DeletionResult>()
   const [plan, confirm] = useState<DeletionPreview & { rows: ArchivedRow[] }>()
   const flight = useRef(false)
   const rows = data?.rows ?? []
@@ -53,10 +58,15 @@ export function ArchivePage({ t, list }: ArchiveProps) {
     select(next)
   }
   const reset = () => { change(0); select(new Set()) }
-  const run = useCallback(async (action:'list'|'preview'|'restore'|'delete', items: ArchivedRow[] = [], ticket?: string) => {
+  const show = useCallback((fresh: ArchiveList) => {
+    set(fresh)
+    filter(old=>fresh.rows.some(row=>row.projectId===old)?old:'')
+    select(new Set())
+  },[])
+  const run = useCallback(async (action:Exclude<Action,'delete'>, items: ArchivedRow[] = []) => {
     if (flight.current) return
     flight.current = true
-    working(true)
+    working(action)
     fail(undefined)
     notice(undefined)
     const ids = items.map(r=>r.id)
@@ -66,36 +76,56 @@ export function ArchivePage({ t, list }: ArchiveProps) {
         confirm({...preview,rows:items})
         return
       }
-      if (action !== 'list') {
-        const outcome = await post<BatchResult>(ticket ? {action,ticket} : {action,ids})
-        confirm(undefined)
-        notice({label:action==='restore'?'restored':'deleted',count:outcome.completed.length})
+      if (action === 'restore') {
+        const outcome = await post<BatchResult>({action,ids})
+        notice(outcome.completed.length)
         fail(outcome.issue)
       }
-      const fresh = await post<ArchiveList>({action:'list'})
-      set(fresh)
-      filter(old=>fresh.rows.some(row=>row.projectId===old)?old:'')
-      select(new Set())
+      const [fresh] = await Promise.all([post<ArchiveList>({action:'list'}), sessions.refresh()])
+      show(fresh)
     } catch (error) {
       confirm(undefined)
       fail(error instanceof Rejected ? error.issue : 'failed')
-    } finally { flight.current = false; working(false) }
-  },[])
+    } finally { flight.current = false; working(undefined) }
+  },[sessions,show])
   useEffect(()=>{ void run('list') },[run])
+  const remove = async () => {
+    if (flight.current || !plan || !data) return
+    flight.current = true
+    working('delete')
+    try {
+      const outcome = await post<BatchResult>({action:'delete',ticket:plan.ticket})
+      const deleted = new Set(outcome.completed)
+      const remaining = [...plan.rows,...plan.related].filter(row=>!deleted.has(row.id))
+      // The response includes confirmed child deletions even on partial failure.
+      // 部分失败时也只移除后端确认已删除的会话，包括关联会话。
+      show({...data,rows:data.rows.filter(row=>!deleted.has(row.id))})
+      confirm(undefined)
+      report({count:deleted.size,remaining,issue:outcome.issue})
+      try { await sessions.refresh() }
+      catch { report(current=>current && {...current,refreshFailed:true}) }
+    } catch (error) {
+      confirm(undefined)
+      report({issue:error instanceof Rejected ? error.issue : 'failed'})
+    } finally {
+      flight.current = false
+      working(undefined)
+    }
+  }
   const actions = (items: ArchivedRow[]) => <>
     <button className="ou-btn" disabled={busy || !items.length} onClick={()=>run('restore',items)}>{t('restore')}</button>
     {data?.canDelete && <button className="ou-btn ou-danger" disabled={busy || !items.length}
       onClick={()=>run('preview',items)}>{t('remove')}</button>}
   </>
-  return <section className="ou-page" data-ov-archive-page="">
+  return <section className="ou-page" data-ov-archive-page="" aria-busy={busy}>
     <style>{styles}</style>
     <SettingsTabs label={t('title')} actions={<button disabled={busy} onClick={()=>run('list')}>↻ {t('refresh')}</button>}>
       <button className="vk-dir-row" aria-current="page">{t('archived')} {data && rows.length}</button>
     </SettingsTabs>
     <p>{t('retain')}</p>
     {data && !data.canDelete && <p role="status">{t('unsupported')}</p>}
-    {busy && <p role="status">{t(data?'working':'waiting')}</p>}
-    {result && <p role="status">{t(result.label)} · {result.count}</p>}
+    {(pending==='list' || pending==='restore') && <p role="status">{t(data?'working':'waiting')}</p>}
+    {restored !== undefined && <p role="status">{t('restored')} · {restored}</p>}
     {issue && <p role="alert">{t(issue)}</p>}
     {data && <section className="ou-box">
       <div className="ou-line ou-inset">
@@ -132,7 +162,20 @@ export function ArchivePage({ t, list }: ArchiveProps) {
         <ul>{plan.related.map(row=><li key={row.id}>{t(row.origin==='side'?'side':'subagent')} · {title(row)}</li>)}</ul></>}
       <span>{t('saved')} · {plan.requests.toLocaleString()} {t('requests')} · {plan.tokens.toLocaleString()} Token</span>
       <footer><button className="ou-btn" disabled={busy} onClick={()=>confirm(undefined)}>{t('cancel')}</button>
-        <button className="ou-btn ou-danger" disabled={busy} onClick={()=>run('delete',[],plan.ticket)}>{t('remove')}</button></footer>
+        <button className="ou-btn ou-danger" disabled={busy} onClick={remove}>{t(busy?'working':'remove')}</button></footer>
+    </Dialog>}
+    {result && <Dialog title={t('deletionResult')} close={()=>report(undefined)}>
+      <div className="ou-archive-result">
+        {result.count !== undefined && <strong>{t('deleted')} · {result.count}</strong>}
+        {!!result.count && <p>{t('retained')}</p>}
+        {result.issue && <p role="alert">{t(result.issue)}</p>}
+        {!!result.remaining?.length && <>
+          <strong>{t('notDeleted')} · {result.remaining.length}</strong>
+          <ul>{result.remaining.map(row=><li key={row.id}>{title(row)}</li>)}</ul>
+        </>}
+        {result.refreshFailed && <p role="alert">{t('refreshFailed')}</p>}
+      </div>
+      <footer><button className="ou-btn ou-primary" onClick={()=>report(undefined)}>{t('ok')}</button></footer>
     </Dialog>}
   </section>
 }

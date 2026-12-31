@@ -3,13 +3,14 @@ import assert from 'node:assert/strict'
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { ArchiveManager } from '../packages/archive/manager.ts'
+import { trackWriters } from '../packages/archive/writers.ts'
 import { UsageLedger, HistoryChanged, digest } from '../packages/usage/ledger.ts'
 import { historyReader } from '../packages/usage/history.ts'
 
-function fixture(t: TestContext, directory?: string) {
+function fixture(t: TestContext, directory?: string, release?: ReturnType<typeof trackWriters>['release']) {
   const ledger = new UsageLedger(directory, 'store')
   t.after(()=>ledger.close())
   const archived = new Set(['one','two'])
@@ -73,7 +74,7 @@ function fixture(t: TestContext, directory?: string) {
       },
     },
   } as unknown as Context
-  const manager = new ArchiveManager(ctx,()=>ledger)
+  const manager = new ArchiveManager(ctx,()=>ledger,release)
   const preview = async (ids=['one'])=>{
     const plan = await manager.run('preview',ids)
     assert('ticket' in plan)
@@ -81,6 +82,114 @@ function fixture(t: TestContext, directory?: string) {
   }
   return {ctx,manager,archived,saved,flags,deletions,preview,add,ledger}
 }
+
+test('archive skips unowned writers, deletes other roots and preserves usage for both', async t => {
+  const { ctx, manager, preview, saved, archived, ledger, deletions } = fixture(t)
+  const live = { header: saved.get('one')!.header }
+  Object.assign(ctx, { get: (name: string) => name === 'sessions'
+    ? { list: () => [live], get: (id: string) => id === 'one' ? live : undefined } : undefined })
+  const plan = await preview(['one','two'])
+  assert.deepEqual(await manager.run('delete', null, plan.ticket), { completed: ['two'], issue: 'unreleased' })
+  assert.deepEqual(deletions, ['two'])
+  assert.deepEqual([...archived], ['one'])
+  assert(saved.has('one') && saved.has('child') && !saved.has('two'))
+  assert(plan.tokens > 0)
+  assert.equal(ledger.totals(['one','two','child','side'].map(digest)).tokens, plan.tokens)
+})
+
+test('a storage lock conflict skips only its own group and preserves its usage', async t => {
+  const { ctx, manager, preview, ledger, saved } = fixture(t)
+  const reserve = ctx.sessionPersistence.reserveDeletion!.bind(ctx.sessionPersistence)
+  ctx.sessionPersistence.reserveDeletion = async id => {
+    if (id === 'one') throw Object.assign(new Error('contended'), {name:'SessionAlreadyOwnedError'})
+    return reserve(id)
+  }
+  const plan = await preview(['one','two'])
+  assert.deepEqual(await manager.run('delete', null, plan.ticket), { completed: ['two'], issue: 'locked' })
+  assert(saved.has('one') && saved.has('child') && !saved.has('two'))
+  assert.equal(ledger.totals(['one','two','child','side'].map(digest)).tokens, plan.tokens)
+})
+
+test('archive releases only idle writers owned by the controller, once, and restores the registry', async () => {
+  const id = 'session' as SessionId
+  const owner = {} as Context['fiber']
+  const session = {}
+  const agent = { session, status: 'idle' }
+  let current: typeof agent | undefined = agent, released = 0
+  const create = async () => ({ agent, async dispose() { released++; current = undefined } })
+  const registry = { ctx: { fiber: {} }, create, resume: create, get: () => current }
+  const writers = trackWriters(registry as unknown as Context['agents'], owner)
+  await registry.create()
+  assert(!await writers.release(id, session))
+  registry.ctx.fiber = owner
+  await registry.resume()
+  current = { ...agent }
+  assert(!await writers.release(id, session))
+  current = agent
+  agent.status = 'running'
+  assert(!await writers.release(id, session))
+  agent.status = 'idle'
+  assert(!await writers.release(id, {}))
+  assert(await writers.release(id, session))
+  assert(!await writers.release(id, session))
+  assert.equal(released, 1)
+  writers.close()
+  assert.equal(registry.create, create)
+  assert.equal(registry.resume, create)
+})
+
+test('archive releases a pre-existing controller lifecycle only after confirmation, keeping usage', async t => {
+  const { ctx, ledger, saved, deletions, manager } = fixture(t, undefined, (id, session) => writers.release(id, session))
+  const controller = new Context()
+  t.after(() => controller.fiber.dispose())
+  const session = { header: saved.get('two')!.header }
+  let current: {session: typeof session; status: string} | undefined = {session, status: 'idle'}
+  const closed: string[] = []
+  controller.effect(() => () => { closed.push('other') }, 'agentLoop.lifecycle(two-extra)')
+  controller.effect(() => () => { closed.push('scope') }, 'agentLoop.scope(two)')
+  controller.effect(function* () {
+    yield async () => {
+      await Promise.resolve()
+      closed.push('two')
+      current = undefined
+    }
+  }, 'agentLoop.lifecycle(two)')
+  const registry = Object.freeze({ get: () => current }) as unknown as Context['agents']
+  const writers = trackWriters(registry, controller.fiber)
+  t.after(writers.close)
+  Object.assign(ctx, { get: (name: string) => name === 'sessions'
+    ? { list: () => current ? [session] : [], get: (id: string) => id === 'two' ? current?.session : undefined } : undefined })
+  const plan = await manager.run('preview', ['two'])
+  assert('ticket' in plan)
+  assert.deepEqual(closed, [])
+  assert.deepEqual(await manager.run('delete', null, plan.ticket), { completed: ['two'] })
+  assert.deepEqual(closed, ['two'])
+  assert.deepEqual(deletions, ['two'])
+  assert.equal(ledger.totals([digest('two')]).tokens, plan.tokens)
+})
+
+test('archive refuses ambiguous, active, replaced or still-attached controller writers', async t => {
+  const controller = new Context()
+  t.after(() => controller.fiber.dispose())
+  const id = 'one' as SessionId
+  const session = {}
+  const agent = { session, status: 'running' }
+  const registry = { get: () => agent } as unknown as Context['agents']
+  const writers = trackWriters(registry, controller.fiber)
+  t.after(writers.close)
+  let released = 0
+  const label = `agentLoop.lifecycle(${id})`
+  controller.effect(() => () => { released++ }, label)
+  assert(!await writers.release(id, session))
+  agent.status = 'idle'
+  assert(!await writers.release(id, {}))
+  const duplicate = controller.effect(() => () => {}, label)
+  assert(!await writers.release(id, session))
+  assert.equal(released, 0)
+  await duplicate()
+  assert(!await writers.release(id, session))
+  assert.equal(released, 1)
+})
 
 test('archive verifies all actual reservations before the first deletion',async t=>{
   for (const late of ['extra','missing','revision']) {

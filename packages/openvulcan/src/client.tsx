@@ -204,10 +204,11 @@ export function apply(ctx: Client & SettingsContext) {
   }))
   feature('openvulcan-archive', () => ctx.inject(['slots', 'locale', 'sessions'], scope => {
     const id = 'openvulcan-archive'
+    const sessions = scope.sessions
     scope.effect(() => scope.locale.register(id, archiveLocales), 'OpenVulcan archive locales')
     const text = scope.locale.bind(id)
     scope.slots.inject(archiveSlot, () => scope.slots.register<ArchiveProps>({
-      name: archiveSlot, id, order: 16, label: () => text('title'), inject: () => ({ t: text, list: scope.sessions.list }),
+      name: archiveSlot, id, order: 16, label: () => text('title'), inject: () => ({ t: text, sessions }),
     }, ArchivePage))
   }))
   feature('openvulcan-notifications', () => ctx.inject(['slots', 'locale', 'sessions', 'uiWorkspace', 'layout', 'remote'], scope => {

@@ -74,6 +74,8 @@
   .ou-dialog .ou-btn.ou-danger:not(:disabled) { color: white; background: #b62b28; border-color: transparent; }
   .ou-dialog .ou-btn.ou-danger:not(:disabled):hover { background: #922321; }
   &[data-ov-archive-page] {
+    .ou-dialog:has(> .ou-archive-result) { width: min(380px,94vw); }
+    .ou-archive-result { display: grid; gap: 8px; }
     td label { flex-wrap: nowrap; }
     td label span { max-width: min(42vw,580px); white-space: normal; overflow-wrap: anywhere; }
     td:last-child .ou-line { flex-wrap: nowrap; }

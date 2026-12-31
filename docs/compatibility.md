@@ -26,6 +26,12 @@ node scripts/matrix.mjs 0.4.1-alpha.1 --notifications
 - 新宿主默认通过 `run_code` 调用工具，环境变量回归按实际暴露的工具入口执行。原生模型列表跟随宿主，用户手动固定的已下线模型需自行检查。
 - 在目标 SDK 上完成类型检查及账号、媒体、脱敏和原生供应商定向测试，验证了模拟供应商请求、隔离 Web 环境变量流程、用量统计和主题恢复。Windows 与 macOS 布局使用 Chromium 模拟，未验证原生窗口拖动和真实账号登录。
 
+### 归档删除与会话写锁
+
+DSH 在首次写入或恢复可写会话时加锁。归档停止运行中的回合，空闲会话仍可持有写锁。确认彻底删除并保存用量后，优先通过会话控制器创建的 `AgentHandle.dispose()` 释放写入器。插件热更新前已打开的会话只能通过同一控制器的 Cordis `fiber._disposables` 查找唯一的 `agentLoop.lifecycle(<会话 ID>)` 清理函数。无法核实归属、会话仍在运行或释放后仍挂载时跳过，最终删除由宿主获取写锁并复核版本。
+
+升级 DSH 时如 `dsh-api-session-controller`、`dsh-agent-loop`、Cordis 的清理机制或 JSONL 写锁变化，运行 `--archive` 检查。该检查会在打开并重新归档会话后停用再启用归档组件，验证既有写入器能正常关闭、关联会话能删除、用量重启后仍保留。
+
 # dsh-openvulcan 0.1.51 · 归档管理与独立用量记录
 
 | npm 安装名 | 版本 | SHA-256 |

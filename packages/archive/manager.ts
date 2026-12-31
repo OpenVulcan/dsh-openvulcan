@@ -61,7 +61,8 @@ export class ArchiveManager {
   private running = false
   private deleting?: Plan['revisions']
   private titles = new Map<SessionId, { revision: SessionPersistenceSnapshot['revision']; title?: string }>()
-  constructor(private readonly ctx: Context, private readonly ledger: () => UsageLedger) {}
+  constructor(private readonly ctx: Context, private readonly ledger: () => UsageLedger,
+    private readonly release?: (id: SessionId, session: object) => Promise<boolean> | undefined) {}
 
   // The registry serializes deletions separately from restores. Refuse a restore
   // of these exact sessions while the host stops and locks them.
@@ -201,6 +202,7 @@ export class ArchiveManager {
   private async remove(plan: Plan): Promise<BatchResult> {
     const completed: SessionId[] = []
     const registry = this.ctx.workspaceRegistry
+    let skipped: 'locked' | 'unreleased' | undefined
     for (const [root, members] of plan.groups) {
       try {
         const { revisions } = await this.inspect([root])
@@ -212,6 +214,15 @@ export class ArchiveManager {
         }
         const archived = new Set(registry.archivedSessionIds)
         if (members.some(id => archived.has(id) !== plan.archived.has(id))) throw new ArchiveError('changed')
+        // Release only idle archived writers after confirmation and usage capture.
+        // DSH still acquires all locks and rechecks revisions before deleting anything.
+        // 仅确认且保存用量后才释放空闲归档会话。删除前仍由宿主获取全部锁并核对版本。
+        for (const id of members) {
+          if (!archived.has(id) || revisions.get(id)?.header.origin === 'subagent') continue
+          const live = this.ctx.get('sessions')?.get(id)
+          if (live && (!await this.release?.(id, live) || this.ctx.get('sessions')?.get(id)))
+            throw new ArchiveError('unreleased')
+        }
         completed.push(...await this.deleteConfirmed(root, revisions, plan))
       } catch (error) {
         // DSH can remove a child before another member fails. Reconcile only
@@ -220,10 +231,18 @@ export class ArchiveManager {
         for (const id of members) {
           if (await this.ctx.sessionPersistence.stat(id).catch(() => null) === undefined) completed.push(id)
         }
+        if (error instanceof ArchiveError && error.issue === 'unreleased') {
+          skipped = 'unreleased'
+          continue
+        }
+        if (error instanceof Error && error.name === 'SessionAlreadyOwnedError') {
+          skipped ??= 'locked'
+          continue
+        }
         return { completed, issue: error instanceof ArchiveError ? error.issue : 'failed' }
       }
     }
-    return { completed }
+    return skipped ? { completed, issue: skipped } : { completed }
   }
 
   async run(action: 'restore' | 'preview' | 'delete', ids: unknown, ticket?: unknown) {
