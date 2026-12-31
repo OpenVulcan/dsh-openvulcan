@@ -64,6 +64,10 @@ An OpenAI API account can also be used for image generation and transcription. E
 
 The model catalog is read-only. New compatible chat models on OpenVulcan-managed services are enabled automatically. In **Entry models**, turn off a model or add one by ID without replacing the built-in list. Your choices survive catalog updates. OpenDesign accounts appear after sign-in succeeds.
 
+OpenDesign lists the models available to each API key or signed-in account. Claude uses Anthropic Messages and GPT uses OpenAI Responses. Enable image and video models in **Multimodal** before using them with AI. Check [plan limits](https://open-design.ai/zh/model-credits/) before generating media. Supported sizes can exceed the promotional allowance and cost credits.
+
+For a manually added model, select a protocol and set **Reasoning level mapping** when adding it or click its ID in **Entry models** to edit it later. Choose **Custom levels** to map each level to a value the provider accepts. **Provider default** restores the catalog mapping when available. All accounts on the same service entry share these settings. Access to each model still depends on the individual account.
+
 ![OpenAI API and Codex subscription entries with sample quota and reset times](docs/screenshots/accounts.png)
 
 ## Usage statistics

@@ -64,6 +64,10 @@ OpenAI API 账号可直接用于生图和语音转写。展开 Codex 或 ChatGPT
 
 模型目录仅供查看。OpenVulcan 维护的入口会自动加入并启用新增的兼容对话模型。在「入口模型设置」可以关闭不需要的模型，也能按 ID 补充模型，保留原生配置。清单更新会保留手动关闭的选择。OpenDesign 登录成功后才会显示账号卡。
 
+OpenDesign 按每个 API Key 或登录账号的实际权限列出模型。Claude 使用 Anthropic Messages，GPT 使用 OpenAI Responses。图片和视频模型需要在「多模态扩展设置」中手动开启。生成前请核对[套餐权益](https://open-design.ai/zh/model-credits/)，超过活动上限的规格可能消耗旗舰额度。
+
+手动添加模型时，选择协议后可设置「思考级别映射」。已有模型可在账号下展开模型行，或在「入口模型设置」中点击自填模型的 ID，选择「自定义等级」并填写供应商接受的参数值。选择「跟随供应商」可恢复清单中已有的映射。同一服务入口下的所有账号共享模型参数和档位映射，可调用的模型仍取决于各账号的授权。
+
 ![OpenAI API 与 Codex 订阅分开管理，账号卡显示演示额度和重置时间](docs/screenshots/accounts.png)
 
 ## 用量统计
