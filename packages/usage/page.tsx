@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { accounts } from '../model-manager/accounts.tsx'
 import type { AccountDirectory } from '../accounts/contracts.ts'
 import { SettingsTabs } from '../settings/tabs.tsx'
-import { defaultExchange, usagePath, type Pricing } from './prices.ts'
+import { defaultExchange, defaultWriteTTL, usagePath, type Pricing } from './prices.ts'
 import type { HistoryReply, ScanProgress } from './history.ts'
 import { receivePages, type UsagePage as UsagePageData } from './wire.ts'
 import { add, createRater, dayKey, directoryKey, empty, groups, mergeHistory, offsetDay, type Blocks, type GroupBy, type Result, type Row, type Totals } from './report.ts'
@@ -78,7 +78,8 @@ function Details({ rows, t, fx, sum }: Text & { rows: Row[]; fx: Exchange; sum: 
       {current.media?<MediaDetails row={current} t={t} fx={fx}/>:<table><thead><tr><th>{t('tokens')}</th><th>{current.offer?.currency ?? 'USD'} · {t('perMillion')}</th><th>{t('cost')}</th></tr></thead>
         <tbody>{numbers.map((n,i)=>{
           const unit = current.tier?.rates[i]
-          return <tr key={n}><td>{t(n)} · {current[n].toLocaleString()}</td><td>{unit??'—'}</td>
+          const ttl = n==='write' && current.tier?.writeByTTL?.[defaultWriteTTL] !== undefined
+          return <tr key={n}><td>{t(n)} · {current[n].toLocaleString()}</td><td>{unit??'—'}{ttl && ' ('+defaultWriteTTL+')'}</td>
             <td>{money(unit==null?undefined:unit*current[n]/1e6/current.divisor,fx)}</td></tr>
         })}</tbody></table>}
       <div className="ou-line"><strong>{current.media && current.media.totalTokens==null ? t('noTokens') : current.total.toLocaleString()+' tokens'}</strong><strong className="ou-push">{money(current.cost,fx)}</strong></div>

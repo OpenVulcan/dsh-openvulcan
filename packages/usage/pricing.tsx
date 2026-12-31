@@ -2,7 +2,7 @@ import { MediaRow } from './media-view.tsx'
 import { useEffect, useMemo, useState } from 'react'
 import { ProviderIcon } from '../model-manager/icon.tsx'
 import { account, Brand, compact, Dialog, isPrice, modeLabel, numbers, source, type Text } from './components.tsx'
-import { supportsService, activeOffer, indexPrices, matchPrice, minuteMs, priceId, tiersAt, validRule, type Choice, type Price, type Pricing, type Rule, type Tier } from './prices.ts'
+import { defaultWriteTTL, withDefaultWrite, supportsService, activeOffer, indexPrices, matchPrice, minuteMs, priceId, tiersAt, validRule, type Choice, type Price, type Pricing, type Rule, type Tier } from './prices.ts'
 import type { Offer } from '../model-catalog/pricing.ts'
 import type { Route } from './report.ts'
 
@@ -33,10 +33,15 @@ function PricingHelp({ label, children }: { label: string; children: string }) {
 }
 
 function Rates({ tier, summary, columns = numbers, t }: Text & { tier?: Tier; summary?: boolean; columns?: readonly typeof numbers[number][] }) {
+  function writePrices(prices: NonNullable<Tier['writeByTTL']>) {
+    const write = prices[defaultWriteTTL]
+    if (summary) return write === undefined ? <span>{t('ttl')}</span> : <span><small>{defaultWriteTTL}</small> {write}</span>
+    return Object.entries(prices).map(([ttl,n])=><span key={ttl}>
+      <small>{ttl}{write !== undefined && ' · '+t(ttl===defaultWriteTTL?'ttlDefault':'ttlReference')}</small> {n}
+    </span>)
+  }
   return columns.map(k => <td key={k} className="ou-rate">
-    {k==='write' && tier?.writeByTTL ? summary ? <span>{t('ttl')}</span> :
-      Object.entries(tier.writeByTTL).map(([ttl,n])=><span key={ttl}><small>{ttl}</small> {n}</span>)
-      : tier?.rates[numbers.indexOf(k)] ?? '—'}
+    {k==='write' && tier?.writeByTTL ? writePrices(tier.writeByTTL) : tier?.rates[numbers.indexOf(k)] ?? '—'}
     {k==='output' && tier?.thinkingOutput !== undefined && <small>{t('thinkingRate')} · {tier.thinkingOutput}</small>}
   </td>)
 }
@@ -183,7 +188,7 @@ function Editor({ data, route, t, close, save }: Text & { data: Pricing; route: 
   const initial = isPrice(route.rule) ? summaryOffer(route.rule,Date.now()) : route.rule
   const usd = initial && 'currency' in initial && initial.currency!=='USD' ? undefined : initial
   const [draft, change] = useState(() => (usd?.tiers ?? [{ above: 0, rates: [0,0,0,0] }]).map(tier =>
-    [tier.above,...tier.rates].map(n=>String(n ?? ''))))
+    [tier.above,...withDefaultWrite(tier).rates].map(n=>String(n ?? ''))))
   const [saving, setSaving] = useState(false)
   const [error, fail] = useState<'conflict' | 'error'>()
   const table = useMemo(() => indexPrices(data.prices), [data.prices])

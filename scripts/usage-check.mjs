@@ -13,6 +13,9 @@ export async function checkUsage({ page, home, button, modelButton, settings }) 
     time: Date.now()-i*6500000, input: 1200+i*120, read: 1500+(i%7)*3000, write: 0, output: 120+i*4,
     total: 2820+i*124+(i%7)*3000, attempt: false, effort: 'high', latency: 500, speed: 46,
   }))
+  const smart = records.find(record=>record.model==='smart')
+  smart.write = 1000
+  smart.total += smart.write
   const past = new Date().getFullYear()-1
   records.push({...records[1], time: new Date(past, 4, 5, 10).getTime()})
   // Sample the current year without changing the seven-day request fixture.
@@ -218,9 +221,19 @@ export async function checkUsage({ page, home, button, modelButton, settings }) 
   await details.getByText(/Ultrafast/).first().waitFor()
   assert((await details.innerText()).includes('30m'))
   assert((await details.innerText()).includes('12h'))
+  await priceSearch.fill('claude-opus-5-5')
+  assert.equal(await summary.count(),1)
+  const cacheWrite = summary.locator('td.ou-rate').filter({hasText:'5m'})
+  await cacheWrite.waitFor()
+  assert(!(await cacheWrite.innerText()).includes('1h'))
+  await summary.click()
+  const rates = details.locator('td.ou-rate').filter({hasText:'5m'})
+  assert((await rates.innerText()).includes('1h'))
   await view.locator('[data-view=overview]').click()
   await view.locator('tbody tr').first().click()
   await dialog.getByText(/Anthropic · claude-opus-5-5/).waitFor()
+  await dialog.locator('tbody tr').filter({hasText:'5m'}).waitFor()
+  assert(!(await dialog.locator('.ou-push').innerText()).includes('—'))
   await page.keyboard.press('Escape')
 
   const file = path.join(home, 'openvulcan', 'usage', 'matches.json')

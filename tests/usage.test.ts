@@ -566,6 +566,33 @@ test('signed official prices are cached offline, with metadata and signature che
   assert.deepEqual(retry.snapshot,offline.snapshot)
 })
 
+test('cache writes use the five-minute price for automatic and manual matches without modifying catalog rates',()=>{
+  const choices = { [priceKey(base.provider,base.model)]: { ref:priceId(item) } }
+  const tier = {above:0,rates:[1,2,0.5,null] as const,writeByTTL:{'1h':8,'5m':5}}
+  const price:Price = {...item,offers:[{...item.offers[0]!,tiers:[{...tier,rates:[...tier.rates]}]}]}
+  const rater = createRater({prices:[price],choices,revision:'',updated:0,stale:false},undefined)
+  const {rows} = rater([[base],[{...base,model:price.id,source:'detection'}]])
+  for (const row of rows) {
+    assert.equal(row.tier?.rates[3],5)
+    assert.equal(row.cost,(base.input + base.output*2 + base.read*0.5 + base.write*5)/1e6)
+  }
+  assert.equal(rows.reduce(add,empty()).unknown,0)
+  assert.equal(rows.reduce(add,empty()).cost,500/1e6)
+  assert.equal(price.offers[0]!.tiers[0]!.rates[3],null)
+  assert.deepEqual(price.offers[0]!.tiers[0]!.writeByTTL,{'1h':8,'5m':5})
+})
+
+test('reference-only durations never fill a missing rate or override an explicit zero',()=>{
+  const calc = (writeByTTL:Record<string,number>, fixed:number|null=null, write=base.write)=>
+    estimate({...base,write},{tiers:[{above:0,rates:[0,0,0,fixed],writeByTTL}]})
+  assert.equal(calc({'1h':8}).cost,undefined)
+  assert.equal(calc({'30m':3,'12h':6}).cost,undefined)
+  assert.equal(calc({'1h':8},null,0).cost,0)
+  assert.equal(calc({'1h':8,'5m':0}).cost,0)
+  assert.equal(calc({'5m':5},0).cost,0)
+  assert.equal(calc({'5m':5},2).cost,base.write*2/1e6)
+})
+
 test('service, real tier, total prompt and time resolve per settlement with publisher aliases',()=>{
   const data = new PriceStore('').snapshot
   const pricing = {...data, choices:{}, revision:'',stale:false}
@@ -579,7 +606,12 @@ test('service, real tier, total prompt and time resolve per settlement with publ
   assert.equal(bill(gpt,{input:271921}).tier?.above,272000)
   assert.equal(bill('claude-haiku-5.5',{input:99920}).tier?.above,0)
   assert.equal(bill('claude-haiku-5.5',{input:99921}).tier?.above,100000)
-  assert.equal(bill('claude-haiku-5.5',{write:1}).cost,undefined)
+  for (const input of [99919,99920]) {
+    const row = bill('claude-haiku-5.5',{input,write:1})
+    assert.equal(row.tier?.above, input===99919 ? 0 : 100000)
+    assert.notEqual(row.cost,undefined)
+    assert.equal(row.tier?.rates[3],row.tier?.writeByTTL?.['5m'])
+  }
   const tiers = ['fast','priority','ultrafast','standard'] as const
   const mixed = rater([tiers.map(serviceTier=>({...base,model:gpt,serviceTier,effort:'low',write:0}))])
   assert.equal(mixed.routes.length,1)

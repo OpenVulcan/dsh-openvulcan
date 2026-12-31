@@ -146,13 +146,24 @@ export function tiersAt(rule: Rule, time: number) {
   return rule.tiers
 }
 
+// DSH records one write total. Use the five-minute estimate without changing the signed tier.
+// DSH 只记录缓存写入总量。按五分钟估算，保留签名目录中的原始档位。
+export const defaultWriteTTL = '5m'
+
+export function withDefaultWrite(tier: Tier): Tier {
+  const write = tier.writeByTTL?.[defaultWriteTTL]
+  if (tier.rates[3] !== null || write === undefined) return tier
+  const [input, output, read] = tier.rates
+  return { ...tier, rates: [input, output, read, write] }
+}
+
 export function estimate(sample: Sample, rule: Rule | undefined) {
   if (!rule) return {}
   const tiers = tiersAt(rule, sample.time)
   // DSH reports uncached input separately. The tier applies to the entire request.
   // 缓存参与上下文门槛，四个用量桶分别计费，不再从新增输入里扣缓存。
   const input = sample.input + sample.read + sample.write
-  const tier = tiers.findLast(t => input > t.above) ?? tiers[0]!
+  const tier = withDefaultWrite(tiers.findLast(t => input > t.above) ?? tiers[0]!)
   const [uncached, standard, read, write] = tier.rates
   if (tier.thinkingOutput !== undefined && (!sample.effort || ['default','auto','unknown'].includes(sample.effort))) return { tier }
   const output = tier.thinkingOutput !== undefined && !['none','off'].includes(sample.effort!) ? tier.thinkingOutput : standard
