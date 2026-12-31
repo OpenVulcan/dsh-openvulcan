@@ -1,3 +1,5 @@
+import { imagePrices, imageRate } from './cost.ts'
+import { meter } from './meter.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Catalog } from '../model-catalog/runtime.ts'
 import type { Extension } from '../toolbox/index.ts'
@@ -22,10 +24,11 @@ export function imageExtension(ctx: Context, catalog: Pick<Catalog, 'provider'>,
   async function offers(account?: string) {
     const selected = models()
     if (!selected.length) return []
+    const prices = imagePrices(ctx)
     const rows = await openAIAccounts(ctx)
     return selected.flatMap(model => {
       const accounts = imageAccounts(ctx, model.key, rows).filter(a => !account || a.account === account)
-      return accounts.length ? [{ ...model, accounts }] : []
+      return accounts.length ? [{ ...model, accounts, pricing:imageRate(model.id,prices) }] : []
     })
   }
   return {
@@ -65,6 +68,7 @@ export function imageExtension(ctx: Context, catalog: Pick<Catalog, 'provider'>,
       const account = offer.accounts[0]!.account
       const choice = mediaAccountChoice(ctx, offer.key)
       const files = await imageFiles(ctx, exec, options.output)
+      const prices = imagePrices(ctx)
       return requestImage(files, options, async () => {
         // Reading and normalizing inputs can outlive the approved configuration.
         // 读图和转换期间配置仍可能改变，发起付费请求前再次确认。
@@ -74,7 +78,7 @@ export function imageExtension(ctx: Context, catalog: Pick<Catalog, 'provider'>,
           throw new Error('The image model availability changed. Check image_gen help again.')
         }
         return key
-      }, exec.signal)
+      }, exec.signal, meter(ctx,'openai',account,offer.id,options.action === 'generate' ? 'image_gen' : 'image_edit', prices.time), prices)
     },
   }
 }

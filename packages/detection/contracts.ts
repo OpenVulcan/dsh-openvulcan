@@ -31,6 +31,7 @@ export interface SampleUsage {
   totalTokens?: number
 }
 export interface Sample {
+  serviceTier?: import('../usage/prices.ts').ServiceTier
   state: 'pending' | 'waiting' | 'streaming' | 'done' | 'skipped' | 'cancelled' | 'failed' | 'timedOut' | 'unavailable'
   expected: number
   received: number

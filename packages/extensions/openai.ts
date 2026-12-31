@@ -8,7 +8,7 @@ export const transcriptionLimit = 25 * 1024 * 1024
 const supportedModels = new Set(['gpt-transcribe', 'gpt-4o-transcribe', 'gpt-4o-mini-transcribe', 'whisper-1'])
 
 export function openAIRecognizer(model: string, key: () => Promise<string>, enabled: () => boolean,
-  request: typeof fetch = fetch, identity?: { id: string; name: string }): SpeechProvider {
+  request: typeof fetch = fetch, identity?: { id: string; name: string; capture?: ()=>import('../media/meter.ts').Capture }): SpeechProvider {
   if (!supportedModels.has(model)) throw new Error('Unsupported OpenAI transcription model.')
   return {
     info: { id: (identity?.id ?? 'openvulcan/openai/transcribe/' + model) as SpeechProviderId, name: identity?.name ?? 'OpenAI · ' + model,
@@ -52,6 +52,7 @@ export function openAIRecognizer(model: string, key: () => Promise<string>, enab
         const data = await boundedJSON(response)
         if (!object(data) || typeof data.text !== 'string') throw new Error('Invalid transcription response.')
         signal.throwIfAborted()
+        identity?.capture?.()(data,{ amounts:{ audioSeconds:seconds } })
         return { text: data.text, audioSeconds: seconds, inferenceSeconds: (performance.now() - started) / 1000 }
       } catch (error) {
         signal.throwIfAborted()

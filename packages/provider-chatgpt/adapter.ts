@@ -1,3 +1,4 @@
+import { dispatched, metered, observeTier } from '../usage/service-tier.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import { isDeepStrictEqual } from 'node:util'
 import type {} from '@deepseek-ai/dsh-fs'
@@ -180,10 +181,11 @@ export class PlanAdapter extends LlmAdapter {
           onPayload(payload) {
             const body = planPayload(payload)
             if (history) body.input = history.restore(body.input)
-            return { ...speedPayload(body, speed, speedOptions), context_management: management(model.contextWindow, request?.purpose,
+            return { ...dispatched(speedPayload(body, speed, speedOptions)), context_management: management(model.contextWindow, request?.purpose,
               threshold(request?.sessionId, modelId, model.contextWindow), history?.priorInput) }
           },
           onProviderStreamEvent(event, used) {
+            observeTier(event)
             history?.capture?.observe(event)
             history?.inline?.observe(event)
             return opts.onProviderStreamEvent?.(event, used)
@@ -270,7 +272,7 @@ export class PlanAdapter extends LlmAdapter {
     const history = await prepareHistory(this.ctx, options, subject)
     signal.throwIfAborted()
     options.signal?.throwIfAborted()
-    const stream = this.adapter(options.model, options, preparedWindow, history).stream({ ...options, messages: history.messages })
+    const stream = metered(this.adapter(options.model, options, preparedWindow, history).stream({ ...options, messages: history.messages }))
     if (history.capture) yield* history.capture.record(stream, subject,
       options.signal ? AbortSignal.any([signal, options.signal]) : signal)
     else if (history.inline) yield* history.inline.record(stream, subject, options)

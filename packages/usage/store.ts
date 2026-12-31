@@ -2,12 +2,28 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, readFile } from 'node:fs/promises'
 import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { join } from 'node:path'
-import { priceId, priceSources, validChoice, type Choice, type Choices, type Snapshot } from './prices.ts'
-import { checked, parseDeepSeek, parseZen } from './reference.ts'
+import { priceId, validChoice, type Choice, type Choices, type Snapshot } from './prices.ts'
+import { compare, npmVersion } from '../model-catalog/runtime.ts'
+import { pricePackage, priceLimit, verifyPrices, verifyMedia, type SignedMedia, type SignedPrices } from '../model-catalog/pricing.ts'
+import { readFileSync } from 'node:fs'
+import companion from './media-prices.json' with { type: 'json' }
 import builtin from './prices.json' with { type: 'json' }
 
+// Pin just the key at build time. Source-level tests use the same checked-in key.
+// 构建时只内联公钥，源码测试读取同一份公钥文件。
+declare const __OPENVULCAN_PRICING_KEY__: string
+const publicKey = typeof __OPENVULCAN_PRICING_KEY__ === 'undefined'
+  ? readFileSync(new URL('../model-catalog/release.pub', import.meta.url), 'utf8') : __OPENVULCAN_PRICING_KEY__
 export const day = 86_400_000
-const limit = 2 * 1024 * 1024
+const limit = priceLimit * 4
+const registry = 'https://registry.npmjs.org/' + pricePackage.replace('/','%2f') + '/latest'
+
+export function snapshotOf(signed: SignedPrices, secondary: SignedMedia): Snapshot & { version: string } {
+  const { prices, updated, version } = verifyPrices(signed, publicKey)
+  const media = verifyMedia(secondary, publicKey)
+  if (media.version !== version || media.updated !== updated) throw new Error('Mismatched price catalogs.')
+  return { version, updated, prices, media: media.media }
+}
 async function download(url: string) {
   const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(15000), credentials: 'omit' })
   if (!response.ok || !response.body) throw new Error('Pricing source unavailable.')
@@ -44,21 +60,23 @@ export class PriceStore {
   private checkedAt = 0
   private stale = false
   private pending?: Promise<void>
-  snapshot = checked(builtin as Snapshot)
+  snapshot = snapshotOf(builtin as SignedPrices, companion as SignedMedia)
   constructor(private dir: string, private getPage = download) {
-    this.file = join(dir, 'prices.json')
+    this.file = join(dir, 'official-prices.json')
     this.rules = join(dir, 'matches.json')
   }
   async init(now = Date.now()) {
     await mkdir(this.dir, { recursive: true })
     try {
       const cache = await load(this.file)
-      if (cache) {
-        const data = checked(cache)
-        if (data.updated <= now && data.updated >= this.snapshot.updated) this.snapshot = data
-      }
       this.checkedAt = this.snapshot.updated
-      if (!cache || this.snapshot.updated !== cache.updated) await atomic(this.file, this.snapshot)
+      if (cache) {
+        const data = snapshotOf(cache.signed,cache.secondary)
+        if (compare(data.version,this.snapshot.version) >= 0 && data.updated <= now) {
+          this.snapshot = data
+          if (Number.isSafeInteger(cache.checkedAt) && cache.checkedAt <= now) this.checkedAt = cache.checkedAt
+        }
+      }
     } catch { this.stale = true }
   }
   refresh(force = false, now = Date.now()) {
@@ -70,10 +88,24 @@ export class PriceStore {
   }
   private async sync(now: number) {
     try {
-      const [zen, deep] = await Promise.all([this.getPage(priceSources.zen), this.getPage(priceSources.deepseek)])
-      const next = checked({ updated: now, prices: [...parseZen(zen), ...parseDeepSeek(deep)] })
-      await atomic(this.file, next)
-      this.snapshot = next
+      const metadata = JSON.parse(await this.getPage(registry))
+      if (metadata.name !== pricePackage || typeof metadata.openvulcanPrices !== 'string' ||
+          typeof metadata.openvulcanMediaPrices !== 'string') throw new Error('Invalid price package.')
+      const signed = JSON.parse(metadata.openvulcanPrices)
+      const secondary = JSON.parse(metadata.openvulcanMediaPrices)
+      const next = snapshotOf(signed,secondary)
+      if (metadata.version !== npmVersion(next.version) || next.updated > now || compare(next.version,this.snapshot.version) < 0)
+        throw new Error('Invalid pricing release.')
+      await withFileLock(this.file, async () => {
+        let existing
+        try { const cached = await load(this.file); existing = snapshotOf(cached?.signed,cached?.secondary) } catch { /* Replace an invalid local cache. */ }
+        if (existing && compare(existing.version,next.version) > 0) {
+          this.snapshot = existing
+          return
+        }
+        await atomic(this.file, { checkedAt:now, signed, secondary })
+        this.snapshot = next
+      })
       this.stale = false
     } catch { this.stale = true }
   }
@@ -89,7 +121,7 @@ export class PriceStore {
   }
   async set(key: string, choice: Choice | null, revision: string) {
     if (typeof revision !== 'string' || !validKey(key) || (choice !== null && (!validChoice(choice) ||
-      ('ref' in choice && !this.snapshot.prices.some(p => priceId(p) === choice.ref))))) throw new InvalidSelection()
+      ('ref' in choice && !this.snapshot.prices.some(p => priceId(p) === choice.ref || p.legacy?.includes(choice.ref)))))) throw new InvalidSelection()
     return withFileLock(this.rules, async () => {
       const current = await this.view()
       if (current.invalidMatches) throw new Error('Invalid usage price settings.')

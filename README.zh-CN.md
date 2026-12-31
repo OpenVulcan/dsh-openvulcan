@@ -78,7 +78,7 @@ OpenDesign 按每个 API Key 或登录账号的实际权限列出模型。Claude
 
 打开「设置 → 用量统计」，在趋势图和年度热力图之间对照 Token、请求次数与参考费用。点击有记录的日期即可查看当天的请求。明细可按模型、供应商或账号汇总，也可以合并同一服务入口的账号。
 
-「模型定价」每天从 [OpenCode Zen](https://opencode.ai/docs/console/models/) 和 [DeepSeek](https://api-docs.deepseek.com/quick_start/pricing/) 更新。点击请求时间可核对上下文档位、峰谷时段和缓存费用。模型别名可以在「定价匹配」里手动指定参考模型或自定义单价。未计价请求单独标出，费用按当前参考价估算，实际扣费以供应商账单为准。[统计与定价说明](docs/guide.zh-CN.md#用量统计)
+「模型定价」每天检查 [OpenVulcan 签名价格目录](https://github.com/OpenVulcan/openvulcan-models/tree/main/pricing) 中的原厂费率更新。点击请求时间可核对服务档位、上下文档位、峰谷时段和缓存费用。模型别名可以在「定价匹配」里手动指定参考模型或自定义单价。未计价请求单独标出，费用按当前参考价估算，实际扣费以供应商账单为准。[统计与定价说明](docs/guide.zh-CN.md#用量统计)
 
 会话运行时会增量记录用量，遇到缺失记录时再补读，避免每轮都重新读取完整会话。
 

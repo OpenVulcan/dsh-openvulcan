@@ -5,6 +5,11 @@ import { copyFile, readFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { verifyPrices, verifyMedia } from '../packages/model-catalog/pricing.ts'
+const pricingKey = await readFile('packages/model-catalog/release.pub', 'utf8')
+const textPricing = verifyPrices(JSON.parse(await readFile('packages/usage/prices.json', 'utf8')), pricingKey)
+const mediaPricing = verifyMedia(JSON.parse(await readFile('packages/usage/media-prices.json', 'utf8')), pricingKey)
+if (textPricing.version !== mediaPricing.version || textPricing.updated !== mediaPricing.updated) throw new Error('Mismatched price catalogs.')
 const root = 'packages/openvulcan'
 const { dependencies } = JSON.parse(await readFile(root + '/package.json', 'utf8'))
 const core = JSON.parse(await readFile(new URL(import.meta.resolve('vulcanskills/package.json')), 'utf8'))
@@ -19,6 +24,7 @@ const license = await readFile(new URL('../LICENSE', sdk), 'utf8')
 await build({
   entryPoints: ['index', 'models', 'detection', 'theme', 'environment', 'project-groups', 'usage', 'optimization', 'optimization-worker', 'archive', 'notifications'].map(file => root + '/src/' + file + '.ts').concat(root + '/src/skills.js'),
   outdir: root + '/lib',
+  define: { __OPENVULCAN_PRICING_KEY__: JSON.stringify(pricingKey) },
   target: 'node24', bundle: true, platform: 'node', format: 'esm', packages: 'external',
   alias: {
     '@deepseek-ai/dsh-llm-pi-ai/src/config.ts': fileURLToPath(sdk),

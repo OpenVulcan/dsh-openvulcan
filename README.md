@@ -78,7 +78,7 @@ In **Model fingerprint detection**, select an account and the models to compare.
 
 Open **Settings → Usage statistics** to see how many tokens each model used and how much each request would cost at current reference rates. Select a day on the heatmap to inspect its requests. Compare providers and accounts, or combine accounts for the same service.
 
-**Model pricing** updates daily from [OpenCode Zen](https://opencode.ai/docs/console/models/) and [DeepSeek](https://api-docs.deepseek.com/quick_start/pricing/). Select a request to see its context tier, peak or off-peak window and cache costs. Use **Price matching** for model aliases or custom rates. Unpriced requests stay visible and are excluded from cost totals. Estimates can differ from your bill.
+**Model pricing** checks the [signed price catalog](https://github.com/OpenVulcan/openvulcan-models/tree/main/pricing) daily for updates to publisher rates. Select a request to see its service tier, context tier, peak or off-peak window and cache costs. Use **Price matching** for model aliases or custom rates. Unpriced requests stay visible and are excluded from cost totals. Estimates can differ from your bill.
 
 OpenVulcan records new usage as sessions run. It reads missing events when needed so an active conversation does not have to be scanned in full after every turn.
 

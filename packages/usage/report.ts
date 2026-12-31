@@ -1,6 +1,7 @@
+import { indexMedia, mediaEstimate } from './media-price.ts'
 import { accountPrefix, originalAccountId, type AccountDirectory } from '../accounts/contracts.ts'
 import { brand } from '../model-manager/brands.ts'
-import { estimate, matchPrice, priceId, priceKey, type Pricing, type Report, type Sample } from './prices.ts'
+import { defaultExchange, offerFor, estimate, indexPrices, matchPrice, priceKey, type Pricing, type Report, type Sample } from './prices.ts'
 import type { History } from './history.ts'
 
 export type Blocks = Map<string, Sample[]>
@@ -23,8 +24,9 @@ export function directoryKey(directory?: AccountDirectory) {
   ])
 }
 
-export function createRater(report: Pricing, directory: AccountDirectory | undefined) {
-  const table = new Map(report.prices.map(p => [priceId(p), p]))
+export function createRater(report: Pricing, directory: AccountDirectory | undefined, exchange = defaultExchange) {
+  const media = indexMedia(report.media)
+  const table = indexPrices(report.prices)
   const sources = new Map(directory?.sources.map(s => [s.id, s]))
   const accounts = new Map(directory?.accounts.map(a => [a.id, a]))
   function resolve(route: string, model: string) {
@@ -42,6 +44,7 @@ export function createRater(report: Pricing, directory: AccountDirectory | undef
   }
   function rateBlock(records: Sample[]) {
     const routes = new Map<string, ReturnType<typeof resolve>>()
+    const textRoutes = new Set<string>()
     const providers = new Map<string, Map<string, ReturnType<typeof resolve>>>()
     const rows = records.map(record => {
       let models = providers.get(record.provider)
@@ -50,16 +53,27 @@ export function createRater(report: Pricing, directory: AccountDirectory | undef
       if (!identity) {
         identity = resolve(originalAccountId(record.provider, directory), record.model)
         models.set(record.model, identity)
-        routes.set(identity.key, identity)
       }
-      return { ...record, ...identity, ...estimate(record, identity.rule) }
+      routes.set(identity.key,identity)
+      if (!record.media) textRoutes.add(identity.key)
+      const charge = record.media && mediaEstimate(media,record.model,record.media,record.time)
+      const price = record.media ? undefined : identity.rule
+      const offer = price && 'offers' in price ? offerFor(price,identity.service,record) : undefined
+      const computed = estimate(record, price && 'tiers' in price ? price : offer)
+      // Normalize before aggregating. A CNY-only rate must never enter a USD total unchanged.
+      // 汇总前统一币种。人民币原价不能当成美元相加。
+      const divisor = (charge?.rule ?? offer)?.currency === 'CNY' ? exchange : 1
+      const amount = record.media ? charge?.cost : computed.cost
+      const cost = amount == null || !Number.isFinite(divisor) || divisor <= 0 ? undefined : amount / divisor
+      return { ...record, ...identity, ...computed, rule:price, charge, offer, divisor, cost }
     })
-    return { rows, routes }
+    return { rows, routes, textRoutes }
   }
   const cache = new WeakMap<Sample[], ReturnType<typeof rateBlock>>()
   return (blocks: Iterable<Sample[]>) => {
     const batches: ReturnType<typeof rateBlock>['rows'][] = []
     const routes = new Map<string, ReturnType<typeof resolve>>()
+    const textRoutes = new Set<string>()
     for (const block of blocks) {
       let result = cache.get(block)
       if (!result) {
@@ -67,11 +81,12 @@ export function createRater(report: Pricing, directory: AccountDirectory | undef
         cache.set(block, result)
       }
       for (const [key, route] of result.routes) routes.set(key, route)
+      for (const key of result.textRoutes) textRoutes.add(key)
       batches.push(result.rows)
     }
     const rows = batches.flat()
     rows.sort((a, b) => b.time - a.time)
-    return { rows, routes: [...routes.values()] }
+    return { rows, routes: [...routes.values()].filter(r=>textRoutes.has(r.key)), allRoutes:[...routes.values()] }
   }
 }
 

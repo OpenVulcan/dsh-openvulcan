@@ -1,7 +1,8 @@
+import { imagePrices, imageRate } from './cost.ts'
 import { generationInfo, type Generation } from './design-plans.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Visibility } from '../core/catalog.ts'
-import type { Catalog, ImageModel, ImagePrice, Provider } from '../model-catalog/runtime.ts'
+import type { Catalog, ImageModel, Provider } from '../model-catalog/runtime.ts'
 import { openAIAccounts } from './openai.ts'
 import type { Operation } from './manifest.ts'
 import { aiSelected, type MediaDefaults } from './selection.ts'
@@ -20,9 +21,9 @@ import { rhythmAccount } from './tokenrhythm.ts'
 import { builtinProviders } from '@earendil-works/pi-ai/providers/all'
 
 export interface MediaModel extends ImageModel {
+  pricing?: ReturnType<typeof imageRate>
   accounts?: { account: string; label: string }[]
   key: string
-  pricing?: ImagePrice
   operation?: Operation
   unavailable?: boolean
   unverified?: boolean
@@ -46,7 +47,7 @@ export function imageModels(provider: Provider | undefined, enabled: Visibility 
   return images.models.flatMap(model => {
     const key = provider.provider + '/images/' + model.id
     if (enabled !== 'manage' && enabled[key] !== true) return []
-    return [{ ...model, key, pricing: model.price ? images.prices?.[model.price] : undefined }]
+    return [{ ...model, key }]
   })
 }
 
@@ -89,7 +90,9 @@ export async function mediaProviders(ctx: Context, catalog: Pick<Catalog, 'provi
   if (openai?.provider === 'openai') {
     const accounts = await openAIAccounts(ctx, index)
     const ready = accounts.length > 0
-    for (const model of imageModels(openai, 'manage')) add('openai', openai.name, { ...model, accounts }, ready)
+    const prices = imagePrices(ctx)
+    for (const model of imageModels(openai, 'manage')) add('openai', openai.name,
+      { ...model, accounts, pricing:imageRate(model.id,prices) }, ready)
     for (const model of mediaSpecs(openai, 'openai', 'manage')) {
       add('openai', openai.name, { ...empty, ...model, accounts, key: mediaKey('openai', model), operation: model.action }, ready)
     }

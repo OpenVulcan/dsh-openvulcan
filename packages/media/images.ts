@@ -2,7 +2,7 @@ import { DEFAULT_MAX_IMAGE_BYTES, DEFAULT_MAX_IMAGE_DIMENSION, DEFAULT_MAX_IMAGE
   prepareImageFile } from '@deepseek-ai/dsh-attachment-local'
 import type { ImageAttachmentLimits } from '@deepseek-ai/dsh-attachment/types'
 import { formatOf, type Format, type imageOptions } from './options.ts'
-import { imageUsage } from './cost.ts'
+import { imagePrices, imageUsage } from './cost.ts'
 import { openAIBaseURL, type imageFiles } from './access.ts'
 
 type Options = ReturnType<typeof imageOptions>
@@ -31,6 +31,12 @@ async function prepare(data: Uint8Array, format: Format, keepDimensions = false)
   const policy = keepDimensions ? { maxPixels: limits.maxImagePixels, maxDimension: limits.maxImageDimension,
     maxBytes: limits.maxImageBytes } : normalized
   return prepareImageFile({ data, mediaType: 'image/' + format as 'image/png' | 'image/jpeg' | 'image/webp' }, limits, policy)
+}
+
+export async function imagePixels(data:Uint8Array, format:string) {
+  if (format !== 'png' && format !== 'jpg' && format !== 'webp') return
+  const { ref } = await prepare(data,format==='jpg'?'jpeg':format,true)
+  return ref.width * ref.height
 }
 
 async function payload(files: Files, options: Options) {
@@ -92,7 +98,7 @@ async function result(response: Response, format: Format) {
   return { bytes, width: ref.width, height: ref.height, usage }
 }
 
-export async function requestImage(files: Files, options: Options, key: () => Promise<string>, signal: AbortSignal) {
+export async function requestImage(files: Files, options: Options, key: () => Promise<string>, signal: AbortSignal, capture?: import('./meter.ts').Capture, prices = imagePrices()) {
   signal.throwIfAborted()
   const body = await payload(files, options)
   const token = await key()
@@ -108,19 +114,22 @@ export async function requestImage(files: Files, options: Options, key: () => Pr
       signal: AbortSignal.any([signal, AbortSignal.timeout(timeout)]),
     })
   } catch {
+    capture?.(undefined,{ status:'interrupted' })
     throw new Error('OpenAI image request outcome unknown. Check usage before retrying.')
   }
   if (!response.ok) {
     await response.body?.cancel().catch(() => {})
+    capture?.(undefined,{ status:'failed' })
     throw new Error('OpenAI Images returned HTTP ' + response.status + '. Check model access, options and usage before retrying.')
   }
   let image
   try { image = await result(response, options.format) }
-  catch { throw new Error('OpenAI returned an invalid, oversized or incomplete image. The request may have been billed. Do not retry automatically.') }
+  catch { capture?.(undefined,{ status:'interrupted' }); throw new Error('OpenAI returned an invalid, oversized or incomplete image. The request may have been billed. Do not retry automatically.') }
+  capture?.({ usage:image.usage },{ amounts:{ images:1 },pixels:image.width*image.height })
   try {
     signal.throwIfAborted()
     await files.write(image.bytes)
   } catch { throw new Error('Image generation succeeded but saving the output failed. Inspect the target before retrying the paid request.') }
   return { action: options.action, model: options.body.model, output: options.output, format: options.format,
-    bytes: image.bytes.length, width: image.width, height: image.height, ...imageUsage(image.usage, options.pricing) }
+    bytes: image.bytes.length, width: image.width, height: image.height, ...imageUsage(image.usage, options.body.model, prices, operation === 'generations' ? 'image_gen' : 'image_edit') }
 }

@@ -11,6 +11,21 @@ export const stepCharacters = 1000
 export const stepRate = 24000
 export const asrPath = 'audio/asr/sse'
 
+// Count the published character weights locally for binary responses. Never retain synthesis text.
+// 二进制响应没有用量字段，在本地按原厂字符权重计量，不保存合成文本。
+export function stepSpeechUnits(model: string, text: string) {
+  const v3 = model === 'stepaudio-3-tts' || model === 'stepaudio-3-gen'
+  if (!v3 && model !== 'stepaudio-2.5-tts' && model !== 'step-tts-mini') return {}
+  let characters = 0
+  for (const c of text) {
+    if (/\p{Script=Han}/u.test(c)) characters += v3 ? 3 : 1
+    else if (v3) characters += /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(c) ? 2.5 : 1
+    else if (/[a-zA-Z\p{P}]/u.test(c)) characters += 0.5
+    else return {}
+  }
+  return { characters }
+}
+
 export function stepVoices(model: string) {
   return model === 'stepaudio-3-gen' ? ['Narrator'] : ['cixingnansheng']
 }

@@ -1,3 +1,4 @@
+import { dispatched, meterAdapter, observeTier } from '../usage/service-tier.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Provider } from '@earendil-works/pi-ai'
 import { PiAiAdapter } from '@deepseek-ai/dsh-llm-pi-ai'
@@ -49,15 +50,21 @@ export async function codexSpeeds(ctx: Context, row: Profile | undefined, model:
 export function codexProvider(ctx: Context, provider: Provider, row?: Profile): Provider {
   return { ...provider, streamSimple(model, context, options) {
     const preference = ctx.openvulcanControl?.responseSpeeds?.get()[(row?.id ?? codexId) + '/' + model.id]
-    if (!preference || model.api !== 'openai-codex-responses' || model.baseUrl !== baseURL)
+    if (model.api !== 'openai-codex-responses' || model.baseUrl !== baseURL)
       return provider.streamSimple(model, context, options)
-    return provider.streamSimple(model, context, { ...options, async onPayload(body, target) {
-      if (!options?.apiKey) throw new Error('Missing Codex grant.')
-      const current = await codexSpeeds(ctx, row, model.id, options.signal ?? new AbortController().signal, options.apiKey)
-      const payload = await options.onPayload?.(body, target) ?? body
-      if (!object(payload)) throw new Error('Invalid Codex payload.')
-      return speedPayload(payload, preference, current)
-    } })
+    return provider.streamSimple(model, context, { ...options,
+      onProviderStreamEvent(event, target) {
+        observeTier(event)
+        return options?.onProviderStreamEvent?.(event, target)
+      },
+      async onPayload(body, target) {
+        if (!preference) return dispatched(await options?.onPayload?.(body,target) ?? body)
+        if (!options?.apiKey) throw new Error('Missing Codex grant.')
+        const current = await codexSpeeds(ctx, row, model.id, options.signal ?? new AbortController().signal, options.apiKey)
+        const payload = await options.onPayload?.(body, target) ?? body
+        if (!object(payload)) throw new Error('Invalid Codex payload.')
+        return dispatched(speedPayload(payload, preference, current))
+      } })
   } }
 }
 
@@ -76,7 +83,7 @@ export function installCodexSpeed(ctx: Context) {
     if (config === bound) return
     detach?.()
     bound = undefined
-    if (!config || typeof config.profiles !== 'function' ||
+    if (!(adapter instanceof PiAiAdapter) || !config || typeof config.profiles !== 'function' ||
       !Object.getOwnPropertyDescriptor(config, 'profiles')?.writable) return
     const original = config.profiles
     let previous: ReturnType<Config['profiles']> | undefined
@@ -91,8 +98,9 @@ export function installCodexSpeed(ctx: Context) {
       return wrapped
     }
     config.profiles = profiles
+    const unmeter = meterAdapter(adapter,codexId)
     bound = config
-    detach = () => { if (config.profiles === profiles) config.profiles = original }
+    detach = () => { unmeter(); if (config.profiles === profiles) config.profiles = original }
   }
   ctx.on('llm/adapters-updated', attach)
   ctx.effect(() => () => detach?.(), 'OpenVulcan Codex speed')

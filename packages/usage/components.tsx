@@ -2,11 +2,14 @@ import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'reac
 import { ProviderIcon } from '../model-manager/icon.tsx'
 import { add, dayKey, empty, offsetDay, trend, type Route, type Row, type Totals } from './report.ts'
 import type { UsageText } from './locales.ts'
-import type { Price, Rule } from './prices.ts'
+import type { Price, Rule, ServiceTier } from './prices.ts'
 
 export type Text = { t: UsageText }
-export const isPrice = (rule?: Rule): rule is Price => !!rule && 'source' in rule
-export const source = (price: Price) => price.source === 'zen' ? 'OpenCode Zen' : 'DeepSeek'
+export const isPrice = (rule?: Rule | Price): rule is Price => !!rule && 'offers' in rule
+export const source = (price: Price) => price.publisher
+export const modeLabel = (mode: ServiceTier, t: UsageText) => t(mode === 'priority' ? 'fast' : mode)
+export const serviceLabel = (row: Row, t: UsageText) => row.serviceTier ? modeLabel(row.serviceTier,t)
+  : isPrice(row.rule) ? t('assumed') : '—'
 export const account = (r: Route, t: UsageText) => r.name || (r.missing ? t('missing') + ' · ' + r.account.slice(-6) : t('original'))
 export const compact = (v: number) => v >= 1e9 ? +(v / 1e9).toFixed(2) + 'B' : v >= 1e6 ? +(v / 1e6).toFixed(2) + 'M'
   : v >= 1e3 ? +(v / 1e3).toFixed(2) + 'K' : String(v)
@@ -86,12 +89,12 @@ export function Trend({ rows, start, end, t, fx, history, selectDay, summary }: 
         </div>)}
       </div>
     </div>
-    <Activity key={year} history={history} t={t} year={year} metric={metric} fx={fx} selectDay={selectDay}/>
+    <Activity key={year} language={document.documentElement.lang} history={history} t={t} year={year} metric={metric} fx={fx} selectDay={selectDay}/>
   </section>
 }
 
 const levels = [0,1,2,3,4]
-const Activity = memo(function Activity({ history, t, year, metric, fx, selectDay }: Calendar & { year: number; metric: Metric }) {
+const Activity = memo(function Activity({ history, t, year, metric, fx, selectDay, language }: Calendar & { year: number; metric: Metric; language: string }) {
   const [selected, choose] = useState(year)
   const [hover, highlight] = useState('')
   const currentYear = new Date().getFullYear()
@@ -110,9 +113,8 @@ const Activity = memo(function Activity({ history, t, year, metric, fx, selectDa
   let max = 0
   for (const stats of days.values()) max = Math.max(max,stats[metric])
   const start = new Date(selected,0,1)
-  const language = document.documentElement.lang || undefined
-  const month = new Intl.DateTimeFormat(language,{month:'short'})
-  const weekday = new Intl.DateTimeFormat(language,{weekday:'short'})
+  const month = new Intl.DateTimeFormat(language || undefined,{month:'short'})
+  const weekday = new Intl.DateTimeFormat(language || undefined,{weekday:'short'})
   let columns = 0
   const cells = []
   const labels = []

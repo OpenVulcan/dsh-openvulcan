@@ -1,3 +1,4 @@
+import { recordedTier } from '../usage/service-tier.ts'
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import { createUserMessage, type LlmCallConfig } from '@deepseek-ai/dsh-llm'
@@ -57,7 +58,10 @@ async function sampleReply(llm: Runtime, engine: Engine, target: Target, questio
         // DSH can synthesize an all-zero usage event when the upstream omitted accounting.
         // 宿主在上游未返回用量时可能补全零事件，不能用它覆盖估算或有效用量。
         const usage = reportedUsage(event.usage)
-        if (usage?.totalTokens) sample.usage = usage
+        if (usage?.totalTokens) {
+          sample.usage = usage
+          sample.serviceTier = recordedTier(event.usage)
+        }
       }
       if (event.type === 'finish') complete = event.reason.kind === 'stop'
     }

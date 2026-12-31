@@ -1,3 +1,4 @@
+import { mediaRecorder } from '../../usage/media.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-connection'
 import type {} from '@deepseek-ai/dsh-session-persistence'
@@ -30,6 +31,7 @@ export function apply(ctx: Context) {
   const directory = join(resolveDshHome(), 'openvulcan', 'usage')
   const storage = ctx.sessionPersistence
   const ledger = new UsageLedger(directory, storage.persistenceId)
+  ctx.provide('openvulcanMediaUsage', mediaRecorder(ledger, () => ctx.logger.warn('Could not save media usage.')))
   ctx.provide('openvulcanDetectionUsage', detectionRecorder(ledger, () => ctx.logger.warn('Could not save model detection usage.')))
   const live = new LiveUsage(() => ctx.get('sessions'), storage, ledger)
   const sync = usageSync(storage, ledger, live)
@@ -89,6 +91,7 @@ export function apply(ctx: Context) {
   }, 'OpenVulcan usage ledger')
   let preview: { ticket: string; cursor: string; before: number; expires: number } | undefined
   const store = new PriceStore(directory)
+  ctx.provide('openvulcanMediaPrices', () => store.snapshot)
   const ready = store.init().then(() => true, () => false)
   const update = async () => { if (await ready) await store.refresh() }
   void update()

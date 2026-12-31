@@ -13,7 +13,7 @@ export function detectionRecorder(ledger: UsageLedger, onFailure: () => void): D
     if (!usage || usage.totalTokens == null) return
     const { inputTokens: input, outputTokens: output, cacheReadTokens: read = 0, cacheWriteTokens: write = 0, totalTokens: total } = usage
     if (![input, output, read, write, total].every(n => Number.isSafeInteger(n) && n >= 0)) return
-    const row: Sample = { source: 'detection', provider, model, effort, time, input, output, read, write, total,
+    const row: Sample = { source: 'detection', provider, model, effort, ...(sample.serviceTier && { serviceTier:sample.serviceTier }), time, input, output, read, write, total,
       attempt: sample.state !== 'done', latency: sample.firstMs, speed: sampleMetrics(sample, 0).speed }
     // Session keys are bare digests. A separate namespace keeps each immutable sample
     // independent of session rescans and avoids storing the polling handle.

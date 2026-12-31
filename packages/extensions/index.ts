@@ -1,3 +1,4 @@
+import { meter } from '../media/meter.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-web'
 import type {} from '@deepseek-ai/dsh-text-to-speech'
@@ -66,7 +67,7 @@ export function installNativeExtensions(ctx: Context, catalog: ExtensionCatalog,
               if (!current || !base) throw new Error('Speech account unavailable.')
               const key = await apiKey(owner, current)
               if (stopped || !selected(provider, model)) throw new Error('Speech model disabled.')
-              return { base, key }
+              return { base, key, capture:meter(owner,provider,account.account,model.id,model.action) }
             }
             wanted.set(id, { owner, title, mount: () => model.action === 'speech'
               ? owner.textToSpeech.register(speaker(id, title, model.id, authorize))
@@ -101,7 +102,7 @@ export function installNativeExtensions(ctx: Context, catalog: ExtensionCatalog,
             const id = nativeExtensionId(entry.providerId, model.action, model.id, account === 'openai' ? undefined : account)
             const title = ['OpenAI', ...(label === 'OpenAI' ? [] : [label]), model.name].join(' · ')
             wanted.set(id, { owner, title, mount: () => owner.speechToText.register(openAIRecognizer(model.id,
-              () => openAIAccountKey(owner, account), () => selected(entry.providerId, model), fetch, { id, name: title })) })
+              () => openAIAccountKey(owner, account), () => selected(entry.providerId, model), fetch, { id, name: title, capture:()=>meter(owner,entry.providerId,account,model.id,model.action) })) })
           }
         }
         continue
@@ -118,11 +119,15 @@ export function installNativeExtensions(ctx: Context, catalog: ExtensionCatalog,
           const authorize = () => miniMaxCredential(owner, entry.providerId, account.account, model.action as 'speech' | 'search')
           const name = entry.providerId + ' · ' + account.label + ' · ' + model.name
           if (model.action === 'search') {
-            wanted.set(id, { owner, title: name, mount: () => owner.web.registerSearchProvider(miniMaxSearch(id, name, authorize, enabled)) })
+            wanted.set(id, { owner, title: name, mount: () => owner.web.registerSearchProvider(miniMaxSearch(id, name, authorize, enabled, fetch, raw=>meter(owner,entry.providerId,account.account,model.id,model.action)(raw,{ billing:'plan' }))) })
           } else {
             wanted.set(id, { owner, mount: () => owner.textToSpeech.register(miniMaxSpeaker(id, name,
-              ['female-shaonv', 'male-qn-qingse'], enabled, async (text, voiceId, signal) =>
-                miniMaxSpeech(await authorize(), { model: model.id, text, voiceId, format: 'pcm', sampleRate: 32000 }, signal))) })
+              ['female-shaonv', 'male-qn-qingse'], enabled, async (text, voiceId, signal) => {
+                const auth = await authorize()
+                const result = await miniMaxSpeech(auth, { model: model.id, text, voiceId, format: 'pcm', sampleRate: 32000 }, signal)
+                meter(owner,entry.providerId,account.account,model.id,model.action)({ extra_info:result.usage },{ billing:auth.billing })
+                return result
+              })) })
           }
         }
       }

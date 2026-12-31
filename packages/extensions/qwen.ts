@@ -8,9 +8,9 @@ import { qwenCharacters, qwenGeneration, qwenRate, qwenSeconds, qwenSpeech,
   qwenSynthesis, qwenTranscription, voicesFor } from '../media/qwen.ts'
 import { boundedJSON, object } from './http.ts'
 
-type Authorize = () => Promise<{ base: string; key: string }>
-async function request(authorize: Authorize, path: string, body: object, signal: AbortSignal) {
-  const { base, key } = await authorize()
+type Authorize = () => Promise<{ base: string; key: string; capture?: import('../media/meter.ts').Capture }>
+async function request(authorize: Authorize, path: string, body: object, signal: AbortSignal, audioSeconds?: number) {
+  const { base, key, capture } = await authorize()
   signal.throwIfAborted()
   const response = await fetch(base + path, { method: 'POST', redirect: 'error', body: JSON.stringify(body),
     headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
@@ -23,6 +23,7 @@ async function request(authorize: Authorize, path: string, body: object, signal:
   if (!object(data) || !object(data.output) || JSON.stringify(data.output).includes(key)) {
     throw new Error('Invalid DashScope speech response.')
   }
+  capture?.(data,{ amounts:audioSeconds === undefined ? {} : { audioSeconds } })
   return data.output
 }
 
@@ -36,7 +37,7 @@ export function qwenRecognizer(id: string, name: string, model: string, authoriz
       const started = performance.now()
       try {
         const audio = 'data:audio/wav;base64,' + Buffer.from(input.audio).toString('base64')
-        const data = await request(authorize, qwenGeneration, qwenTranscription(model, audio, input.language), signal)
+        const data = await request(authorize, qwenGeneration, qwenTranscription(model, audio, input.language), signal, seconds)
         if (typeof data.text !== 'string') throw new Error('Missing transcript.')
         signal.throwIfAborted()
         return { text: data.text, audioSeconds: seconds, inferenceSeconds: (performance.now() - started) / 1000 }

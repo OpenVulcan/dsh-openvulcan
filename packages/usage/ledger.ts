@@ -52,6 +52,11 @@ export class UsageLedger {
     return (key: string) => read.get(key) as Checkpoint | undefined
   }
 
+  currentSample(key: string) {
+    const row = this.db.prepare('SELECT records,token FROM usage WHERE key=?').get(key)
+    return row && { token:String(row.token), sample:(JSON.parse(String(row.records)) as Sample[])[0] }
+  }
+
   totals(keys: string[]) {
     const read = this.db.prepare('SELECT records FROM usage WHERE key=?')
     let requests = 0, tokens = 0

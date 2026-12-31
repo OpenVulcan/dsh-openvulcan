@@ -85,7 +85,7 @@ export function imageOptions(p: Params, models: Model[]) {
   if (!spec.formats.includes(format) || (p.output_format !== undefined && p.output_format !== format)) {
     throw new Error('Unsupported or mismatched output format.')
   }
-  const body: Params = { model: spec.id, prompt, n: 1, output_format: format }
+  const body: Params & {model:string} = { model: spec.id, prompt, n: 1, output_format: format }
   for (const [field, values] of [['quality', spec.quality], ['background', backgrounds], ['complexity', spec.complexity]] as const) {
     if (p[field] === undefined) continue
     if (!values?.includes(text(p[field], field))) throw new Error('Unsupported image ' + field + '.')
@@ -113,5 +113,5 @@ export function imageOptions(p: Params, models: Model[]) {
   const overlay = p.mask !== undefined ? 'mask' : p.markup !== undefined ? 'markup' : undefined
   const overlayPath = overlay && text(p[overlay], overlay + ' path')
   if (overlayPath && formatOf(overlayPath) !== 'png') throw new Error('An overlay must be PNG.')
-  return { action, output, format, body, sources, overlay, overlayPath, pricing: spec.pricing }
+  return { action, output, format, body, sources, overlay, overlayPath }
 }

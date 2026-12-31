@@ -4,7 +4,7 @@ import { boundedJSON, object } from './http.ts'
 interface SearchAuthorization { origin: string; key: string }
 
 export function miniMaxSearch(id: string, title: string, authorize: () => Promise<SearchAuthorization>,
-  enabled: () => boolean, request: typeof fetch = fetch): WebSearchProvider {
+  enabled: () => boolean, request: typeof fetch = fetch, capture?: (raw: unknown)=>void): WebSearchProvider {
   return {
     id, title, available: enabled,
     async ready() { if (!enabled()) return false; try { await authorize(); return enabled() } catch { return false } },
@@ -32,6 +32,7 @@ export function miniMaxSearch(id: string, title: string, authorize: () => Promis
         if (!object(data) || !object(data.base_resp) || data.base_resp.status_code !== 0 || !Array.isArray(data.organic)) {
           throw new Error('Invalid MiniMax search response.')
         }
+        capture?.(data)
         const sources = data.organic.map(item => {
           if (!object(item) || typeof item.link !== 'string') throw new Error('Invalid search source.')
           const url = URL.parse(item.link)

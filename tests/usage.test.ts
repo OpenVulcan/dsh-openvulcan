@@ -13,13 +13,18 @@ import { UsageFold, historyReader } from '../packages/usage/history.ts'
 import { day, PriceStore, PriceConflict } from '../packages/usage/store.ts'
 import { add, createRater, directoryKey, empty, groups, mergeHistory, rate, trend } from '../packages/usage/report.ts'
 import { apply } from '../packages/openvulcan/src/usage.ts'
-import { parseZen, parseDeepSeek } from '../packages/usage/reference.ts'
+import { dispatched, metered, meterAdapter, observeTier, recordedTier } from '../packages/usage/service-tier.ts'
+import { pricePackage } from '../packages/model-catalog/pricing.ts'
+import { npmVersion } from '../packages/model-catalog/runtime.ts'
+import mediaPrices from '../packages/usage/media-prices.json' with { type: 'json' }
+import signed from '../packages/usage/prices.json' with { type: 'json' }
 import type { AccountDirectory } from '../packages/accounts/contracts.ts'
 
 const base: Sample = { time: Date.parse('2026-12-28T01:00:00Z'), provider: 'magpie', model: 'aws-quick/smart',
   input: 100, read: 80, write: 20, output: 5, total: 205, attempt: false }
 const rule: Rule = { tiers: [{ above: 0, rates: [1,2,0.5,3] }, { above: 200, rates: [2,6,1,4] }] }
-const item: Price = {...rule, source:'zen', id:'claude-opus-5-5', name:'Claude Opus 5.5'}
+const item: Price = {publisher:'Anthropic',id:'claude-opus-5-5',name:'Claude Opus 5.5',
+  offers:[{...rule,currency:'USD',mode:'standard',url:'https://example.com/prices'}]}
 const table = new Map([[priceId(item),item]])
 
 test('detection usage shares pricing, pagination and cleanup without colliding with session history', async t => {
@@ -31,7 +36,7 @@ test('detection usage shares pricing, pagination and cleanup without colliding w
   const original = (await receivePages(first, async () => assert.fail()))()
   const record = detectionRecorder(ledger, () => assert.fail())
   const settle = () => record('job/1', base.time, base, { state: 'done', expected: 10, received: 10,
-    firstMs: 200, elapsedMs: 1200, estimated: 107, usage: { inputTokens: 100, outputTokens: 5, cacheReadTokens: 80,
+    firstMs: 200, elapsedMs: 1200, estimated: 107, serviceTier:'fast', usage: { inputTokens: 100, outputTokens: 5, cacheReadTokens: 80,
       cacheWriteTokens: 20, totalTokens: 205 } })
   settle()
   const delta = await read.page(first.cursor) as UsagePage
@@ -43,6 +48,7 @@ test('detection usage shares pricing, pagination and cleanup without colliding w
   assert.equal(rated.rows.length, 2)
   const detected = rated.rows.find(r => r.source === 'detection')!
   assert.equal(detected.cost, estimate(base,rule).cost)
+  assert.equal(detected.serviceTier,'fast')
   assert.equal(detected.speed, 5)
   assert.equal(detected.latency, 200)
   assert.equal(rated.rows.reduce(add, empty()).total, 410)
@@ -63,8 +69,8 @@ test('full input including cache determines the tier per request, threshold itse
   assert(!validRule({tiers:[...rule.tiers,...rule.tiers]}))
 })
 
-test('two Beijing time windows, weekdays, holiday overrides and unknown calendar',()=>{
-  const schedule: Rule = { tiers:[{above:0,rates:[0,0,0,0]}], cnHolidays:true, offset:480,
+test('two Beijing time windows repeat weekly, ignoring holidays and year',()=>{
+  const schedule: Rule = { tiers:[{above:0,rates:[0,0,0,0]}], offset:480,
     bands:[[540,720],[840,1080]].map(([start,end])=>({start:start!,end:end!,days:[1,2,3,4,5],tiers:rule.tiers})) }
   assert(validRule(schedule))
   assert(!validRule({...schedule,bands:[...schedule.bands!,...schedule.bands!]}))
@@ -72,8 +78,8 @@ test('two Beijing time windows, weekdays, holiday overrides and unknown calendar
   for(const hh of ['09:00','11:59','14:00','17:59']) assert.equal(at('2026-12-28T'+hh).cost,210/1e6)
   for(const hh of ['08:59','12:00','13:59','18:00']) assert.equal(at('2026-12-28T'+hh).cost,0)
   assert.equal(at('2026-12-27T10:00').cost,0)
-  assert.equal(at('2026-10-01T10:00').cost,0)
-  assert.equal(at('2099-01-05T10:00').cost,undefined)
+  assert.equal(at('2026-10-01T10:00').cost,210/1e6)
+  assert.equal(at('2099-01-05T10:00').cost,210/1e6)
 })
 
 test('explicit selection resolves by the same source and ID as the price picker, even with no model name',()=>{
@@ -83,12 +89,65 @@ test('explicit selection resolves by the same source and ID as the price picker,
   }
   assert.equal(matchPrice(base.provider,item.id,table,{ref:'zen:removed'}),undefined)
   assert.equal(matchPrice(base.provider,item.id,table,{custom:rule}),rule)
-  const direct = {...item,source:'deepseek' as const,id:'deepseek-flash'}
-  const catalog = new Map<string, Price>([[priceId(direct),direct]])
-  assert.equal(matchPrice('minimax-cn','DeepSeek-Flash',catalog),direct)
-  const zen = {...direct,source:'zen' as const}
-  assert.equal(matchPrice('opencode-go',zen.id,catalog.set(priceId(zen),zen)),zen)
-  assert.equal(matchPrice('deepseek-official',zen.id,catalog),direct)
+  const legacy = {...item,legacy:['zen:former-id']}
+  const catalog = new Map([[priceId(legacy),legacy]])
+  assert.equal(matchPrice('opencode-go','other',catalog,{ref:'zen:former-id'}),legacy)
+  assert.equal(matchPrice('opencode-go','former-id',catalog),undefined)
+})
+
+test('automatic prices recognize provider paths, display names, version separators and dated releases',()=>{
+  const flash = {...item,id:'deepseek-v4.1-flash',name:'DeepSeek V4.1 Flash 1214'}
+  const ultra = {...item,id:'deepseek-v4.1-flash-ultra-fast',name:'DeepSeek V4.1 Flash 1214 Ultra Fast'}
+  const kimi = {...item,id:'kimi-k3.1-pro',name:'Kimi K3.1 Pro',serviceAliases:{'kimi-coding':['k3.1-pro']}}
+  const qwen = {...item,id:'qwen3.8-max',name:'Qwen3.8 Max',aliases:['qwen3.8-max-0902']}
+  const ergo = {...item,id:'amazon-ergo-1.0',name:'Amazon Ergo 1.0'}
+  const free = {...item,id:'flint-v1.1-free',name:'Flint 1.1 Free'}
+  const prices = [item,flash,ultra,kimi,qwen,free,ergo]
+  const catalog = new Map(prices.map(p=>[priceId(p),p]))
+  for (const [model,expected] of [
+    ['Claude-Opus-5.5',item],[' Claude Opus 5.5 ',item],['anthropic/claude_opus_5_5',item],
+    ['claude-opus-5-5-20261001',item],['claude-opus-5.5-2026-10-01',item],
+    ['deepseek-v4.1-flash-1214',flash],['deepseek-v4.1-flash-1017',undefined],
+    ['deepseek/deepseek-v4.1-flash-ultrafast',ultra],['DeepSeek V4.1 Flash 1214 Ultra Fast',ultra],
+    ['moonshotai/Kimi-K3.1-Pro',kimi],['Qwen/Qwen3.8-Max-0902',qwen],['recursive/flint-v1.1:free',free],
+    ['amazon/ergo-1.0',ergo],
+  ] as const) assert.equal(matchPrice('third-party',model,catalog),expected,model)
+  assert.equal(matchPrice('kimi-coding','k3.1-pro',catalog),kimi)
+  assert.equal(matchPrice('other','k3.1-pro',catalog),undefined)
+  for (const provider of ['deepseek','deepseek-account','deepseek-official']) {
+    assert.equal(matchPrice(provider,'deepseek-v4.1-flash-1214',catalog),flash)
+    assert.equal(matchPrice(provider,'deepseek-v4.1-flash',catalog),flash)
+    assert.equal(matchPrice(provider,ultra.id,catalog),ultra)
+  }
+})
+
+test('automatching requires an unambiguous variant and preserves edition, size and pricing flags',()=>{
+  const clash = {...item,id:'different',name:'Claude Opus 5.5'}
+  const exact = {...item,id:'claude-opus-5.5',name:'Separate edition'}
+  for (const prices of [[clash,item],[item,clash]]) {
+    const catalog = new Map(prices.map(p=>[priceId(p),p]))
+    assert.equal(matchPrice('test','claude-opus-5.5',catalog),undefined)
+    assert.equal(matchPrice('test',item.id,catalog),item)
+    assert.equal(matchPrice('test','claude-opus-5.5',catalog.set(priceId(exact),exact)),exact)
+  }
+  for (const model of ['claude-opus-55','claude-opus-5.50','claude-opus-5.5-fast','claude-opus-5.5:free',
+    'claude-opus-5.5-256k','claude-opus-5.5-pro','claude-opus-5.5-20260231','claude-opus-5.5-vision-exp',
+    'claude-opus-5.5-eco','smart','latest','']) assert.equal(matchPrice('test',model,table),undefined,model)
+})
+
+test('variant estimates preserve the raw account and model key, manual overrides and snapshot changes',()=>{
+  const model = 'claude-opus-5.5'
+  const records = ['one','two','three'].map(provider=>({...base,provider,model}))
+  const choices = { [priceKey('two',model)]:{custom:rule}, [priceKey('three',model)]:{ref:'zen:removed'} }
+  const report = {prices:[item],choices,records,updated:1,stale:false,failed:0,revision:''}
+  const { routes, rows } = rate(report, undefined)
+  assert.equal(routes.length,3)
+  assert.equal(routes.find(r=>r.account==='one')?.rule,item)
+  assert.equal(routes.find(r=>r.account==='two')?.rule,rule)
+  assert.equal(routes.find(r=>r.account==='three')?.rule,undefined)
+  assert.equal(rows.find(r=>r.account==='one')?.cost,estimate(base,rule).cost)
+  assert(rows.every(row=>row.model===model && row.key===priceKey(row.account,model)))
+  assert.equal(rate({...report,prices:[]},undefined).routes.find(r=>r.account==='one')?.rule,undefined)
 })
 
 test('OpenCode accounts have separate mappings and merge only within the same service',()=>{
@@ -393,17 +452,6 @@ test('usage endpoint acknowledges committed prices independently of history and 
   assert.equal(await readFile(file,'utf8'),valid)
 })
 
-test('Zen parser preserves actual model IDs, discounts, paired context tiers and missing bucket prices',()=>{
-  const html = (rows:string[][])=>'<table>'+rows.map(row=>'<tr>'+row.map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('')+'</table>'
-  const ids = html([['Model','Model ID'],[item.name,item.id]])
-  const page = ids + html([['Model','Input','Output','Cached Read','Cached Write'],
-    [item.name+' (≤ 200K tokens)','$1','$2','$0.5','-'],[item.name+' (&gt; 200K tokens)','<del>$3</del> $2','$4','Free','-']])
-  const zen = parseZen(page)
-  assert.equal(zen.find(p=>p.id===item.id)?.tiers.find(t=>t.above===200000)?.rates[0],2)
-  assert.throws(()=>parseZen(page.replace('200K','20K')))
-  assert.throws(()=>parseDeepSeek('<html/>'))
-})
-
 test('separate processes serialize price edits, reject stale revisions and recover an abandoned lock', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'ov-edits-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
@@ -414,7 +462,7 @@ test('separate processes serialize price edits, reject stale revisions and recov
   await run(`import { withFileLock } from '@deepseek-ai/dsh-atomic-write'
     import { join } from 'node:path'
     await withFileLock(join(process.argv[1], 'matches.json'), async () => process.exit(0))`)
-  const choice = { custom: item }
+  const choice = { custom: rule }
   const edit = (key: string) => run(`
     import { PriceStore, PriceConflict } from './packages/usage/store.ts'
     const store = new PriceStore(process.argv[1])
@@ -461,7 +509,7 @@ test('local selections persist separately, reject stale writers and keep last go
   const start=store.snapshot.updated
   await store.init(start)
   const current=await store.view()
-  const price = current.prices.find(p=>p.source==='zen')!
+  const price = current.prices.find(p=>p.id==='claude-opus-5-5')!
   const key = priceKey(base.provider,base.model)
   await store.set(key,{ref:priceId(price)},current.revision)
   await assert.rejects(store.set(key,null,current.revision))
@@ -469,7 +517,7 @@ test('local selections persist separately, reject stale writers and keep last go
   assert.equal(calls,0)
   await Promise.all([store.refresh(false,start+day),store.refresh(false,start+day)])
   await store.refresh(false,start+day+1)
-  assert.equal(calls,2)
+  assert.equal(calls,1)
   assert.equal((await store.view()).stale,true)
   assert.equal(store.snapshot.updated,start)
   const restart=new PriceStore(dir)
@@ -478,4 +526,148 @@ test('local selections persist separately, reject stale writers and keep last go
   assert.deepEqual(saved.choices[key],{ref:priceId(price)})
   await restart.set(key,null,saved.revision)
   assert.equal((await restart.view()).choices[key],undefined)
+})
+
+test('signed official prices are cached offline, with metadata and signature checks before promotion', async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'ov-official-'))
+  t.after(()=>rm(dir,{recursive:true,force:true}))
+  const meta = { name:pricePackage, version:npmVersion(signed.version), openvulcanPrices:JSON.stringify(signed),
+    openvulcanMediaPrices:JSON.stringify(mediaPrices) }
+  const valid = JSON.stringify(meta)
+  let body = valid
+  const store = new PriceStore(dir,async url=>{
+    assert.equal(new URL(url).hostname,'registry.npmjs.org')
+    return body
+  })
+  const now = signed.updated + day
+  await store.init(now)
+  await store.refresh(false,now)
+  const cache = join(dir,'official-prices.json')
+  const saved = await readFile(cache,'utf8')
+  assert.equal((await store.view()).stale,false)
+  for (const change of [{name:'wrong'}, {version:'0.0.0'},
+    {openvulcanMediaPrices:undefined}, {openvulcanMediaPrices:JSON.stringify({...mediaPrices,updated:now})},
+    {openvulcanPrices:JSON.stringify({...signed,updated:now})}]) {
+    body = JSON.stringify({...meta,...change})
+    await store.refresh(true,now)
+    assert.equal((await store.view()).stale,true)
+    assert.equal(await readFile(cache,'utf8'),saved)
+  }
+  let calls = 0
+  const offline = new PriceStore(dir,async()=>{ calls++; return valid })
+  await offline.init(now)
+  await offline.refresh(false,now+day-1)
+  assert.equal(calls,0)
+  assert.deepEqual(offline.snapshot,store.snapshot)
+  await writeFile(cache,'{}')
+  const retry = new PriceStore(dir)
+  await retry.init(now)
+  assert.equal((await retry.view()).stale,true)
+  assert.deepEqual(retry.snapshot,offline.snapshot)
+})
+
+test('service, real tier, total prompt and time resolve per settlement with publisher aliases',()=>{
+  const data = new PriceStore('').snapshot
+  const pricing = {...data, choices:{}, revision:'',stale:false}
+  const rater = createRater(pricing,undefined,8)
+  function bill(model:string, change:Partial<Sample>={}) {
+    return rater([[{...base,model,write:0,effort:'high',...change}]]).rows[0]!
+  }
+  const gpt='openai/gpt-6.2-astra'
+  const standard=bill(gpt,{input:271920})
+  assert.equal(standard.tier?.above,0)
+  assert.equal(bill(gpt,{input:271921}).tier?.above,272000)
+  assert.equal(bill('claude-haiku-5.5',{input:99920}).tier?.above,0)
+  assert.equal(bill('claude-haiku-5.5',{input:99921}).tier?.above,100000)
+  assert.equal(bill('claude-haiku-5.5',{write:1}).cost,undefined)
+  const tiers = ['fast','priority','ultrafast','standard'] as const
+  const mixed = rater([tiers.map(serviceTier=>({...base,model:gpt,serviceTier,effort:'low',write:0}))])
+  assert.equal(mixed.routes.length,1)
+  const cost = (mode:typeof tiers[number])=>mixed.rows.find(r=>r.serviceTier===mode)!.cost!
+  assert(cost('fast')>cost('standard'))
+  assert.equal(cost('fast'),cost('priority'))
+  assert(cost('ultrafast')>cost('fast'))
+  assert.equal(bill(gpt,{effort:'ultrafast'}).cost,cost('standard'))
+  const regular = Date.parse('2027-04-01T00:00:00+08:00')
+  assert.equal(bill('hy4',{time:regular}).cost!,bill('hy4',{time:regular-1}).cost!*2)
+  assert.equal(bill('muse-ember-1.0',{input:199921}).tier?.above,200000)
+  assert.equal(bill('muse-ember-1.1',{input:199921}).tier?.above,0)
+  assert.equal(bill('kimi-k3',{provider:'moonshotai-cn'}).offer?.currency,'CNY')
+  assert.equal(bill('kimi-k3').offer?.currency,'USD')
+  assert.equal(bill('k3',{provider:'kimi-coding'}).cost,bill('kimi-k3').cost)
+  assert.equal(bill('k3',{provider:'other'}).cost,undefined)
+  const time = Date.parse('2027-03-01T08:00:00Z')
+  assert(bill(gpt,{time,serviceTier:'ultrafast'}).cost! > bill(gpt,{time:time-1,serviceTier:'ultrafast'}).cost!)
+  assert.equal(bill('gpt-5.5',{input:272001,serviceTier:'priority'}).cost,undefined)
+  assert.equal(bill('gpt-6.3-astra',{serviceTier:'ultrafast'}).cost,undefined)
+  assert.equal(bill(gpt,{serviceTier:'unknown'}).cost,undefined)
+  assert(bill('MiniMax-M4-Highspeed').cost! > bill('MiniMax-M4').cost!)
+  const routed = bill('DeepSeek-V4.1-Flash-1017',{provider:'qwen-token-plan'})
+  assert.equal(routed.band,true)
+  assert.equal(routed.cost,bill('deepseek-flash').cost)
+  const cn = bill('deepseek-flash',{provider:'deepseek-account'})
+  assert.equal(cn.offer?.currency,'CNY')
+  assert.equal(cn.cost,estimate(cn,cn.offer).cost!/8)
+  const scoped = bill('deepseek-v4-flash-vision-exp',{provider:'deepseek'})
+  assert(scoped.cost)
+  assert.equal(bill('deepseek-v4-flash-vision-exp').cost,undefined)
+  assert.equal(bill('fake/unknown-model').cost,undefined)
+  const table = new Map(data.prices.map(p=>[priceId(p),p]))
+  assert.equal(matchPrice('test','',table,{ref:'zen:claude-opus-5-5'}),matchPrice('test','claude-opus-5.5',table))
+  assert.equal(matchPrice('test','',table,{ref:'deepseek:deepseek-flash'}),matchPrice('test','deepseek-flash',table))
+})
+
+test('concurrent streams isolate dispatched tiers, prefer provider confirmations and preserve old usage shapes',async()=>{
+  let release!: () => void
+  const wait=new Promise<void>(resolve=>{ release=resolve })
+  async function* sample(mode:string) {
+    dispatched({service_tier:mode})
+    if (mode==='fast') await wait
+    else {
+      observeTier({type:'response.completed',response:{service_tier:'default'}})
+      release()
+    }
+    yield {type:'usage' as const, usage}
+  }
+  const [a,b]=await Promise.all(['fast','ultrafast'].map(mode=>Array.fromAsync(metered(sample(mode)))))
+  const bill = a?.find(c=>c.type==='usage')
+  assert.equal(recordedTier(bill?.usage),'fast')
+  assert.equal(recordedTier(b?.find(c=>c.type==='usage')?.usage),'standard')
+  assert.equal(recordedTier(usage),undefined)
+  const fold=new UsageFold()
+  ingest(fold,'request/header',{header:{config:{model:'a',provider:'b',reasoningEffort:'medium'}}})
+  ingest(fold,'assistant/message',{...slot,message:{},usage,stream:[{type:'chunk',time:1100,chunk:bill}]})
+  assert.equal(fold.records[0]?.serviceTier,'fast')
+  assert.equal(fold.records[0]?.effort,'medium')
+  const ledger = new UsageLedger()
+  try {
+    ledger.replace([{key:'t',revision:'1',records:[...fold.records,base]}])
+    const read = historyReader({persistenceId:undefined,list:async()=>[],open:async()=>assert.fail()},ledger)
+    const page=await read.page() as UsagePage
+    const blocks=(await receivePages(JSON.parse(JSON.stringify(page)),async()=>assert.fail()))()
+    assert.deepEqual([...blocks.values()].flat().map(r=>r.serviceTier),['fast',undefined])
+  } finally { ledger.close() }
+})
+
+test('metering covers prepared and direct Codex calls, ignores other routes and restores the adapter',async()=>{
+  async function* stream() {
+    dispatched({service_tier:'priority'})
+    yield {type:'usage' as const,usage}
+  }
+  const prepareCall = async()=>({stream})
+  const adapter = {stream,prepareCall} as unknown as Parameters<typeof meterAdapter>[0]
+  const detach = meterAdapter(adapter,'codex')
+  const options = {provider:'codex',model:'test',messages:[]}
+  const prepared = await adapter.prepareCall(options.provider,options.model)
+  const other = await adapter.prepareCall('other',options.model)
+  for (const call of [adapter,prepared]) {
+    const events=await Array.fromAsync(call.stream(options))
+    assert.equal(recordedTier(events.find(e=>e.type==='usage')?.usage),'priority')
+  }
+  assert.equal(other.stream,stream)
+  const events = await Array.fromAsync(adapter.stream({...options,provider:'other'}))
+  assert.equal(recordedTier(events.find(e=>e.type==='usage')?.usage),undefined)
+  detach()
+  assert.equal(adapter.stream,stream)
+  assert.equal(adapter.prepareCall,prepareCall)
 })

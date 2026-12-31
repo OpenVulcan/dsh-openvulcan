@@ -6,7 +6,7 @@ import type { Sample } from './prices.ts'
 // 单会话也可以跨页。每页复用模型标识，整批收齐后再应用增量。
 export const pageSize = 4096
 type Route = [string, string, string | null]
-type Point = [number, number, number, number, number, number, number, boolean, number | null, number | null, Sample['source']?]
+type Point = [number, number, number, number, number, number, number, boolean, number | null, number | null, source?: Sample['source'] | null, tier?: Sample['serviceTier'] | null, media?: Sample['media']]
 export type Position = [number, number]
 export type UsagePage = {
   cursor: string; failed: number; removed?: string[]; next?: Position
@@ -38,7 +38,9 @@ export function packPage(view: Projection, position?: Position): UsagePage {
         efforts.set(r.effort, id)
       }
       const point: Point = [id, r.time, r.input, r.output, r.read, r.write, r.total, r.attempt, r.latency ?? null, r.speed ?? null]
-      if (r.source) point.push(r.source)
+      if (r.source || r.serviceTier) point.push(r.source ?? null)
+      if (r.serviceTier || r.media) point.push(r.serviceTier ?? null)
+      if (r.media) point.push(r.media)
       points.push(point)
     }
     left -= Math.max(1, points.length)
@@ -56,10 +58,12 @@ export async function receivePages(first: UsagePage, more: (next: Position) => P
     for (const [token, offset, rows] of page.chunks) {
       const records = updated.get(token) ?? []
       if (offset !== records.length) throw new Error('Incomplete usage page.')
-      for (const [id, time, input, output, read, write, total, attempt, latency, speed, source] of rows) {
+      for (const [id, time, input, output, read, write, total, attempt, latency, speed, source, tier, media] of rows) {
         const [provider, model, effort] = page.routes[id]!
         const row: Sample = { provider, model, time, input, output, read, write, total, attempt }
         if (source) row.source = source
+        if (tier) row.serviceTier = tier
+        if (media) row.media = media
         if (effort !== null) row.effort = effort
         if (latency !== null) row.latency = latency
         if (speed !== null) row.speed = speed

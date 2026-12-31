@@ -1,3 +1,4 @@
+import { collectMedia } from './media-accounting.ts'
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import dns from 'node:dns/promises'
@@ -377,6 +378,9 @@ test('Model Studio specialized models use the chosen account without AI access, 
 
 test('Model Studio checks per-model opt-in and account binding before dispatch and covers signed media formats', async t => {
   const { ctx, seed, exec, home, flags, pinned, disabled, list, run, alpha, beta } = await studioFixture(t)
+  const captured: import('../packages/media/meter.ts').MediaEvent[] = []
+  const get = ctx.get.bind(ctx)
+  Object.assign(ctx,{ get:(key:string)=> key === 'openvulcanMediaUsage' ? (e:typeof captured[number])=>captured.push(e) : get(key) })
   const provider = (await mediaProviders(ctx, seed)).find(p => p.id === studioId)!
   assert(provider.models.length && provider.models.every(m => m.accounts?.length === 2))
   assert.deepEqual((await list()).routes, [])
@@ -435,7 +439,7 @@ test('Model Studio checks per-model opt-in and account binding before dispatch a
       else assert.deepEqual(body.input, { text_prompt: 'Fixture', format: 'mp3' })
       return Response.json({ output: { audio: { url: cdn + 'mp3' } } })
     }
-    if (model.operation === 'transcribe') return Response.json({ output: { text: 'ok' } })
+    if (model.operation === 'transcribe') return Response.json({ output: { text: 'ok' }, usage:{ input_tokens:50, output_tokens:10, total_tokens:60 } })
     const content = model.operation === 'audio_read' ? [{ text: 'ok' }] : [{ image: cdn + 'png' }]
     return Response.json({ output: { choices: [{ message: { content } }] } })
   })
@@ -448,6 +452,12 @@ test('Model Studio checks per-model opt-in and account binding before dispatch a
   }))
   assert.equal(jobs.size, 0)
   assert.equal(submitted.size, routes.length)
+  const done = captured.filter(e=>e.detail.status==='completed')
+  assert.equal(done.length,routes.length)
+  assert(done.every(e=>e.provider===beta.id && e.detail.service===studioId))
+  assert.equal(done.find(e=>e.detail.action==='transcribe')?.detail.totalTokens,60)
+  for (const e of captured.filter(e=>e.detail.status==='submitted')) assert(done.some(d=>d.id===e.id && d.model===e.model))
+  assert.doesNotMatch(JSON.stringify(captured),/fixture-beta|Fixture|cdn.example.com|input.wav/)
   flags[image.key] = true
   await assert.rejects(run.run(params, exec, noop), /unavailable or disabled/)
 })
@@ -455,6 +465,7 @@ test('Model Studio checks per-model opt-in and account binding before dispatch a
 test('Token Rhythm keeps chat, sync images and asynchronous video separate for one managed credential', async t => {
   const { ctx, exec, home } = await fixture(t)
   const seed = seedCatalog()
+  const rows = collectMedia(t,ctx)
   const source = sources(ctx, seed).find(s => s.id === 'tokenrhythm')!
   const run = mediaSkills(ctx, seed, () => catalogMedia(seed, 'native')).find(s => s.name === 'media_run')!
   assert(source.managed && source.maintained && source.key && !source.oauth)
@@ -515,6 +526,9 @@ test('Token Rhythm keeps chat, sync images and asynchronous video separate for o
     }))
   }
   assert.equal(jobs.size, 0)
+  const happywan = (await rows()).find(r=>r.model==='happywan')
+  assert.equal(happywan?.media?.amounts.inputSeconds,0)
+  assert.equal(happywan?.cost,3/7)
   assert.equal(calls.size, group.models.length)
   await remove(ctx.credentials, account.id)
   assert(!await run.available!())
@@ -723,6 +737,7 @@ test('OpenDesign external MP4 reading requires a verified chat model and explici
   const video = Buffer.from('\x00\x00\x00\x18ftypisom')
   await writeFile(join(home, 'clip.mp4'), video)
   await writeFile(join(home, 'fake.mp4'), 'invalid')
+  const rows = collectMedia(t,ctx)
   const id = 'gemini-3.7-flash'
   const blocked = 'gemini-4-carbon'
   let posts = 0
@@ -740,7 +755,7 @@ test('OpenDesign external MP4 reading requires a verified chat model and explici
     assert.deepEqual(await request.json(), { model: id, messages: [{ role: 'user', content: [
       { type: 'text', text: 'watch' }, { type: 'video_url', video_url: { url: 'data:video/mp4;base64,' + video.toString('base64') } },
     ] }] })
-    return Response.json({ choices: [{ message: { content: 'seen' } }] })
+    return Response.json({ choices: [{ message: { content: 'seen' } }], usage:{prompt_tokens:100,completion_tokens:5,total_tokens:105,prompt_tokens_details:{cached_tokens:90}} })
   })
   const providers = await mediaProviders(ctx, seed, true)
   const readers = providers.find(p => p.id === api.id)!.models.filter(m => m.operation === 'video_read')
@@ -756,6 +771,12 @@ test('OpenDesign external MP4 reading requires a verified chat model and explici
   const args = { id: routes[0]!.id, file: 'clip.mp4', prompt: 'watch' }
   await assert.rejects(run.run({ ...args, file: 'fake.mp4' }, exec, noop))
   assert.equal((await run.run(args, exec, noop) as { result: string }).result, 'seen')
+  const [row] = await rows()
+  assert.equal(row?.media?.action,'video_read')
+  assert.deepEqual([row?.input,row?.read,row?.output,row?.total],[10,90,5,105])
+  assert.ok(row?.cost && row.charge?.rule)
+  const { input,read,output } = row.charge.rule.rates
+  assert.ok(Math.abs(row.cost-(input!*10+read!*90+output!*5)/1e6)<1e-14)
   assert.equal(posts, 1)
 })
 
@@ -774,6 +795,7 @@ test('OpenDesign audio requires a signed chat protocol, account audio grant and 
   await writeFile(join(home, 'sample.MP3'), mp3)
   await writeFile(join(home, 'invalid.wav'), mp3)
   const root = 'https://amr-link.open-design.ai/v1/'
+  const rows = collectMedia(t,ctx)
   const chat = 'gemini-3.7-flash'
   const responsesModel = 'gpt-6.2-sol'
   const disabledDesignAudio = new Map(api.gateway!.models.filter(m => inputEvidence(m, 'audio')?.failed).map(m => [m.id, m]))
@@ -807,7 +829,7 @@ test('OpenDesign audio requires a signed chat protocol, account audio grant and 
       if (content[0].text === 'error') return Response.json({ error: { code: 'upstream_error', message: key } }, { status: 400 })
       if (content[0].text === 'incomplete') return Response.json({ status: 'incomplete', output: [] })
       assert.deepEqual(content[0], { type: 'input_text', text: 'listen' })
-      return Response.json({ status: 'completed', output: [{ type: 'reasoning' },
+      return Response.json({ status: 'completed', usage:{input_tokens:20,output_tokens:4,total_tokens:24},output: [{ type: 'reasoning' },
         { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'heard' }] }] })
     }
     assert.equal(key, 'Bearer audio-api')
@@ -816,7 +838,7 @@ test('OpenDesign audio requires a signed chat protocol, account audio grant and 
     const content = body.messages[0].content
     assert.deepEqual(content[0], { type: 'text', text: 'listen' })
     assert.deepEqual(content[1], { type: 'input_audio', input_audio: { data: mp3.toString('base64'), format: 'mp3' } })
-    return Response.json({ choices: [{ message: { content: 'recognized' } }] })
+    return Response.json({ choices: [{ message: { content: 'recognized' } }], usage:{prompt_tokens:45,completion_tokens:10,total_tokens:55} })
   })
   const providers = await mediaProviders(ctx, seed, true)
   const audio = providers.flatMap(p => p.models.filter(m => m.operation === 'audio_read' && p.id.startsWith('open-design')))
@@ -857,6 +879,10 @@ test('OpenDesign audio requires a signed chat protocol, account audio grant and 
   assert.equal((await run.run(args, exec, noop) as { result: string }).result, 'heard')
   const other = { ...args, id: routes.find(r => r.model === chat)!.id, file: 'sample.MP3' }
   assert.equal((await run.run(other, exec, noop) as { result: string }).result, 'recognized')
+  const audioRows = await rows()
+  assert.equal(audioRows.length,2)
+  assert.ok(audioRows.some(r=>r.model===chat && r.total===55 && r.cost && r.media?.action==='audio_read'))
+  assert.ok(audioRows.some(r=>r.model===responsesModel && r.total===24 && r.cost===undefined && r.charge?.missing==='pending'))
   await assert.rejects(run.run({ ...args, prompt: 'error' }, exec, noop), err => {
     assert(err instanceof Error)
     assert.match(err.message, /HTTP 400/)
@@ -879,7 +905,9 @@ test('OpenDesign lists media per credential and uses only explicitly selected, s
   await add(ctx.credentials, api.id, api.binding, 'Other', { type: 'api_key', key: 'design-limited' })
   const account = await add(ctx.credentials, oauth.id, oauth.binding, 'Account', { type: 'oauth', access: 'design-runtime',
     refresh: '', expires: Number.MAX_SAFE_INTEGER, controlKey: 'never-forward' })
-  const png = Buffer.from('89504e470d0a1a0a', 'hex')
+  const rows = collectMedia(t,ctx)
+  const seedream = ['seedream-5.5','seedream-5.0-pro']
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64')
   const mp4 = Buffer.from('000000186674797069736f6d', 'hex')
   let listings = 0
   let posts = 0
@@ -913,7 +941,7 @@ test('OpenDesign lists media per credential and uses only explicitly selected, s
       return Response.json({ data: key === 'Bearer design-api'
         ? [{ id: 'nano-banana-3', kind: 'image', enabled: true }, { id: 'magi-2', kind: 'video', enabled: true },
           { id: 'wan-2.7', kind: 'video', enabled: true },
-          { id: 'unknown', kind: 'image', enabled: true }, { id: 'seedream-5.5', kind: 'image', enabled: false }]
+          { id: 'unknown', kind: 'image', enabled: true }, ...seedream.map(id=>({id,kind:'image',enabled:true}))]
         : key === 'Bearer design-runtime' ? [{ id: 'happywan', kind: 'video', enabled: true }]
           : [{ id: 'nano-banana-3', kind: 'chat', enabled: true }] })
     }
@@ -927,11 +955,11 @@ test('OpenDesign lists media per credential and uses only explicitly selected, s
       assert.equal(key, 'Bearer design-api')
       const square = { aspect_ratio: '1:1', resolution: '4K' }
       const wide = { aspect_ratio: '16:9', resolution: '1K' }
-      return Response.json({ models: [{ id: 'nano-banana-3', kind: 'image', enabled: true, capabilities: {
+      return Response.json({ models: [...['nano-banana-3',...seedream].map(id=>({ id, kind: 'image', enabled: true, capabilities: {
         edits: true, max_input_images: 1, parameters: { output_format: { values: ['png','jpeg'] },
           thinking_level: { type: 'enum', values: ['minimal','high'] }, headers: { values: ['ignored'] } },
         profiles: { generations: { profiles: [square, wide], default: wide }, edits: { profiles: [square], default: square } },
-      } }, videoProfile('magi-2', '1080p'), videoProfile('wan-2.7', '720p')] })
+      } })), videoProfile('magi-2', '1080p'), videoProfile('wan-2.7', '720p')] })
     }
     if (url === media + 'uploads') {
       assert.equal(key, 'Bearer design-api')
@@ -943,6 +971,8 @@ test('OpenDesign lists media per credential and uses only explicitly selected, s
       assert.equal(key, 'Bearer design-api')
       return Response.json({})
     }
+    if (seedream.some(id=>url===media+'images/tasks/'+id.replace('.','_'))) return Response.json({
+      status:'succeeded',model:url.split('/').at(-1)?.replace('_','.'),assets:[{url:'https://cdn.example.com/picture'}] })
     if (url === media + 'images/tasks/img') {
       assert.equal(request.method, 'GET')
       assert.equal(key, 'Bearer design-api')
@@ -963,11 +993,11 @@ test('OpenDesign lists media per credential and uses only explicitly selected, s
           assert.deepEqual(body.images, ['ref-id'])
           assert.equal(body.thinking_level, 'high')
         } else assert(!('images' in body))
-        return Response.json({ task_id: 'img', status: 'queued' }, { status: 202 })
+        return Response.json({ task_id: seedream.includes(body.model) ? body.model.replace('.','_') : 'img', status: 'queued' }, { status: 202 })
       }
       assert.equal(url, video)
       assert.equal(key, videoKeys.get(body.model))
-      if (body.model === 'wan-2.7') {
+      if (body.model === 'wan-2.7' && body.images) {
         assert.deepEqual(body.images, [{ asset_id: 'ref-id', role: 'first_frame' }])
         assert(!('ratio' in body))
       }
@@ -979,18 +1009,18 @@ test('OpenDesign lists media per credential and uses only explicitly selected, s
       if (body.prompt === 'Limited') return Response.json({ error: 'video_concurrency_limit_exceeded' }, { status: 429 })
       if (body.prompt === 'Invalid') return new Response(key, { status: 400 })
       assert.equal(body.prompt, 'Example')
-      return Response.json({ task_id: body.model === 'wan-2.7' ? 'wan-job' : body.model, status: 'queued' }, { status: 202 })
+      return Response.json({ task_id: body.model === 'wan-2.7' ? (body.images ? 'wan-job' : 'wan-text') : body.model, status: 'queued' }, { status: 202 })
     }
     assert(url.startsWith(video + '/'))
     const task = url.slice(video.length + 1).replace(/\/content$/, '')
-    assert.equal(key, videoKeys.get(task === 'wan-job' ? 'wan-2.7' : task))
+    assert.equal(key, videoKeys.get(task.startsWith('wan-') ? 'wan-2.7' : task))
     assert(!request.headers.has('Idempotency-Key'))
     if (url.endsWith('/content')) return new Response(mp4)
     return Response.json({ status: 'succeeded' })
   })
   const list = await mediaProviders(ctx, seed)
   const images = list.find(p => p.id === api.id)!
-  assert.deepEqual(new Set(images.models.map(m => m.id)), new Set(['nano-banana-3', 'magi-2', 'wan-2.7']))
+  assert.deepEqual(new Set(images.models.map(m => m.id)), new Set(['nano-banana-3', 'magi-2', 'wan-2.7', ...seedream]))
   const later = Date.now() + 86_400_000
   const clock = t.mock.method(Date, 'now', () => later)
   try {
@@ -1017,7 +1047,7 @@ test('OpenDesign lists media per credential and uses only explicitly selected, s
   assert(!await run.available!())
   for (const model of [...images.models, ...videos.models]) selection[model.key] = false
   const { routes } = await run.help({}, 'unavailable') as { routes: { id: string; model: string; output: string }[] }
-  assert.equal(routes.length, 4)
+  assert.equal(routes.length, 4+seedream.length)
   const wan = routes.find(r => r.model === 'wan-2.7')!
   assert.equal(Reflect.get(wan, 'optionalFile').role, 'first_frame')
   assert.deepEqual(Reflect.get(wan, 'options').duration, [5, 4])
@@ -1058,6 +1088,22 @@ test('OpenDesign lists media per credential and uses only explicitly selected, s
   assert.equal(uploads, 2)
   assert.equal(posts, 5)
   assert.equal(listings, 3)
+  await Promise.all([
+    run.run({ id:wan.id,prompt:'Example',output:'text.mp4' },exec,noop),
+    ...seedream.map(model=>run.run({id:routes.find(r=>r.model===model)!.id,prompt:'Example',output:model+'.png',
+      options:{resolution:'4K'}},exec,noop)),
+  ])
+  const charged = await rows()
+  const find = (model:string,mode?:string)=>charged.find(r=>r.model===model && r.media?.mode===mode)
+  assert.equal(find('wan-2.7','i2v')?.cost,3/7)
+  assert.equal(find('wan-2.7','t2v')?.cost,3/7)
+  assert.equal(find('magi-2','realtime')?.cost,.4)
+  assert.equal(find('happywan')?.media?.amounts.inputSeconds,0)
+  assert.equal(find('happywan')?.cost,1.5/7)
+  assert.equal(find('seedream-5.5')?.media?.pixels,1)
+  assert.equal(find('seedream-5.5')?.cost,.13/7)
+  assert.equal(find('seedream-5.0-pro')?.media?.layers,false)
+  assert.equal(find('seedream-5.0-pro')?.cost,.3/7)
   const happywan = routes.find(r => r.model === 'happywan')!
   for (const [prompt, status] of [['Busy', 429], ['Limited', 429], ['Invalid', 400]] as const) {
     const before: number = posts

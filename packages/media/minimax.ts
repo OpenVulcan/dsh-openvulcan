@@ -1,3 +1,4 @@
+import { meter } from './meter.ts'
 import { lookup } from 'node:dns/promises'
 import { isIP } from 'node:net'
 import { get } from 'node:https'
@@ -26,7 +27,7 @@ export interface MediaSpec {
 }
 type MediaCatalog = Pick<Catalog, 'provider'>
 type Params = Record<string, unknown>
-export type MiniMaxAuth = { providerId: MiniMaxProvider; account: string; origin: string; key: string }
+export type MiniMaxAuth = { billing?: 'plan' | 'api'; providerId: MiniMaxProvider; account: string; origin: string; key: string }
 export { inputLimit }
 export const jsonLimit = 24 * 1024 ** 2
 export const resourceLimit = 128 * 1024 ** 2
@@ -200,7 +201,7 @@ export async function miniMaxCredential(
       const auth = await store.read(row.id)
       if (source.deviceLogin && (planTool(action) || planVideo(action, model)) && isMiniMax(providerId) && miniMaxGrant(auth, providerId)) {
         if (choice.billing === 'api') throw new Error()
-        return { providerId, account: selected, origin: origins[providerId],
+        return { billing:'plan', providerId, account: selected, origin: origins[providerId],
           key: await miniMaxToken(store, row.id, providerId, AbortSignal.timeout(15000)) }
       }
       value = auth?.type === 'api_key' ? auth.key : undefined
@@ -210,6 +211,7 @@ export async function miniMaxCredential(
     if (!key.ok || !eligibleKey(key.value, action, model)) throw new Error()
     if (choice.billing && (choice.billing === 'plan') !== isPlanKey(key.value)) throw new Error()
     return {
+      billing:isPlanKey(key.value)?'plan':'api',
       providerId: providerId as MiniMaxProvider,
       account: selected,
       origin: origins[providerId as MiniMaxProvider],
@@ -591,12 +593,15 @@ export function miniMaxExtension(
       if (account && params.account !== undefined && params.account !== account) throw new Error('MiniMax account not selected.')
       const output = params.output === undefined ? undefined : string(params.output, 'output filename', 4096)
       const files = await imageFiles(ctx, exec, output)
+      let capture: import('./meter.ts').Capture
       async function auth() {
         const result = await miniMaxCredential(ctx, provider, account ?? params.account as string | undefined, action, model)
         if (account !== mediaAccountChoice(ctx, key)) throw new Error('MiniMax account selection changed.')
         select(catalog, flags(), params, action)
         approved()
         exec.signal.throwIfAborted()
+        const record = meter(ctx,provider,result.account,model,action)
+        capture = (raw,info) => record(raw,{ billing:result.billing, ...info })
         return result
       }
       const base = ['provider', 'model', 'account', 'output']
@@ -608,6 +613,7 @@ export function miniMaxExtension(
         }
         const reply = await miniMaxJson(await auth(), '/v1/coding_plan/vlm', body, exec.signal)
         if (typeof reply.content !== 'string') throw new Error('Invalid MiniMax vision response.')
+        capture!(reply)
         return { text: reply.content, usage: reply.usage ?? null, cost: null }
       }
       if (action === 'speech') {
@@ -654,6 +660,7 @@ export function miniMaxExtension(
           },
           exec.signal
         )
+        capture!({ extra_info:result.usage })
         await files.write(result.data)
         if (result.subtitles && subtitleFiles) await subtitleFiles.write(result.subtitles)
         return {
@@ -720,6 +727,7 @@ export function miniMaxExtension(
           }
         const reply = await miniMaxJson(await auth(), '/v1/image_generation', body, exec.signal)
         if (!object(reply.data)) throw new Error('Missing MiniMax image result.')
+        capture!(reply,{ amounts:{ images:1 } })
         const encoded = Array.isArray(reply.data.image_base64) ? reply.data.image_base64[0] : undefined
         let data: Uint8Array
         if (typeof encoded === 'string') {
@@ -793,6 +801,8 @@ export function miniMaxExtension(
         const selected = await auth(),
           reply = await miniMaxJson(selected, '/v1/video_generation', body, exec.signal)
         const task = string(reply.task_id, 'video task ID', 128)
+        capture!(reply,{ task, status:'submitted', amounts:{ seconds:Number(body.duration), clips:1 },
+          resolution:typeof body.resolution === 'string' ? body.resolution.toLowerCase() : model === 'S2V-01' ? '720p' : undefined })
         return {
           provider,
           account: selected.account,
@@ -816,6 +826,8 @@ export function miniMaxExtension(
         )
       if (reply.task_id !== undefined && reply.task_id !== task) throw new Error('Unexpected MiniMax task ID.')
       const status = oneOf(reply.status, ['Preparing', 'Queueing', 'Processing', 'Success', 'Failed'])
+      if (status === 'Success' || status === 'Failed')
+        capture!(reply,{ task, resume:true, status:status === 'Success' ? 'completed' : 'failed' })
       if (status !== 'Success') return { provider, account: selected.account, model, task_id: task, status, cost: null }
       const file = string(reply.file_id, 'video file ID', 128)
       if (!output)

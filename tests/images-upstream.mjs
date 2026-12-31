@@ -6,6 +6,8 @@ import { readFileSync } from 'node:fs'
 export const fixtureKey = 'ov-fixture-images-local-only'
 const seed = JSON.parse(readFileSync(new URL('../packages/model-catalog/builtin.json', import.meta.url)))
 const images = JSON.parse(seed.documents.openai).images
+const media = JSON.parse(readFileSync(new URL('../packages/usage/media-prices.json', import.meta.url)))
+const rates = model=>media.media.find(p=>p.id==='openai/'+model).rules[0].rates
 export const selected = images.models.find(m => m.actions.includes('generate') && m.actions.includes('edit') && m.price)
 const model = selected.id
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
@@ -74,15 +76,17 @@ export function imageTurn(body, tools, response, log) {
     const chosen = result.models.find(m => m.model === model)
     assert.equal(chosen?.preferred, true)
     assert.deepEqual(result.models.map(m => m.model), [model])
-    assert.deepEqual(chosen.pricing, images.prices[selected.price])
+    assert.equal(chosen.pricing.textInput, rates(model).textIn)
+    assert.equal(chosen.pricing.imageRead, rates(model).imageRead)
+    assert.equal(chosen.pricing.asOf, new Date(media.updated).toISOString().slice(0,10))
     assert(answer.includes(full ? 'full-access' : 'approval-required'))
   }
   if (step === 3 || step === 4) {
     const { usage, cost } = JSON.parse(outputs.at(-1).output)
-    const price = images.prices[selected.price]
+    const price = rates(model)
     const inputs = step === 3 ? 0 : 8
     assert.equal(usage.input_tokens_details.image_tokens, inputs)
-    assert.equal(cost.total_usd, (2 * price.textInput + inputs * price.imageInput + 5 * price.imageOutput) / 1e6)
+    assert.equal(cost.total_usd, (2 * price.textIn + inputs * price.imageIn + 5 * price.imageOut) / 1e6)
     assert.equal(cost.estimated, true)
     log({ endpoint: 'image-cost', full, step, usd: cost.total_usd })
   }

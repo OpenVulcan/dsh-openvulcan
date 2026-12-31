@@ -1,3 +1,4 @@
+import { meter } from '../media/meter.ts'
 import { isIP } from 'node:net'
 import type { Context } from '@deepseek-ai/cordis'
 import { WebError, type WebFetchProvider, type WebSearchProvider } from '@deepseek-ai/dsh-web'
@@ -39,7 +40,7 @@ export function tavilyProvider(id: string, title: string, ctx: Context, catalog:
     try {
       const response = await fetch(target.origin + '/' + path, {
         method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-        body: JSON.stringify(body), redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]),
+        body: JSON.stringify(ctx.get?.('openvulcanMediaUsage') ? { ...body, include_usage:true } : body), redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]),
       })
       if (!response.ok) { await response.body?.cancel(); throw new Error('Request failed.') }
       const data = await boundedJSON(response)
@@ -49,6 +50,7 @@ export function tavilyProvider(id: string, title: string, ctx: Context, catalog:
       }
       if (path === 'extract' && data.failed_results !== undefined &&
         (!Array.isArray(data.failed_results) || data.failed_results.length)) throw new Error('Extraction failed.')
+      meter(ctx,'tavily',account,path,path === 'extract' ? 'fetch' : 'search')(data)
       return data.results as unknown[]
     } catch {
       signal.throwIfAborted()

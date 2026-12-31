@@ -1,3 +1,8 @@
+import { collectMedia } from './media-accounting.ts'
+import { meter } from '../packages/media/meter.ts'
+import { imagePrices, imageRate } from '../packages/media/cost.ts'
+import { PriceStore } from '../packages/usage/store.ts'
+import type { Context } from '@deepseek-ai/cordis'
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import { imageHelp, imageOptions } from '../packages/media/options.ts'
@@ -92,4 +97,36 @@ test('uncertain dispatch, bad responses and write failures never repeat a charge
     request.mock.restore()
   }
   assert.equal(files.write.mock.callCount(), 1)
+})
+
+test('direct Images, help and usage pages use one live price for mixed cache hits, with a bundled offline price',async t=>{
+  const model = 'gpt-image-2.6-sunburst'
+  const snapshot = structuredClone(new PriceStore('.').snapshot)
+  const entry = snapshot.media!.find(p=>p.id==='openai/'+model)!
+  const rule = entry.rules.find(r=>r.currency==='USD')!
+  const ctx = {} as Context
+  const rows = collectMedia(t,ctx,snapshot)
+  const usage = {input_tokens:110,output_tokens:20,total_tokens:130,
+    input_tokens_details:{text_tokens:10,image_tokens:100,cached_tokens:9,cached_tokens_details:{text_tokens:4,image_tokens:5}}}
+  t.mock.method(globalThis,'fetch', async()=>Response.json({data:[{b64_json:source}],usage}))
+  const files = {read:async()=>png,write:async()=>{}}
+  const args = imageOptions({...opts,model},[{...basic,id:model}])
+  const request = async () => {
+    const prices = imagePrices(ctx)
+    const capture = meter(ctx,'openai','fixture',model,'image_gen',prices.time)
+    return requestImage(files,args,key,signal,capture,prices)
+  }
+  const offline = await requestImage(files,args,key,signal)
+  assert.equal(offline.cost?.total_usd,(6*5+95*8+4*1.25+5*2+20*30)/1e6)
+  rule.rates.imageRead = 5
+  assert.equal(imageRate(model,imagePrices(ctx))?.imageRead,5)
+  const paid = await request()
+  assert.equal(paid.cost?.total_usd,(6*5+95*8+4*1.25+5*5+20*30)/1e6)
+  assert.deepEqual(paid.usage,usage)
+  const [row] = await rows()
+  assert.equal(row?.cost,paid.cost?.total_usd)
+  assert.deepEqual([row?.input,row?.read,row?.output,row?.total],[101,9,20,130])
+  usage.input_tokens_details.cached_tokens_details.image_tokens = 4
+  assert.equal((await request()).cost,null)
+  assert.ok((await rows()).some(r=>r.cost===undefined && r.total===130))
 })

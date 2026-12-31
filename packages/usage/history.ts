@@ -1,3 +1,4 @@
+import { recordedTier } from './service-tier.ts'
 import { randomUUID } from 'node:crypto'
 import { digest, HistoryChanged, UsageLedger, type Block, type Update } from './ledger.ts'
 import { packPage, type Position, type Projection } from './wire.ts'
@@ -51,11 +52,15 @@ export class UsageFold {
     if (event.type !== 'assistant/message' && event.type !== 'assistant/attempt') return
     const { turn, step, stream } = event.data
     let usage = event.type === 'assistant/message' ? event.data.usage : undefined
+    let serviceTier = recordedTier(usage)
     let finish: number | undefined
     let first: number | undefined
     for (const record of stream) {
       if (record.type === 'chunk') {
-        if (record.chunk.type === 'usage' && !(event.type === 'assistant/message' && event.data.usage)) usage = record.chunk.usage
+        if (record.chunk.type === 'usage') {
+          serviceTier = recordedTier(record.chunk.usage) ?? serviceTier
+          if (!(event.type === 'assistant/message' && event.data.usage)) usage = record.chunk.usage
+        }
         if (record.chunk.type === 'finish') finish = record.time
       } else first ??= record.time0
     }
@@ -74,7 +79,7 @@ export class UsageFold {
       if (this.records.length) this.records.pop()
       else this.replaceAt = this.last!.time
     }
-    this.records.push({ provider, model, time, input, output, read, write, total, attempt, effort, latency, speed })
+    this.records.push({ provider, model, time, input, output, read, write, total, attempt, effort, latency, speed, ...(serviceTier && { serviceTier }) })
     this.last = attempt && finish != null ? undefined : { turn, step, time }
     if (attempt && finish != null) this.start = undefined
   }

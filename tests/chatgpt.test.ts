@@ -5,6 +5,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { credentialKey, type CredentialKey, type CredentialRecord } from '@deepseek-ai/dsh-credentials'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions } from '@deepseek-ai/dsh-llm/types'
+import { recordedTier } from '../packages/usage/service-tier.ts'
 import { PlanAccount } from '../packages/provider-chatgpt/account.ts'
 import { PlanAdapter, planPayload, supported } from '../packages/provider-chatgpt/adapter.ts'
 import { api, challenge, exchange, readGrant, type Grant } from '../packages/provider-chatgpt/protocol.ts'
@@ -213,7 +214,8 @@ test('direct Responses traffic echoes the turn header only within its original s
     assert.equal(request.url, api + '/responses')
     assert.equal(request.headers.get('authorization'), 'Bearer ' + example.access)
     seen.push(request.headers.get('x-codex-turn-state'))
-    const response = { id: 'resp-test', model, status: 'completed', output: [] }
+    const response = { id: 'resp-test', model, status: 'completed', output: [],
+      service_tier: seen.length === 1 ? 'priority' : undefined, usage: { input_tokens: 25, output_tokens: 5, total_tokens: 30 } }
     const event = { type: 'response.completed', response }
     return new Response('event: response.completed\ndata: ' + JSON.stringify(event) + '\n\n', {
       headers: { 'Content-Type': 'text/event-stream', 'x-codex-turn-state': 'state-' + seen.length },
@@ -230,6 +232,7 @@ test('direct Responses traffic echoes the turn header only within its original s
     }
     const chunks = await Array.fromAsync(adapter.stream(options))
     assert.equal(chunks.at(-1)?.type, 'finish')
+    assert.equal(recordedTier(chunks.find(c=>c.type==='usage')?.usage),seen.length === 1 ? 'priority' : 'standard')
   }
   await call('session-a', first)
   await call('session-b', first)

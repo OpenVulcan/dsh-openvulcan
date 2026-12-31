@@ -1,3 +1,4 @@
+import { meterAdapter } from '../usage/service-tier.ts'
 import { deepSeekDirectory } from './deepseek-directory.ts'
 import { designKey, designGrants, designGranted, type DesignGrants } from './open-design.ts'
 import { designModalities, attachmentOptionsForRequest } from './attachment-input.ts'
@@ -305,6 +306,7 @@ export function nativeAccount(ctx: Context, row: Profile, source: Source, store:
     prepareHeaders: (request, headers) => ctx.waterfall('llm-pi-ai/request-headers', request, headers, () => headers),
     ...attachmentOptions(ctx),
   })
+  if (row.provider === codexId) meterAdapter(adapter,id)
   if (designModels) {
     const listing = async () => recorded ? recorded() : designGrants(designKey(await requireCredential()))
     const list = adapter.listModels.bind(adapter)

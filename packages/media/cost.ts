@@ -1,65 +1,62 @@
-import { rateScale, type ImagePrice } from '../model-catalog/runtime.ts'
+import type { Context } from '@deepseek-ai/cordis'
+import type { MediaPrice } from '../model-catalog/pricing.ts'
+import { indexMedia, mediaEstimate } from '../usage/media-price.ts'
+import builtin from '../usage/media-prices.json' with { type:'json' }
+import { measurements } from './meter.ts'
 
-type Details = { text_tokens?: number; image_tokens?: number }
-type Usage = {
-  input_tokens?: number
-  output_tokens?: number
-  total_tokens?: number
-  input_tokens_details?: Details
-  output_tokens_details?: Details
+type PriceData = { updated:number; media?:MediaPrice[] }
+declare module '@deepseek-ai/cordis' {
+  interface Context { openvulcanMediaPrices: () => PriceData }
 }
 
-function record(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === 'object' && !Array.isArray(value)
+// Use the verified live snapshot when statistics is running. The packaged copy is checked at build time.
+// 统计插件启用时共享已验签的实时快照，停用时使用构建时校验的随包目录。
+export function imagePrices(ctx?: Context, time = Date.now()) {
+  const getPrices = ctx?.get?.('openvulcanMediaPrices')
+  const snapshot = getPrices?.() ?? builtin as PriceData
+  return { table:indexMedia(snapshot.media), time, date:new Date(snapshot.updated).toISOString().slice(0,10) }
+}
+type Prices = ReturnType<typeof imagePrices>
+export function imageRate(model:string, prices:Prices) {
+  const { rule } = mediaEstimate(prices.table,model,{service:'openai',action:'image_gen',status:'completed',amounts:{}},prices.time)
+  if (rule?.currency !== 'USD') return
+  const { textIn, imageIn, imageOut, textRead, imageRead } = rule.rates
+  if (textIn === undefined || imageIn === undefined || imageOut === undefined) return
+  return { unit:'usd-per-million-tokens' as const, asOf:prices.date, textInput:textIn, imageInput:imageIn,
+    imageOutput:imageOut, textRead, imageRead }
 }
 
-function count(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
-}
-
-// Direct, non-streaming Images requests use the Standard rates. The optional output
-// breakdown, when present, must confirm the image-only output of this adapter.
-// 直接调用 Images 接口使用标准费率。若上游拆分了输出，需核对输出全部是图片。
-export function imageUsage(raw: unknown, price?: ImagePrice) {
-  const usage: Usage = {}
-  const unknown = (reason: string) => ({ usage, cost: null, cost_unavailable_reason: reason })
-  if (!record(raw)) return unknown('usage_missing')
-  for (const key of ['input_tokens', 'output_tokens', 'total_tokens'] as const) {
-    if (count(raw[key])) usage[key] = raw[key]
+function counts(raw:unknown, keys:string[]) {
+  const out:Record<string,number> = {}
+  if (raw && typeof raw==='object' && !Array.isArray(raw)) for (const key of keys) {
+    const n = (raw as Record<string,unknown>)[key]
+    if (typeof n==='number' && Number.isSafeInteger(n) && n>=0) out[key] = n
   }
-  for (const key of ['input_tokens_details', 'output_tokens_details'] as const) {
-    const data = raw[key]
-    if (!record(data)) continue
-    const details: Details = {}
-    if (count(data.text_tokens)) details.text_tokens = data.text_tokens
-    if (count(data.image_tokens)) details.image_tokens = data.image_tokens
+  return out
+}
+
+export function imageUsage(raw: unknown, model:string, prices:Prices, action='image_gen') {
+  const usage:Record<string,unknown> = counts(raw,['input_tokens','output_tokens','total_tokens','cached_tokens'])
+  const unknown = (reason: string) => ({ usage, cost: null, cost_unavailable_reason: reason })
+  if (!raw || typeof raw!=='object' || Array.isArray(raw)) return unknown('usage_missing')
+  for (const key of ['input_tokens_details','output_tokens_details']) {
+    const data = (raw as Record<string,unknown>)[key]
+    if (!data || typeof data!=='object' || Array.isArray(data)) continue
+    const details:Record<string,unknown> = counts(data,['text_tokens','image_tokens','cached_tokens'])
+    if ('cached_tokens_details' in data) details.cached_tokens_details = counts(data.cached_tokens_details,['text_tokens','image_tokens'])
     usage[key] = details
   }
-  if (!price) return unknown('pricing_missing')
-  const input = usage.input_tokens_details
-  const output = usage.output_tokens
-  const breakdown = usage.output_tokens_details
-  if (!count(input?.text_tokens) || !count(input?.image_tokens) || !count(output)
-    || !count(usage.input_tokens) || !count(usage.total_tokens)) return unknown('usage_incomplete')
-  if (input.text_tokens + input.image_tokens !== usage.input_tokens
-    || usage.input_tokens + output !== usage.total_tokens
-    || (raw.output_tokens_details !== undefined && (breakdown?.text_tokens !== 0 || breakdown.image_tokens !== output))) {
-    return unknown('usage_inconsistent')
-  }
-  // Accumulate integer fractions of a microdollar and convert once at the result boundary.
-  // 按整数累加，输出时再统一换算成美元。
-  const units = (tokens: number, rate: number) => tokens * Math.round(rate * rateScale)
-  const text = units(input.text_tokens, price.textInput)
-  const image = units(input.image_tokens, price.imageInput)
-  const generated = units(output, price.imageOutput)
-  const total = text + image + generated
-  if (!Number.isSafeInteger(total)) return unknown('amount_out_of_range')
-  const usd = (n: number) => n / (rateScale * 1_000_000)
+  const detail = measurements({usage:raw},action,{},model)
+  const quote = mediaEstimate(prices.table,model,{service:'openai',action,status:'completed',...detail},prices.time)
+  if (quote.rule?.currency !== 'USD') return unknown('pricing_missing')
+  if (quote.cost === undefined) return unknown(quote.missing==='overflow'?'amount_out_of_range':'usage_incomplete')
+  const part = (unit:string) => quote.lines?.find(line=>line.unit===unit)?.cost ?? 0
   return {
     usage,
     cost: {
-      estimated: true, currency: 'USD', price_date: price.asOf, total_usd: usd(total),
-      text_input_usd: usd(text), image_input_usd: usd(image), image_output_usd: usd(generated),
+      estimated:true, currency:'USD', price_date:prices.date, total_usd:quote.cost,
+      text_input_usd:part('textIn'), image_input_usd:part('imageIn'), image_output_usd:part('imageOut'),
+      ...(detail.amounts.read && { text_cache_usd:part('textRead'), image_cache_usd:part('imageRead') }),
     },
   }
 }
