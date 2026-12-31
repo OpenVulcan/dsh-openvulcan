@@ -10,6 +10,7 @@ import { tavilyAccounts } from '../extensions/tavily.ts'
 import { mediaKey, mediaSpecs, miniMaxOffers } from './minimax.ts'
 import { qwenBase } from './qwen.ts'
 import { studioId } from '../accounts/studio.ts'
+import { designOffers, designServices } from './open-design.ts'
 import { rhythmAccount } from './tokenrhythm.ts'
 import { builtinProviders } from '@earendil-works/pi-ai/providers/all'
 
@@ -21,6 +22,7 @@ export interface MediaModel extends ImageModel {
   unavailable?: boolean
   local?: { id: string; label: string; usdPerCall?: number; edit: boolean }
   billing?: 'plan' | 'api' | 'both'
+  design?: import('../model-catalog/runtime.ts').MediaEntry['models'][number]['design']
 }
 export interface MediaProvider {
   id: string
@@ -50,7 +52,8 @@ export function catalogMedia(catalog: Pick<Catalog, 'info'>, excluded: Visibilit
   for (const { installed } of catalog.info().providers) {
     for (const model of imageModels(installed, 'manage')) add(model.key, 'image_gen')
     for (const route of installed?.media ?? []) {
-      for (const model of route.models) add(mediaKey(route.providerId, model), model.action)
+      const entries = installed?.provider === 'open-design' ? designServices : [route.providerId]
+      for (const id of entries) for (const model of route.models) add(mediaKey(id, model), model.action)
     }
   }
   return allowed
@@ -108,6 +111,10 @@ export async function mediaProviders(ctx: Context, catalog: Pick<Catalog, 'provi
       for (const model of entry.models) add(service.id, service.name,
         { ...empty, ...model, accounts, key: mediaKey(service.id, model), operation: model.action }, accounts.length > 0)
     }
+  }
+  for (const { provider, name, key, model, accounts } of await designOffers(ctx, catalog)) {
+    add(provider, name, { ...empty, ...model, key, operation: model.action, billing: 'both',
+      accounts: accounts.map(({ account, label }) => ({ account, label })) }, accounts.length > 0)
   }
   const tavily = catalog.provider('tavily')
   if (tavily?.provider === 'tavily' && tavily.media?.length) {

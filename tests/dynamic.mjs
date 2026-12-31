@@ -2,6 +2,7 @@
 // 使用各宿主自己的依赖，临时签名密钥不进入安装包。
 import assert from 'node:assert/strict'
 import { createHash, generateKeyPairSync, sign } from 'node:crypto'
+import { mergeAdditions } from '../packages/accounts/additions.ts'
 import { withLimits } from '../packages/accounts/services.ts'
 import { resolveAdapterOptions, resolveListedCatalog } from '@deepseek-ai/dsh-llm-deepseek'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
@@ -563,6 +564,13 @@ for (const service of services) {
   const auth = service.oauth && !service.key ? { type: 'oauth', access: key, refresh: '', controlKey: 'never-forward',
     expires: Number.MAX_SAFE_INTEGER } : { type: 'api_key', key }
   const { adapter } = nativeAccount(ctx, row, service, { read: async () => auth }, new AbortController().signal)
+  if (service.gateway.owner === 'open-design') globalThis.fetch = async (input, init) => {
+    const request = new Request(input, init)
+    assert.equal(request.url, service.gateway.baseURL + '/models')
+    assert.equal(request.headers.get('authorization'), 'Bearer ' + key)
+    assert.equal(request.redirect, 'error')
+    return Response.json({ data: service.gateway.models.map(({ id }) => ({ id, kind: 'chat', enabled: true })) })
+  }
   const offered = await adapter.listModels(row.id)
   assert.deepEqual(new Set(offered.map(m => m.id)), new Set(service.gateway.models.map(m => m.id)))
   const checkAll = ['stepfun', 'open-design', 'qwen', 'tokenrhythm'].includes(service.gateway.owner)
@@ -575,9 +583,10 @@ for (const service of services) {
       return Response.json({ error: { message: 'end of interception' } }, { status: 400 })
     }
     const call = await adapter.prepareCall(row.id, model.id)
+    const reasoningEffort = service.gateway.owner === 'open-design' && model.api !== 'openai-completions' ? 'high' : undefined
     let error
     try {
-      await Array.fromAsync(call.stream({ ...options, provider: row.id, model: model.id, reasoningEffort: undefined }))
+      await Array.fromAsync(call.stream({ ...options, provider: row.id, model: model.id, reasoningEffort }))
     } catch (e) { error = e }
     const route = service.id + '/' + model.api
     assert.equal(seen.length, 1, route + ': ' + error)
@@ -598,11 +607,65 @@ for (const service of services) {
       assert.equal(r.url.split('?')[0], base + root + suffix, route)
       assert.equal(r.body.model, model.id, route)
       assert(r.body.stream, route)
+      if (reasoningEffort && model.api === 'anthropic-messages') {
+        assert.equal(r.body.thinking.type, 'adaptive', model.id)
+        assert.equal(r.body.output_config.effort, reasoningEffort, model.id)
+      }
+      if (reasoningEffort && model.api === 'openai-responses') assert.equal(r.body.reasoning.effort, reasoningEffort, model.id)
       assert.equal(r.headers.get('authorization'), 'Bearer ' + key, route)
       assert.equal(r.headers.get('x-api-key'), null, route)
     }
     requests++
   }
+}
+{
+  const source = services.find(s => s.id === 'open-design')
+  const manual = { id: 'fixture-extra', name: 'Fixture', api: 'anthropic-messages', contextWindow: 350000,
+    maxTokens: 128000, image: true }
+  const limits = { [source.id + '/' + manual.id]: { reasoningEfforts: { low: 'low', high: 'high' } } }
+  const scoped = entry => withLimits({ ...entry,
+    models: mergeAdditions(entry.models, entry.apis, [manual]) }, limits)
+  const gateway = scoped(source.gateway)
+  const accountGateway = scoped(services.find(s => s.id === 'open-design-account').gateway)
+  assert.equal(accountGateway.models.find(m => m.id === manual.id).effortOverride, undefined)
+  const row = { id: 'ov-account-grants', label: 'Grants', provider: source.id, binding: source.binding }
+  let key = 'limited-fixture'
+  const { adapter } = nativeAccount(ctx, row, { ...source, gateway },
+    { read: async () => ({ type: 'api_key', key }) }, new AbortController().signal)
+  let reads = 0
+  globalThis.fetch = async (input, init) => {
+    reads++
+    const request = new Request(input, init)
+    assert.equal(request.url, gateway.baseURL + '/models')
+    const premium = request.headers.get('authorization') === 'Bearer premium-fixture'
+    if (!premium) assert.equal(request.headers.get('authorization'), 'Bearer ' + key)
+    if (!premium && key === 'revoked-fixture') return new Response(null, { status: 401 })
+    return Response.json({ data: [{ id: manual.id, kind: 'chat', enabled: premium || key === 'limited-fixture' },
+      { id: 'claude-opus-5.6', kind: 'chat', enabled: premium || key === 'other-fixture' }] })
+  }
+  const offered = async () => (await adapter.listModels(row.id)).map(m => m.id)
+  assert.deepEqual(await offered(), [manual.id])
+  const extra = await adapter.resolveModel(row.id, manual.id)
+  assert.deepEqual(extra.reasoning?.efforts.map(e => e.id), ['low', 'high'])
+  await assert.rejects(adapter.prepareCall(row.id, 'claude-opus-5.6'), /unavailable/)
+  assert.equal(reads, 1)
+  key = 'other-fixture'
+  assert.deepEqual(await offered(), ['claude-opus-5.6'])
+  await assert.rejects(adapter.resolveModel(row.id, manual.id), /unavailable/)
+  key = 'revoked-fixture'
+  assert.deepEqual(await offered(), [])
+  await assert.rejects(adapter.prepareCall(row.id, 'claude-opus-5.6'), /unavailable/)
+  assert.equal(reads, 3)
+  // A second account shares the entry mapping, not the other account's entitlements.
+  // 同一入口的账号共享档位映射，各自授权的模型仍须独立过滤。
+  const second = { ...row, id: 'ov-account-second', label: 'Second' }
+  const premium = nativeAccount(ctx, second, { ...source, gateway: scoped(source.gateway) },
+    { read: async () => ({ type: 'api_key', key: 'premium-fixture' }) }, new AbortController().signal).adapter
+  assert.deepEqual(new Set((await premium.listModels(second.id)).map(m => m.id)), new Set([manual.id, 'claude-opus-5.6']))
+  const shared = await premium.resolveModel(second.id, manual.id)
+  assert.deepEqual(shared.reasoning, extra.reasoning)
+  assert.deepEqual(await offered(), [])
+  assert.equal(reads, 4)
 }
 assert(services.length)
 console.log('Managed inference serialization checked:', requests)

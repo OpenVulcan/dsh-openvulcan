@@ -686,6 +686,9 @@ html:not([data-ov-skin]) .ov-models .vk-ms-bulk-bar { --vk-ground: var(--dsw-ali
 .ov-service-models { max-height: min(460px, 45vh); overflow: auto; overscroll-behavior: contain; }
 .ov-service-models .ov-route { cursor: default; }
 .ov-models .ov-additional-models { padding-top: 12px; }
+.ov-addition { display: inline-flex; min-width: 0; }
+.ov-addition button:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ov-addition button + button { margin-inline-start: -1px; }
 .ov-models .ov-additional-models .ov-actions { margin-top: 0; flex-wrap: wrap; }
 .ov-models .ov-additional-models .ov-editor { padding: 12px; border: 1px solid var(--dsw-alias-settings-card-stroke); border-radius: 8px; }
 .ov-entry-media { border-bottom: 1px solid var(--vk-line); padding-block: 4px; }
@@ -697,6 +700,9 @@ html:not([data-ov-skin]) .ov-models .vk-ms-bulk-bar { --vk-ground: var(--dsw-ali
 .ov-entry-media small, .ov-entry-media-heading span { color: var(--vk-ink-2); font-size: var(--vk-fs-sm); }
 .ov-entry-media-heading small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .ov-entry-media-heading strong, .ov-entry-media-heading span { flex: none; }
+.ov-design-credits { margin: 8px 0; font-size: var(--vk-fs-sm); color: var(--vk-ink-2); }
+.ov-media-info details[open] { flex-basis: 100%; }
+.ov-media-info summary { cursor: pointer; color: var(--vk-signal); }
 .ov-entry-media-rows { max-height: min(320px, 38vh); overflow: auto; overscroll-behavior: contain; }
 .ov-entry-media .ov-row { width: 100%; padding: 7px 10px; text-align: start; box-sizing: border-box; border-top: 1px solid var(--vk-line); font-size: var(--vk-fs-sm); }
 .ov-entry-media .ov-row strong { flex: 1; min-width: 0; }

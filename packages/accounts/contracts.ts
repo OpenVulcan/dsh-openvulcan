@@ -92,13 +92,20 @@ export interface AccountRow {
   ready: boolean
   blocked: boolean
   hasKey?: boolean
+  offeredModels?: string[]
+  listingFailed?: boolean
   planModels?: Omit<PlanModel, 'spec'>[]
 }
-export type ServiceLimit = { contextWindow?: number; maxTokens?: number }
+export const serviceLevels = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
+export type ServiceLimit = {
+  contextWindow?: number
+  maxTokens?: number
+  reasoningEfforts?: false | Partial<Record<typeof serviceLevels[number], string | null>>
+}
 export interface AccountSource {
   tokenPlan?: true
   modelApis?: ModelApi[]
-  modelLimits?: Record<string, { contextWindow: number; maxTokens?: number }>
+  modelLimits?: Record<string, { contextWindow: number; maxTokens?: number; api?: ModelApi }>
   maintained?: boolean
   managed?: boolean
   models?: { id: string; name: string; inputModalities?: readonly string[] }[]

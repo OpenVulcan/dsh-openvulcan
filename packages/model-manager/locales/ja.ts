@@ -2,6 +2,9 @@ import type { en } from '../locales.ts'
 
 export const ja: typeof en = {
   languageTag: 'ja',
+  designOffer: '期間限定の無料上限',
+  designCharges: '対象プランの特典期間のみ。上限を超えると課金されます。モデルごとの制限も適用されます。',
+  designCredits: 'API とアプリの利用枠は共通です。Go は Coding Plan のみで、他のプランでは使い切るとプレミアム枠を消費します。GPT や Claude は直接プレミアム枠を使用します。',
   pluginDiscover: '見つける',
   pluginIndexHint: '「カスタムプラグインインデックス」を有効にすると、ここでプラグインを探してインストールできます。',
   pluginIndexSettings: 'カスタムプラグインインデックスを開く',

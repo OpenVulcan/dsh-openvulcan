@@ -2,6 +2,9 @@ import type { en } from '../locales.ts'
 
 export const de: typeof en = {
   languageTag: 'de',
+  designOffer: 'Aktionsgrenzen',
+  designCharges: 'Nur für berechtigte Tarife während der Aktion. Höhere Werte kosten Guthaben. Modellgrenzen gelten weiterhin.',
+  designCredits: 'API und App teilen das Guthaben. Go enthält nur den Coding Plan. Andere Tarife nutzen danach Premium-Guthaben. GPT und Claude verbrauchen direkt Premium-Guthaben.',
   pluginDiscover: 'Entdecken',
   pluginIndexHint: 'Aktiviere „Benutzerdefinierte Plugin-Indizes“, um hier Plugins zu finden und zu installieren.',
   pluginIndexSettings: 'Benutzerdefinierte Plugin-Indizes öffnen',

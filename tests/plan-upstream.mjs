@@ -241,6 +241,9 @@ globalThis.fetch = async (input, init) => {
       codingPlan: { workspaceId: scope.workspaceId, eligible: true, tier: 'go',
         windows: [window(604800, 130376, 150000), window(18000, 49520, 50000)] } })
   }
+  if (url === 'https://amr-link.open-design.ai/v1/models') {
+    return Response.json({ data: [{ id: 'claude-haiku-5.5', kind: 'chat', enabled: true }] })
+  }
   if (url === designDevices) {
     const deviceId = 'design-' + ++designAttempt
     return Response.json({ status: 'pending', deviceId, deviceSecret: 'private-fixture', userCode: 'OV-DESIGN',

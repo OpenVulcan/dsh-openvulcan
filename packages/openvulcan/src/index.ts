@@ -4,7 +4,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { installToolbox } from '../../toolbox/index.ts'
 import { initialNodes, type SessionNode } from '../../core/thresholds.ts'
 import z from '@deepseek-ai/schemastery'
-import type { ServiceLimit } from '../../accounts/contracts.ts'
+import { serviceLevels, type ServiceLimit } from '../../accounts/contracts.ts'
 import type { Addition } from '../../accounts/additions.ts'
 import type { Visibility } from '../../core/catalog.ts'
 import { automaticWindow, type WindowPreferences } from '../../provider-chatgpt/windows.ts'
@@ -20,7 +20,10 @@ export const Config = z.object({
     id: z.string().required(), name: z.string().required(), api: z.string().required(),
     contextWindow: tokens.required(), maxTokens: tokens, image: z.boolean().default(false),
   }))).default({}).volatile(),
-  serviceLimits: z.dict(z.object({ contextWindow: tokens, maxTokens: tokens })).default({}).volatile(),
+  serviceLimits: z.dict(z.object({
+    contextWindow: tokens, maxTokens: tokens,
+    reasoningEfforts: z.union([z.const(false), z.dict(z.union([z.string(), z.const(null)]), z.union(serviceLevels))]),
+  })).default({}).volatile(),
   thresholdNodes: z.array(tokens).default(initialNodes).volatile(),
   reasoningDefaults: z.dict(z.string()).default({}).volatile(),
   thresholdDefaults: z.dict(tokens).default({}).volatile(),

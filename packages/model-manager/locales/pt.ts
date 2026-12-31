@@ -2,6 +2,9 @@ import type { en } from '../locales.ts'
 
 export const pt: typeof en = {
   languageTag: 'pt',
+  designOffer: 'Limites gratuitos da promoção',
+  designCharges: 'Apenas para planos com promoção ativa. Ultrapassar os limites consome créditos. Os limites do modelo continuam válidos.',
+  designCredits: 'API e aplicativo compartilham créditos. Go inclui apenas o Coding Plan. Os outros planos usam créditos premium quando ele acaba. GPT e Claude usam diretamente os créditos premium.',
   pluginDiscover: 'Descubra',
   pluginIndexHint: 'Ative “Índices de plug-ins personalizados” para procurar e instalar plug-ins aqui.',
   pluginIndexSettings: 'Abrir índices de plug-ins personalizados',

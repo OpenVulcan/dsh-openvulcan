@@ -10,6 +10,7 @@ import { codexId, goSupplementId, supplementOwners, accountPath, usagePath, plat
 import type { Catalog } from '../model-catalog/runtime.ts'
 import { accountUsage, qwenBinding, UsageLoginRequired } from './usage.ts'
 import { authorizeQwen, queryQwen, qwenKey, QwenGrantExpired, QwenPlanMissing, QwenUsage } from './qianwen.ts'
+import { designKey, designModels } from './open-design.ts'
 import { withLimits } from './services.ts'
 import { accountProfile, linkedNativeStore, nativeAccount, sources, type Source } from './native.ts'
 import { ProviderLogin } from './login.ts'
@@ -344,7 +345,7 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
         ({ ...source,
           usage: source.id === platformId ? platformUsage : qwenPersonal(source) ? qwenUsage : source.usage,
           modelLimits: (gateway ?? supplement) && Object.fromEntries((gateway ?? supplement)!.models.map(m =>
-            [m.id, { contextWindow: m.maxContextWindow, maxTokens: m.maxOutputTokens }])),
+            [m.id, { contextWindow: m.maxContextWindow, maxTokens: m.maxOutputTokens, api: m.api }])),
           models: gateway?.models.map(({ id, name, input }) => ({ id, name, inputModalities: input })), originalLabel: names.get(source.id),
           nativeCredential: ownsRecord({ ...source, reference: _ref }) || undefined })),
       accounts: await Promise.all(rows.map(async row => {
@@ -353,8 +354,14 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
         const ready = !!item && (item.plan ? !!item.plan.subject : item.platform
           ? !!(await store.describeRecord(platformKey(row.id))).configured : !!auth)
         const planModels = item?.plan?.models.map(planListing)
-          return { id: row.id, provider: row.provider, label: row.label, workspaceId: row.workspaceId,
-            ready, blocked: !item, planModels, hasKey: auth?.type === 'api_key' }
+        const design = available.find(s => s.id === row.provider)?.gateway
+        const offered = design?.owner === 'open-design' && ready ? await designModels(designKey(auth)) : undefined
+        return { id: row.id, provider: row.provider, label: row.label, workspaceId: row.workspaceId,
+          ...(design?.owner === 'open-design' && {
+            offeredModels: design.models.filter(m => offered?.get(m.id) === 'chat').map(m => m.id),
+            listingFailed: ready && !offered,
+          }),
+          ready, blocked: !item, planModels, hasKey: auth?.type === 'api_key' }
       })),
       pendingPlan, challenge: login.challenge, failed: login.failed, usageFailure: login.usageFailure,
     }

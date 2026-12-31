@@ -15,7 +15,10 @@ type CatalogSource = Pick<Catalog, 'info'>
 interface Binding { key: string; binding: string }
 interface Stored { manifest: LocalInfo['manifest']; bindings: Record<string, Binding> }
 export interface Account extends Target { source: Source; profile?: Profile; binding: string }
-export interface Resolved { stepAudio?: true; dashScope?: true; rhythmVideo?: true; rule: Rule; key: string; account?: Account }
+export interface Resolved {
+  design?: import('../model-catalog/runtime.ts').MediaEntry['models'][number]['design']
+  stepAudio?: true; dashScope?: true; rhythmVideo?: true; rule: Rule; key: string; account?: Account
+}
 
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 function snapshot(ctx: Context) {

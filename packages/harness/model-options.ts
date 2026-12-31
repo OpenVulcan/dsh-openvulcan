@@ -13,7 +13,7 @@ export interface ModelTarget {
   pi?: boolean
   custom?: boolean
   explicitCatalog?: boolean
-  limits?: { contextWindow: number; maxTokens?: number }
+  limits?: { contextWindow: number; maxTokens?: number; api?: string }
 }
 
 // DeepSeek Account follows live discovery. A models list there is invalid. pi-ai
@@ -47,7 +47,8 @@ export function nativeTarget(profile: Profile, id: string): ModelTarget | undefi
 export function serviceTarget(ns: SettingsNamespaceView, key: string, limits: ModelTarget['limits']): ModelTarget {
   const saved = fields(ns.value) && ns.value.serviceLimits
   const current = fields(saved) && saved[key]
-  return { ns: ns.ns, revision: ns.revision, path: ['serviceLimits', key], current: fields(current) ? current : {}, limits }
+  return { ns: ns.ns, revision: ns.revision, path: ['serviceLimits', key], current: fields(current) ? current : {},
+    limits, pi: !!limits?.api, api: limits?.api }
 }
 
 export function supportedLevels(api: string | undefined, levels: string[]) {

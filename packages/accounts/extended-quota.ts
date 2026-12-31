@@ -183,7 +183,7 @@ export function openDesignQuota(scopeValue: unknown, body: string): Quota {
     && data.schemaVersion === '1' && data.workspaceId === scope.workspaceId
     && data.workspaceMemberId === scope.workspaceMemberId && data.modelId === null
     && plan.workspaceId === scope.workspaceId && typeof plan.eligible === 'boolean'
-    && (plan.tier === null || ['go', 'plus', 'pro', 'max'].includes(String(plan.tier)))
+    && (plan.tier === null || ['go', 'plus', 'pro', 'max', 'ultra'].includes(String(plan.tier)))
     && Array.isArray(plan.windows))
   const ids = new Set<string>()
   const windows = plan.windows.map(value => {

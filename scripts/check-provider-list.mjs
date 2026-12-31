@@ -30,7 +30,7 @@ const typed = step && result.data.some(m => typeof m.model_type === 'string' && 
 const chat = result.data.filter(m => step ? !typed || ['大语言模型', '路由模型'].includes(m.model_type)
   : m.kind === 'chat' && m.enabled === true)
 const live = new Map(chat.map(m => [m.id, m]))
-if (!live.size) throw new Error('No chat models for this account.')
+if (step && !live.size) throw new Error('No chat models for this account.')
 const signed = new Map(service.models.map(m => [m.id, m]))
 const differences = []
 for (const [id, m] of live) {
@@ -48,6 +48,20 @@ for (const [id, m] of live) {
     m.reasoning_effort_support_list.some(e => !local.reasoningEfforts.includes(e))) differences.push({ id, field: 'efforts' })
 }
 const missing = [...live.keys()].filter(id => !signed.has(id))
+const media = {}
+if (!step) {
+  const entries = catalog.info().providers.find(p => p.id === service.owner)?.installed?.media
+  const models = entries?.find(entry => entry.providerId === target)?.models ?? []
+  for (const kind of ['image', 'video']) {
+    const account = new Set(result.data.filter(m => m.kind === kind && m.enabled === true).map(m => m.id))
+    const catalogIds = new Set(models.filter(m => m.action === kind + '_gen').map(m => m.id))
+    media[kind] = { account: account.size, signed: catalogIds.size,
+      missing: [...account].filter(id => !catalogIds.has(id)),
+      notOfferedByAccount: [...catalogIds].filter(id => !account.has(id)) }
+    if (media[kind].missing.length) process.exitCode = 1
+  }
+  if (!live.size && !media.image.account && !media.video.account) throw new Error('No enabled models for this account.')
+}
 console.log(JSON.stringify({ target, version: seed.index.version, accountChatModels: live.size, signed: signed.size,
-  missing, notOfferedByAccount: [...signed.keys()].filter(id => !live.has(id)), differences }, null, 2))
+  missing, notOfferedByAccount: [...signed.keys()].filter(id => !live.has(id)), differences, ...(!step && { media }) }, null, 2))
 if (missing.length) process.exitCode = 1

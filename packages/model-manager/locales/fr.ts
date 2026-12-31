@@ -2,6 +2,9 @@ import type { en } from '../locales.ts'
 
 export const fr: typeof en = {
   languageTag: 'fr',
+  designOffer: 'Limites gratuites temporaires',
+  designCharges: 'Pour les offres éligibles en cours. Tout dépassement consomme des crédits. Les limites du modèle restent valables.',
+  designCredits: 'Les crédits sont partagés entre API et application. Go inclut uniquement Coding Plan. Les autres offres utilisent ensuite les crédits premium. GPT et Claude les consomment directement.',
   pluginDiscover: 'Découvrez',
   pluginIndexHint: 'Activez « Index de plugins personnalisés » pour parcourir et installer des plugins ici.',
   pluginIndexSettings: 'Ouvrir les index de plugins personnalisés',

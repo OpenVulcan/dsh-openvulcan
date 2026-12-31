@@ -1,3 +1,4 @@
+import { designKey, designModels, requireDesignModel } from './open-design.ts'
 import { createHash } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import { credentialKey, credentialRef, isCredentialRefName } from '@deepseek-ai/dsh-credentials'
@@ -278,5 +279,29 @@ export function nativeAccount(ctx: Context, row: Profile, source: Source, store:
     prepareHeaders: (request, headers) => ctx.waterfall('llm-pi-ai/request-headers', request, headers, () => headers),
     ...attachmentOptions(ctx),
   })
+  if (source.gateway?.owner === 'open-design') {
+    const list = adapter.listModels.bind(adapter)
+    const resolve = adapter.resolveModel.bind(adapter)
+    const prepare = adapter.prepareCall.bind(adapter)
+    adapter.listModels = async provider => {
+      const offered = await list(provider)
+      if (!offered.length) return []
+      const grants = await designModels(designKey(await requireCredential()))
+      signal.throwIfAborted()
+      return offered.filter(model => grants?.get(model.id) === 'chat')
+    }
+    const admit = async (model: string) => {
+      await requireDesignModel(designKey(await requireCredential()), model, 'chat')
+      signal.throwIfAborted()
+    }
+    adapter.resolveModel = async (provider, model, stop) => {
+      await admit(model)
+      return resolve(provider, model, stop)
+    }
+    adapter.prepareCall = async (provider, model, stop) => {
+      await admit(model)
+      return prepare(provider, model, stop)
+    }
+  }
   return { adapter, provider }
 }

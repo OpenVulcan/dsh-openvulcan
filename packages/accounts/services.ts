@@ -3,7 +3,7 @@ import type { Provider } from '@earendil-works/pi-ai'
 import type { PiAiProviderProfile, ResolvedPiAiProviderProfile } from '@deepseek-ai/dsh-llm-pi-ai'
 import type { Catalog, ModelSpec, ModelApi } from '../model-catalog/runtime.ts'
 import { resolveProfiles } from './resolver.mjs'
-import { designLogin } from './open-design.ts'
+import { designBase, designLogin, requireDesignModel } from './open-design.ts'
 import { studioId, studioPath } from './studio.ts'
 
 // Endpoints and authentication stay in code. A signed update can change the catalog, never the credential destination.
@@ -15,9 +15,9 @@ type Service = { owner: string; id: string; name: string; baseURL: string; apis:
 const services: Service[] = [
   { owner: studioId, id: studioId, name: 'Model Studio API · CN', baseURL: 'https://cn-beijing.maas.aliyuncs.com' + studioPath, apis: [chat] },
   { owner: 'commandcode', id: 'commandcode', name: 'CommandCode', baseURL: 'https://api.commandcode.ai/provider/v1', apis: [chat, messages, responses] },
-  { owner: 'open-design', id: 'open-design', name: 'OpenDesign API', baseURL: 'https://amr-link.open-design.ai/v1', apis: [chat, messages, responses] },
+  { owner: 'open-design', id: 'open-design', name: 'OpenDesign API', baseURL: designBase, apis: [chat, messages, responses] },
   { owner: 'open-design', id: 'open-design-account', name: 'OpenDesign Account', entry: 'open-design',
-    baseURL: 'https://amr-link.open-design.ai/v1', apis: [chat, messages, responses] },
+    baseURL: designBase, apis: [chat, messages, responses] },
   { owner: 'stepfun', id: 'stepfun-cn', name: 'StepFun API · CN', baseURL: 'https://api.stepfun.com/v1', apis: [chat] },
   { owner: 'stepfun', id: 'stepfun-global', name: 'StepFun API · Global', baseURL: 'https://api.stepfun.ai/v1', apis: [chat] },
   { owner: 'stepfun', id: 'stepfun-plan-cn', name: 'Step Plan · CN', baseURL: 'https://api.stepfun.com/step_plan/v1', apis: [chat] },
@@ -25,7 +25,7 @@ const services: Service[] = [
   { owner: 'tavily', id: 'tavily', name: 'Tavily', baseURL: 'https://api.tavily.com', apis: [] },
   { owner: 'tokenrhythm', id: 'tokenrhythm', name: 'Token Rhythm · 基元律动', baseURL: 'https://tokenrhythm.studio/v1', apis: [chat] },
 ]
-export type Gateway = Service & { models: ModelSpec[] }
+export type Gateway = Service & { models: (ModelSpec & { effortOverride?: ServiceLimit['reasoningEfforts'] })[] }
 
 export function gateways(catalog: Pick<Catalog, 'info'>) {
   const docs = new Map(catalog.info().providers.map(p => [p.id, p.installed]))
@@ -49,16 +49,17 @@ export function withLimits(service: Gateway, limits: Record<string, ServiceLimit
     const contextWindow = Math.min(limit.contextWindow ?? model.contextWindow, model.maxContextWindow)
     const maxOutputTokens = limit.maxTokens === undefined ? model.maxOutputTokens
       : Math.min(limit.maxTokens, model.maxOutputTokens ?? model.maxContextWindow)
-    return { ...model, contextWindow, maxOutputTokens }
+    return { ...model, contextWindow, maxOutputTokens, ...(limit.reasoningEfforts !== undefined && { effortOverride: limit.reasoningEfforts }) }
   }) }
 }
 
-function fields(m: ModelSpec) {
+function fields(m: Gateway['models'][number], adaptive: boolean) {
   const item: NonNullable<PiAiProviderProfile['models']>[number] = {
     id: m.id, name: m.name, input: m.input, contextWindow: m.contextWindow,
-    reasoningEfforts: m.reasoningEfforts.length ?
-      Object.fromEntries(m.reasoningEfforts.map(e => [e === 'none' ? 'off' : e, e])) : false,
+    reasoningEfforts: m.effortOverride ?? (m.reasoningEfforts.length ?
+      Object.fromEntries(m.reasoningEfforts.map(e => [e === 'none' ? 'off' : e, e])) : false),
   }
+  if (adaptive) item.compat = { forceAdaptiveThinking: true }
   if (m.maxOutputTokens) item.maxTokens = m.maxOutputTokens
   return item
 }
@@ -78,7 +79,8 @@ export function compileGateway(service: Gateway) {
     const baseURL = service.id === 'opencode-go'
       ? service.baseURL + (api === messages ? '/anthropic' : api === 'google-generative-ai' ? '/google/v1beta' : '/openai/v1')
       : api === messages ? service.baseURL.replace(/\/v1$/, '') : service.baseURL
-    const channel = resolveProfiles({ [key]: { baseURL, api, models: bucket.map(fields) } }).get(key)
+    const adaptive = service.owner === 'open-design' && api === messages
+    const channel = resolveProfiles({ [key]: { baseURL, api, models: bucket.map(m => fields(m, adaptive)) } }).get(key)
     const impl = channel?.piProvider
     if (!channel || !impl || channel.catalogError || channel.modelErrors.size) throw new Error('Invalid service protocol.')
     first ??= channel
@@ -96,10 +98,10 @@ export function compileGateway(service: Gateway) {
   const auth = service.id === 'open-design-account' ? { oauth: designLogin } : first.piProvider!.auth
   const provider: Provider = {
     id: key, name: service.name, auth, getModels: () => models,
-    stream: (model, context, options) => dispatch.get(model.id)!.stream(model, context, protect(model.api, options)),
-    streamSimple: (model, context, options) => dispatch.get(model.id)!.streamSimple(model, context, protect(model.api, options)),
+    stream: (model, context, options) => dispatch.get(model.id)!.stream(model, context, protect(model.api, model.id, options)),
+    streamSimple: (model, context, options) => dispatch.get(model.id)!.streamSimple(model, context, protect(model.api, model.id, options)),
   }
-  function protect<T extends { fetch?: typeof fetch }>(api: string, options?: T) {
+  function protect<T extends { fetch?: typeof fetch }>(api: string, model: string, options?: T) {
     const send = options?.fetch ?? globalThis.fetch
     const scoped: typeof fetch = async (input, init) => {
       const request = new Request(input, init)
@@ -112,6 +114,10 @@ export function compileGateway(service: Gateway) {
           request.headers.delete('x-api-key')
           request.headers.set('authorization', 'Bearer ' + key)
         }
+      }
+      if (service.owner === 'open-design') {
+        const bearer = request.headers.get('authorization')
+        await requireDesignModel(bearer?.startsWith('Bearer ') ? bearer.slice(7) : undefined, model, 'chat')
       }
       return send(request, { redirect: 'error' })
     }

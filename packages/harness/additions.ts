@@ -1,7 +1,7 @@
-import type { SettingsNamespaceView } from '@deepseek-ai/dsh-settings/types'
+import type { SettingsNamespaceView, SettingsPathOpView } from '@deepseek-ai/dsh-settings/types'
 import type { Addition } from '../accounts/additions.ts'
 import { section } from '../core/catalog.ts'
-import { fields } from './providers.ts'
+import { fields, type Fields } from './providers.ts'
 import type { Remote } from './settings.ts'
 
 export function addedModels(control: SettingsNamespaceView, service: string): Addition[] {
@@ -13,9 +13,13 @@ export function addedModels(control: SettingsNamespaceView, service: string): Ad
 // Only write this service's local models. In particular, never materialize a
 // copy of the pi-ai catalog, which would displace native per-model overrides.
 // 只写入当前入口的自填项，避免将内置清单固化为显式列表，挤掉原生模型覆盖项。
-export async function saveAdditions(remote: Remote, control: SettingsNamespaceView, service: string, rows: Addition[]) {
+export async function saveAdditions(remote: Remote, control: SettingsNamespaceView, service: string, rows: Addition[],
+  effort?: { id: string; value: Fields | false }) {
   if (control.ns !== section) throw new Error('Unexpected model settings namespace.')
-  const result = await remote.settings.mutate(section,
-    [{ op: 'set', path: ['additionalModels', service], value: rows }], control.revision)
+  const ops: SettingsPathOpView[] = [{ op: 'set', path: ['additionalModels', service], value: rows }]
+  if (effort && rows.some(r => r.id === effort.id)) {
+    ops.push({ op: 'set', path: ['serviceLimits', service + '/' + effort.id, 'reasoningEfforts'], value: effort.value })
+  }
+  const result = await remote.settings.mutate(section, ops, control.revision)
   if (!result.ok) throw new Error(result.error.message)
 }

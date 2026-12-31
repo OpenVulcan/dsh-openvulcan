@@ -9,6 +9,7 @@ import type { MediaModel, MediaProvider } from '../media/catalog.ts'
 import { aiSelected, nativeMediaKey, needsAiSelection } from '../media/selection.ts'
 import type { Snapshot } from '../harness/settings.ts'
 import { SearchIcon } from './library.tsx'
+import { designCredits, designPromotions } from '../media/design-plans.ts'
 import { mediaGroups, mediaLabels, mediaTree, type MediaNode } from './media-tree.ts'
 import type { Translate } from './locales.ts'
 
@@ -42,6 +43,13 @@ function ModelInfo({ model, t }: { model: MediaModel; t: Translate }) {
   const price = model.pricing
   return <div className="ov-media-info">
     <span>{model.id}</span>
+    {model.design && <span>· {model.design.resolutions.join(' / ')}
+      {model.design.duration && ' · ' + model.design.duration.join('–') + 's'}</span>}
+    {model.design?.promotion && <details>
+      <summary>{t('designOffer')}</summary>
+      <span>{designPromotions[model.design.promotion]} · {t('designCharges')} </span>
+      <a href={designCredits} target="_blank" rel="noreferrer">OpenDesign ↗</a>
+    </details>}
     {model.local && <span>· {model.local.label} · {model.local.id}</span>}
     {model.local?.usdPerCall !== undefined && <span>· ${model.local.usdPerCall} / {t('perCall')}</span>}
     {price && <span className="ov-media-price">
@@ -128,7 +136,8 @@ export function EntryMedia({ t, view, id, open }: Pick<Props, 't' | 'view'> & { 
           onClick={() => open(action)} title={t('mediaManager') + ' · ' + model.id}>
           <MediaFeatures model={model} t={t} />
           <span className="ov-entry-purpose">{t(mediaLabels[action])}</span>
-          <strong>{model.name}{model.local && ' · ' + model.local.label}</strong>
+          <strong>{model.name}{model.local && ' · ' + model.local.label}
+            {model.design && <small> · {model.design.resolutions.join(' / ')}</small>}</strong>
           {model.unavailable && <small>{t('inactive')}</small>}
           <span aria-hidden="true">›</span>
         </button>

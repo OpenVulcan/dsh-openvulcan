@@ -8,6 +8,8 @@ import { actionFilter } from './list.ts'
 import { applyManifest, localInfo, localRoutes } from './local.ts'
 import { stepRoutes } from './stepfun.ts'
 import { qwenRoutes } from './qwen.ts'
+import { designPromotions } from './design-plans.ts'
+import { designRoutes } from './open-design.ts'
 import { rhythmRoutes } from './tokenrhythm.ts'
 import { dispatch } from './dispatch.ts'
 import { example, operations, fileTypes, parseManifest } from './manifest.ts'
@@ -22,7 +24,7 @@ export function mediaSkills(ctx: Context, catalog: Pick<Catalog, 'info'>, flags:
     const defaults = control?.mediaPreferences.get()
     return [...routes.filter(r => r.account && aiSelected(r.key, r.rule.action, excluded, defaults)),
       ...await stepRoutes(ctx, catalog, visible), ...await qwenRoutes(ctx, catalog, visible),
-      ...await rhythmRoutes(ctx, catalog, visible)].filter(route => {
+      ...await rhythmRoutes(ctx, catalog, visible), ...await designRoutes(ctx, catalog, visible)].filter(route => {
       const choice = mediaAccountChoice(ctx, route.key)
       return !choice || route.account?.account === choice
     })
@@ -87,11 +89,13 @@ export function mediaSkills(ctx: Context, catalog: Pick<Catalog, 'info'>, flags:
       const action = actionFilter(params)
       const defaults = mediaDefaults(ctx)
       const routes = (await enabled()).filter(({ rule }) => !action || rule.action === action)
-      return { policy, routes: routes.map(({ rule, account, key }) => ({
+      return { policy, routes: routes.map(({ rule, account, key, design }) => ({
         ...(defaults[rule.action] === key && { preferred: true }),
         id: rule.id, provider: rule.provider, account: rule.account, label: account!.label,
         action: rule.action, model: rule.model, name: rule.name, prompt: JSON.stringify(rule.body).includes('"$prompt"'),
         file: rule.file?.format ?? null, output: rule.result.format ?? null, options: rule.options ?? {},
+        ...(design && { billing: 'OpenDesign shared credits. Do not assume free generation. Higher specifications may incur charges.',
+          ...(design.promotion && { promotionalCaps: designPromotions[design.promotion] }) }),
         usdPerCall: rule.usdPerCall ?? null,
       })) }
     },

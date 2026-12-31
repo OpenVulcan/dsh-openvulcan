@@ -5,6 +5,7 @@ import { section } from '../core/catalog.ts'
 import { groupsFor, readLibrary, type Directory, type LibraryRow, type ModelLibrary } from '../harness/directory.ts'
 import type { MediaNode } from './media-tree.ts'
 import { EntryMedia, MediaManager } from './media.tsx'
+import { designCredits } from '../media/design-plans.ts'
 import { savedLevel } from './levels.ts'
 import { readSettings, selectMedia, setContextWindow, setDefault, setModel, setModels, setProviderOrder } from '../harness/settings.ts'
 import type { Translate } from './locales.ts'
@@ -18,7 +19,7 @@ import { AdditionalModels } from './additions.tsx'
 import { addedModels, saveAdditions } from '../harness/additions.ts'
 import { Details } from './details.tsx'
 import { AccountCards, accounts } from './accounts.tsx'
-import { codexId, accountRouteIds, originalAccountId, platformId, type AccountSource, type AccountDirectory } from '../accounts/contracts.ts'
+import { serviceLevels, codexId, accountRouteIds, originalAccountId, platformId, type AccountSource, type AccountDirectory } from '../accounts/contracts.ts'
 import { availableEntries, brand, brandsFor, configuredGroups, moveProvider, providerRail, type Service } from './brands.ts'
 import { accountFirst, Providers } from './providers.tsx'
 import { Auxiliary } from './auxiliary.tsx'
@@ -210,7 +211,9 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
     if (!row.ready || row.blocked || !source) return []
     if (row.planModels) return [{ id: row.id, name: source.name, models: row.planModels }]
     if (!source.managed || !source.models?.length) return []
-    return [{ id: row.id, name: source.name, models: source.models.map(m => ({ ...m, description: m.id })) }]
+    const offered = row.offeredModels && new Set(row.offeredModels)
+    const models = offered ? source.models.filter(m => offered.has(m.id)) : source.models
+    return [{ id: row.id, name: source.name, models: models.map(m => ({ ...m, description: m.id })) }]
   }) ?? []
   const groups = directory && view ? groupsFor(directory, [planProvider(plan.status), ...managed], view, library, info) : []
   const hasPlan = !!(plan.status?.signedIn || plan.status?.registrations.length || plan.status?.problem === 'storage')
@@ -432,24 +435,31 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
               {t('serviceModels')} <Chevron open={editingService === entryId} />
             </button>
           </div>
-          {editingService === entryId && <div className="ov-service-models">
+          {editingService === entryId && <>
             {control && base?.modelApis?.length ? <AdditionalModels key={'add-' + entryId} t={t} apis={base.modelApis}
-              known={serviceRows.map(r => r.id)} rows={addedModels(control, entryId)} disabled={busy || !view.writable}
-              save={(rows, done) => void write(async () => {
-                await saveAdditions(remote, control, entryId, rows)
+              known={[...new Set([...serviceRows.map(r => r.id), ...Object.keys(base.modelLimits ?? {})])]} rows={addedModels(control, entryId)} disabled={busy || !view.writable}
+              target={id => base.modelLimits?.[id] && serviceTarget(control, entryId + '/' + id, base.modelLimits[id])}
+              commit={(target, ops, done) => void write(async () => {
+                await commitModel(remote, target, ops)
+                done()
+              }, t('modelSaved'))}
+              save={(rows, done, effort) => void write(async () => {
+                await saveAdditions(remote, control, entryId, rows, effort)
                 done()
               })} /> : null}
-            <ModelTable t={t} key={entryId} scopeKey={entry.id} models={serviceRows} batch={batchFor('selectorServices')}>
-              {(row, check, picked) => <div key={row.key} className="ov-row vk-mcat-catalog-row" data-selected={picked || undefined}>
-                {check}
-                <div className="ov-route"><span><strong>{row.name}</strong><small>{row.id}</small></span></div>
-                <small className="ov-model-state">{t(row.visible ? 'filterActive' : 'hidden')}</small>
-                <button type="button" className="vk-switch" role="switch" aria-label={row.name} aria-checked={row.visible}
-                  data-state={row.visible ? 'checked' : 'unchecked'} disabled={busy || !view.writable}
-                  onClick={() => void write(() => setModel(remote, view, row.key, !row.visible, 'selectorServices'))} />
-              </div>}
-            </ModelTable>
-          </div>}
+            <div className="ov-service-models">
+              <ModelTable t={t} key={entryId} scopeKey={entry.id} models={serviceRows} batch={batchFor('selectorServices')}>
+                {(row, check, picked) => <div key={row.key} className="ov-row vk-mcat-catalog-row" data-selected={picked || undefined}>
+                  {check}
+                  <div className="ov-route"><span><strong>{row.name}</strong><small>{row.id}</small></span></div>
+                  <small className="ov-model-state">{t(row.visible ? 'filterActive' : 'hidden')}</small>
+                  <button type="button" className="vk-switch" role="switch" aria-label={row.name} aria-checked={row.visible}
+                    data-state={row.visible ? 'checked' : 'unchecked'} disabled={busy || !view.writable}
+                    onClick={() => void write(() => setModel(remote, view, row.key, !row.visible, 'selectorServices'))} />
+                </div>}
+              </ModelTable>
+            </div>
+          </>}
           <div className="vk-ms-section-bar ov-account-heading">
             <h3 className="vk-ms-section-title">{t('accountChoice')} <small>{entry.routes.length}</small></h3>
             <div className="ov-actions vk-ms-head-actions">
@@ -470,8 +480,11 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
               setService(entry.id)
               selectAccount(entry.id, id)
             }} />
+          {(entry.id === 'open-design' || entry.id === 'open-design-account') && <p className="ov-design-credits">
+            {t('designCredits')} <a href={designCredits} target="_blank" rel="noreferrer">{t('designOffer')} ↗</a>
+          </p>}
           <EntryMedia key={'media:' + entry.id} id={entry.id} t={t} view={view} open={action => setPanel('media', action)} />
-          {!isPlan && base?.id !== 'tavily' && !group.models.length && <p className="ov-missing">{t('notConfigured')}</p>}
+          {!isPlan && base?.id !== 'tavily' && !group.models.length && <p className="ov-missing">{t(info?.accounts.find(a => a.id === group.id)?.listingFailed ? 'catalogError' : 'notConfigured')}</p>}
           {entry.routes.some(r => r.group.models.some(m => !m.serviceHidden)) && <ModelTable key={entry.id} t={t} models={accountModels}
             batch={batch} scopeKey={JSON.stringify([group.id, query])}
             scope={entry.routes.length > 1 && <div className="ov-services vk-ms-scope" role="group" aria-label={t('accountScope')}>
@@ -520,7 +533,7 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
                 } : undefined}
                 options={targetModel ? {
                   target: targetModel,
-                  levels: targetModel.pi && profile
+                  levels: targetModel.limits ? [...serviceLevels] : targetModel.pi && profile
                     ? profileOptions(schema, profile.namespace, [...profile.route.settingsPath]).levels : [],
                   apply: ops => void write(() => commitModel(remote, targetModel, ops), t('modelSaved')),
                 } : undefined}

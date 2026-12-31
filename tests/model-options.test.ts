@@ -95,3 +95,19 @@ test('catalog ceilings, positive integer values and completion space are checked
   }
   assert.equal(modelEdits(target, { ...draft, maxTokens: '8193' }, {}, []).error, 'invalidLimit')
 })
+
+test('managed models can add, disable and reset effort mappings while retaining token settings', () => {
+  const key = 'open-design/custom'
+  const setting = { serviceLimits: { [key]: { contextWindow: 4096 } } }
+  const target = serviceTarget(source('gateway', setting).namespace, key, { contextWindow: 64000, api: 'anthropic-messages' })
+  const base = { contextWindow: '4096', maxTokens: '' }
+  const levels = ['off', 'low', 'high']
+  const path = ['serviceLimits', key, 'reasoningEfforts']
+  for (const value of [false as const, { low: 'low', high: 'high' }]) {
+    assert.deepEqual(modelEdits(target, { ...base, reasoningEfforts: value }, {}, levels).ops,
+      [{ op: 'set', path, value }])
+    assert.deepEqual(modelEdits({ ...target, current: { ...target.current, reasoningEfforts: value } }, base, {}, levels).ops,
+      [{ op: 'unset', path }])
+  }
+  assert(modelEdits(target, { ...base, reasoningEfforts: { off: null } }, {}, levels).error)
+})

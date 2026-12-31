@@ -1,6 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { setTimeout as wait } from 'node:timers/promises'
 import { randomUUID } from 'node:crypto'
+import { designFailure, designRequest } from './open-design.ts'
 import { rhythmVideoReady } from './tokenrhythm.ts'
 import { extname } from 'node:path'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
@@ -75,8 +76,8 @@ export async function dispatch(ctx: Context, resolved: Resolved, params: Params,
   const { account, rule } = resolved
   if (!account || !exec.agent || exec.host !== undefined) throw new Error('Select an active local media account.')
   const vars = variables(rule, params)
-  const base = resolved.dashScope ? qwenBase(account) : account.origin + account.basePath
-  if (!base) throw new Error('DashScope media service unavailable.')
+  const origin = resolved.dashScope ? qwenBase(account) : account.origin + account.basePath
+  if (!origin) throw new Error('DashScope media service unavailable.')
   if (resolved.dashScope && rule.action === 'speech' && String(params.prompt).length > qwenCharacters) {
     throw new Error('DashScope text exceeds ' + qwenCharacters + ' characters.')
   }
@@ -104,22 +105,34 @@ export async function dispatch(ctx: Context, resolved: Resolved, params: Params,
     }
   }
   check()
-  const key = await apiKey(ctx, account)
+  const { base, key } = resolved.design ? await designRequest(ctx, account, rule) : { base: origin, key: await apiKey(ctx, account) }
+  const designVideo = resolved.design && rule.action === 'video_gen'
   const signal = AbortSignal.any([exec.signal, AbortSignal.timeout(300_000)])
-  async function request(path: string, payload?: FormData | string) {
+  async function request(path: string, payload?: FormData | string, content = false) {
     const headers: Record<string, string> = rule.auth === 'bearer' ? { Authorization: 'Bearer ' + key } : { [rule.auth]: key }
     const sse = resolved.stepAudio && path === asrPath
     if (sse) headers.Accept = 'text/event-stream'
     if (resolved.dashScope && payload && rule.poll) headers['X-DashScope-Async'] = 'enable'
     if (resolved.dashScope && (rule.action === 'transcribe' || rule.action === 'audio_read')) headers['X-DashScope-SSE'] = 'disable'
-    if (resolved.rhythmVideo && payload && rule.model !== 'wan3.0-video') headers['Idempotency-Key'] = randomUUID()
+    if (payload && ((resolved.rhythmVideo && rule.model !== 'wan3.0-video') || (designVideo && rule.model === 'magi-2'))) {
+      headers['Idempotency-Key'] = randomUUID()
+    }
     if (typeof payload === 'string') headers['Content-Type'] = 'application/json'
     check()
     const response = await fetch(base + path, {
-      method: payload ? 'POST' : 'GET', body: payload, headers, redirect: 'error', signal,
+      method: payload ? 'POST' : 'GET', body: payload, headers, redirect: content ? 'manual' : 'error', signal,
     }).catch(() => { throw new Error('Media request interrupted. Check the provider before retrying.') })
     if (sse) return transcript(response)
-    const binary = rule.result.type === 'binary'
+    // Only the fixed task endpoint receives the bearer token. Follow CDN redirects without credentials.
+    // 凭据仅发送到固定的任务地址，跳转到 CDN 时不携带凭据。
+    if (content && [301, 302, 303, 307, 308].includes(response.status)) {
+      await response.body?.cancel()
+      return downloadMedia(response.headers.get('location'), signal)
+    }
+    if (resolved.design && !response.ok) {
+      return designFailure(response, content ? 'download' : payload ? 'submission' : 'polling')
+    }
+    const binary = content || (!designVideo && rule.result.type === 'binary')
     const data = await boundedBody(response, binary ? resourceLimit : jsonLimit)
     if (binary) return data
     try { return JSON.parse(data.toString('utf8')) as unknown }
@@ -141,7 +154,10 @@ export async function dispatch(ctx: Context, resolved: Resolved, params: Params,
         continue
       }
       const state = read(response, poll.state)
-      if (state === poll.done) break
+      if (state === poll.done) {
+        if (designVideo) response = await request(path + '/content', undefined, true)
+        break
+      }
       if (typeof state !== 'string' || poll.failed.includes(state)) throw new Error('Media job failed.')
     }
   }

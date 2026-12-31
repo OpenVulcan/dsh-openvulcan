@@ -7,6 +7,9 @@ import { ru } from './locales/ru.ts'
 
 export const en = {
   languageTag: 'en',
+  designOffer: 'Limited-time free limits',
+  designCharges: 'Eligible promotional plans only. Higher settings cost credits. Model limits still apply.',
+  designCredits: 'API and app share credits. Go only has Coding Plan credits. Other plans draw on premium credits after those run out. Flagship models such as GPT and Claude use premium credits directly.',
   pluginDiscover: 'Discover',
   pluginIndexHint: 'Enable Custom plugin indexes to browse and install plugins here.',
   pluginIndexSettings: 'Open Custom plugin indexes',
@@ -403,6 +406,9 @@ export type Translate = (key: keyof typeof en) => string
 
 export const zh: typeof en = {
   languageTag: 'zh',
+  designOffer: '限时免费上限',
+  designCharges: '仅限符合条件且仍在活动期内的套餐，超过上限会扣费。实际可选规格以模型为准。',
+  designCredits: 'API 和客户端共享额度。Go 仅含 Coding Plan，其他套餐用尽后会扣旗舰额度。GPT、Claude 等旗舰模型直接扣旗舰额度。',
   pluginDiscover: '发现',
   pluginIndexHint: '启用「自定义插件索引」后，就能在这里浏览和安装插件。',
   pluginIndexSettings: '打开自定义插件索引',

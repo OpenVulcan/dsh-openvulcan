@@ -10,6 +10,7 @@ import { aiSelected, needsAiSelection } from './selection.ts'
 type Target = { service: 'web' | 'speechToText' }
   | { tool: 'image_gen' | 'video_gen' | 'speech_gen' | 'media_read' | 'media_run'; route?: string }
 export type MediaChoice = Target & {
+  resolutions?: string[]
   action: Operation; provider: string; model: string; name: string; default: boolean; billing?: MediaModel['billing']
 }
 
@@ -51,15 +52,16 @@ export function selectedMedia(ctx: Context, providers: MediaProvider[], action?:
         if (chosen && !model.accounts?.some(a => a.account === chosen)) continue
       }
       result.push({ action: kind, provider: id, model: model.id, name: model.name,
-        default: defaults[kind] === model.key, ...(kind === 'video_gen' && model.billing && { billing: model.billing }),
+        default: defaults[kind] === model.key, ...((kind === 'video_gen' || model.design) && model.billing && { billing: model.billing }),
+        ...(model.design && { resolutions: model.design.resolutions }),
         ...target(id, model) })
     }
   }
   return result
 }
 
-// Discovery has no provider traffic. Execution still resolves its own live account and approval.
-// 查询不请求供应商，实际调用仍由各工具重新校验账号和授权。
+// Discovery can refresh account entitlements but never submits a generation request.
+// 查询可刷新账号授权范围，不发起生成请求。
 export function mediaList(ctx: Context, list: () => Promise<MediaProvider[]>, hideExternalVision: (scope?: object) => boolean): Extension {
   function readOnly(): never { throw new Error('Use media_list with type help only.') }
   return {

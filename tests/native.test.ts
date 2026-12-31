@@ -88,3 +88,13 @@ test('a stale edit is not replayed and a native profile is never a write target'
   await assert.rejects(saveAdditions(remote, view, service, [local]))
   assert.equal(writes.length, 1)
 })
+
+test('reasoning can be saved with the addition in one revision without changing the native profile', async () => {
+  const { remote, view, writes } = session()
+  const mapping = { low: 'low', high: 'high' }
+  await saveAdditions(remote, view, service, [local], { id: local.id, value: mapping })
+  assert.equal(writes.length, 1)
+  assert.deepEqual(writes[0]?.ops.at(-1), {
+    op: 'set', path: ['serviceLimits', service + '/' + local.id, 'reasoningEfforts'], value: mapping,
+  })
+})
