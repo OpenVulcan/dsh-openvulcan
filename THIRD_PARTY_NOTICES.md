@@ -54,3 +54,11 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Dubias / lmfpd-sdk
+
+The optional model detection component uses the unmodified TypeScript and shared scoring code from
+[Dubias](https://github.com/Ikaleio/dubias), MIT, copyright (c) 2026 xqy2006.
+The bundled decoder is fzstd 0.1.1, MIT, copyright (c) 2020 Arjun Barrett.
+See lib/dubias.json for the source revision and lib/dubias-LICENSE.txt and lib/fzstd-LICENSE.txt
+for the full licenses. Reference data is downloaded separately from the SDK's official sources.

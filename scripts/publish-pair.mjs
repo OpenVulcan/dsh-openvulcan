@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { setTimeout as delay } from 'node:timers/promises'
+import { verifyDubias } from './sync-dubias.mjs'
 import manifest from '../packages/openvulcan/package.json' with { type: 'json' }
 import { archive, primaryName, runtimeName } from './package-names.mjs'
 
@@ -14,6 +15,10 @@ const verify = process.argv.includes('--verify')
 assert.deepEqual(process.argv.slice(2), publish ? ['--publish'] : verify ? ['--verify'] : [])
 const digest = data => 'sha512-' + createHash('sha512').update(data).digest('base64')
 const pair = JSON.parse(readFileSync('dist/dsh-pair.json'))
+if (!verify) {
+  const pin = await verifyDubias(true)
+  assert(pair.every(pkg => pkg.dubias === pin.commit), 'Repack both archives with the current Dubias SDK')
+}
 assert.deepEqual(pair.map(pkg => pkg.name), [primaryName, runtimeName])
 assert.match(manifest.version, /^\d+\.\d+\.\d+$/, 'Only stable release versions can use latest')
 

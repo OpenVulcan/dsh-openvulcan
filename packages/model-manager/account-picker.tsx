@@ -56,7 +56,7 @@ interface Scope {
 
 // One account snapshot for the menu, original group labels and usage dock.
 // 菜单、原有账号分组名和底栏共用一次查询，过期结果不能覆盖新凭据。
-function pickerAccounts(workspace: ModelWorkspace) {
+function pickerAccounts(workspace: ModelWorkspace, catalog: PickerCatalog) {
   const { usage } = workspace
   const listeners = new Set<() => void>()
   let data: AccountDirectory | null | undefined
@@ -72,22 +72,27 @@ function pickerAccounts(workspace: ModelWorkspace) {
     getSnapshot: () => data,
     attach() {
       let revision = -1
+      let ready = -1
+      workspace.preview = () => ({
+        directory: catalog.getSnapshot().value,
+        info: ready === usage.generation() && data ? { sources: data.sources, accounts: data.accounts } : undefined,
+      })
       const update = () => {
         const current = usage.generation()
         if (revision === current) return
         revision = current
         void accounts().catch(() => null).then(value => {
-          if (revision === current) publish(value)
+          if (revision === current) { ready = current; publish(value) }
         })
       }
       // A successful settings reload can recover a failed picker lookup without another credential event.
       // 设置页重试成功时，选择器无需等下次凭据变动就能恢复。
       workspace.recoverPicker = (value, generation) => {
-        if (data === null && revision === generation) publish(value)
+        if (data === null && revision === generation) { ready = generation; publish(value) }
       }
       update()
       const off = usage.subscribe(update)
-      return () => { revision = -1; off(); workspace.recoverPicker = undefined }
+      return () => { revision = -1; off(); workspace.recoverPicker = workspace.preview = undefined }
     },
   }
 }
@@ -206,7 +211,7 @@ function UsageLabel(props: Props) {
 
 export function installPicker(scope: Scope, translate: Translate, workspace: ModelWorkspace) {
   const preferences = scope.configForms.get(section)
-  const directory = pickerAccounts(workspace)
+  const directory = pickerAccounts(workspace, scope.modelDirectories.catalogState)
   const inputs = pickerInputs(scope.modelDirectories.catalogState)
   scope.effect(inputs.attach, 'OpenVulcan picker inputs')
   scope.effect(directory.attach, 'OpenVulcan selector accounts')

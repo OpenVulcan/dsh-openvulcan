@@ -5,7 +5,8 @@ import { once } from 'node:events'
 import { credentialKey, type CredentialProvider, type CredentialRecord } from '@deepseek-ai/dsh-credentials'
 import { challenge, discover, exchange, object, readGrant, renew, required, revoke, type Grant, type Identity } from './protocol.ts'
 import type { Catalog } from '../model-catalog/runtime.ts'
-import type { Action, PlanModel, PlanStatus } from './contracts.ts'
+import { readWindow } from './windows.ts'
+import { speedTiers, type Action, type PlanModel, type PlanStatus } from './contracts.ts'
 
 const installation = credentialKey('openvulcan', 'installation')
 export const loginLifetime = 5 * 60_000
@@ -24,7 +25,34 @@ interface Login {
 
 interface Registration extends Identity { id: string }
 
-function saved(record?: CredentialRecord): { registrations: Registration[]; grant?: Grant } {
+type Listing = Awaited<ReturnType<typeof discover>>
+
+// Only normalized public fields belong in the registration's snapshot. An empty
+// successful listing is different from an unsuccessful initial discovery.
+// 清单只保存经过校验的模型字段。成功返回空列表与首次获取失败需分开处理。
+function restoreListing(raw: unknown, grant: Grant): Listing | undefined {
+  if (!object(raw) || raw.version !== 1 || raw.client !== grant.client || raw.subject !== grant.subject ||
+      !Array.isArray(raw.models) || typeof raw.invalidWindows !== 'number' ||
+      !Number.isSafeInteger(raw.invalidWindows) || raw.invalidWindows < 0) return
+  const models: PlanModel[] = []
+  const ids = new Set<string>()
+  for (const row of raw.models) {
+    if (!object(row) || typeof row.id !== 'string' || !row.id || ids.has(row.id) || typeof row.name !== 'string' ||
+        !row.name || !Array.isArray(row.tiers) || !row.tiers.every(t => speedTiers.includes(t))) return
+    ids.add(row.id)
+    let window: PlanModel['window']
+    if (row.window !== undefined) {
+      if (!object(row.window)) return
+      try { window = readWindow({ context_window: row.window.recommended, max_context_window: row.window.maximum }) }
+      catch { return }
+      if (!window) return
+    }
+    models.push({ id: row.id, name: row.name, description: row.id, window, tiers: row.tiers })
+  }
+  return { models, invalidWindows: raw.invalidWindows }
+}
+
+function saved(record?: CredentialRecord): { registrations: Registration[]; grant?: Grant; listing?: unknown } {
   if (!record) return { registrations: [] }
   const invalid = new Error('Invalid ChatGPT credential record.')
   if (record.kind !== 'grant' || !object(record.payload) || !Array.isArray(record.payload.registrations)) throw invalid
@@ -41,7 +69,7 @@ function saved(record?: CredentialRecord): { registrations: Registration[]; gran
   })
   const grant = record.payload.grant === undefined ? undefined : readGrant(record.payload.grant)
   if (grant && !registrations.some(r => r.client === grant.client && r.subject === grant.subject)) throw invalid
-  return { registrations, grant }
+  return { registrations, grant, listing: record.payload.listing }
 }
 
 export class PlanAccount {
@@ -89,12 +117,20 @@ export class PlanAccount {
   private async load() {
     const signal = this.lifetime.signal
     try {
-      const { registrations, grant } = saved(await this.storage.readRecord(this.account))
+      const { registrations, grant, listing } = saved(await this.storage.readRecord(this.account))
       if (signal.aborted) return
       this.registrations = registrations
       if (!grant) return
       this.grant = grant
-      await this.refreshCatalog()
+      // Only pre-snapshot registrations need a one-time discovery on upgrade.
+      // 只有旧版无清单记录的账号在升级时自动获取一次。
+      if (listing === undefined) return await this.refreshCatalog(true)
+      const cached = restoreListing(listing, grant)
+      if (cached) {
+        this.discovered = cached.models
+        this.hidden = cached.invalidWindows
+      } else this.problem = 'catalog'
+      this.notify()
     } catch {
       this.problem = 'storage'
     }
@@ -114,12 +150,12 @@ export class PlanAccount {
     if (!stored || !matches(stored)) throw new Error('ChatGPT registration changed.')
     if (!fresh(stored)) {
       stored = saved(await this.storage.modifyRecord(this.account, async record => {
-        const { grant: current, registrations } = saved(record)
+        const { grant: current, registrations, listing } = saved(record)
         if (!current || !matches(current)) throw new Error('ChatGPT registration changed.')
         if (fresh(current)) return
         const rotated = await renew(current, signal)
         signal.throwIfAborted()
-        return { kind: 'grant', payload: { registrations, grant: rotated } }
+        return { kind: 'grant', payload: { registrations, grant: rotated, ...(listing !== undefined && { listing }) } }
       })).grant
     }
     signal.throwIfAborted()
@@ -128,24 +164,35 @@ export class PlanAccount {
     return stored
   }
 
-  private async refreshCatalog() {
+  private async refreshCatalog(first = false) {
     const signal = this.lifetime.signal
-    try {
-      const grant = await this.token()
-      const { models: listed, invalidWindows } = await discover(grant, signal)
+    const owner = this.grant
+    if (!owner) return
+    const persist = (result?: Listing) => this.storage.modifyRecord(this.account, async record => {
       signal.throwIfAborted()
-      // Keep authorized slugs so a later signed update takes effect without signing in again.
-      // 保留账号可见的全部 ID，签名清单更新后无需重新授权。
-      this.discovered = listed
-      this.hidden = invalidWindows
+      const { registrations, grant, listing } = saved(record)
+      if (!grant || grant.client !== owner.client || grant.subject !== owner.subject) throw new Error('ChatGPT registration changed.')
+      if (!result && listing !== undefined) return
+      const snapshot = { version: 1, client: grant.client, subject: grant.subject, ...result }
+      return { kind: 'grant', payload: { registrations, grant, listing: JSON.parse(JSON.stringify(snapshot)) } }
+    })
+    try {
+      const result = await discover(await this.token(), signal)
+      await persist(result)
+      signal.throwIfAborted()
+      this.discovered = result.models
+      this.hidden = result.invalidWindows
       this.problem = undefined
     } catch {
       if (signal.aborted) return
-      this.discovered = []
-      this.hidden = 0
+      // Record a failed first attempt so restarting never becomes a retry loop.
+      // 首次失败只记录已尝试，保留已有清单，后续由用户手动重试。
       this.problem = 'catalog'
+      if (first) {
+        try { await persist() } catch { this.problem = 'storage' }
+      }
     }
-    this.notify()
+    if (!signal.aborted) this.notify()
   }
 
   private async hostId() {
@@ -236,7 +283,7 @@ export class PlanAccount {
       if (this.lifetime.signal.aborted) return
       this.replace(grant)
       respond(res, 200, locale)
-      await this.refreshCatalog()
+      await this.refreshCatalog(true)
     } catch {
       if (this.login !== attempt) return
       this.problem = 'login'

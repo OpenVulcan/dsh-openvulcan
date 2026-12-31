@@ -198,7 +198,9 @@ export async function disconnect(page, home) {
   for (const endpoint of ['authorization_code', 'refresh_token', 'revoke']) {
     assert.equal(trace.filter(e => e.endpoint === endpoint).length, 1)
   }
-  assert(trace.filter(e => e.endpoint === 'models').length >= 2)
+  // Only initial authorization discovers models, including across restarts and local catalog imports.
+  // 首次授权后，即使重启宿主、导入本地清单，也不应再次拉取账号模型。
+  assert.equal(trace.filter(e => e.endpoint === 'models').length, 1)
   assert.deepEqual(trace.filter(e => e.endpoint === 'unexpected'), [])
 }
 

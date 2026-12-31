@@ -44,6 +44,7 @@ export interface Group extends Provider {
 export interface ModelLibrary {
   groups: readonly Provider[]
   inputs: ReadonlyMap<string, readonly string[]>
+  partial?: boolean
 }
 
 export function groupsFor(directory: Directory, managed: readonly Provider[], view: Snapshot,
@@ -88,20 +89,22 @@ async function readListing(action: 'inputs' | 'library', signal: AbortSignal) {
     body: JSON.stringify({ action }), signal, cache: 'no-store', redirect: 'error',
   })
   if (!response.ok) throw new Error('Cannot read model ' + action + '.')
-  return response.json()
+  return response
 }
 
 export async function readInputs(signal: AbortSignal) {
-  return new Map<string, readonly string[]>(await readListing('inputs', signal))
+  const response = await readListing('inputs', signal)
+  return new Map<string, readonly string[]>(await response.json())
 }
 
 export async function readLibrary(signal: AbortSignal): Promise<ModelLibrary> {
-  const groups: Provider[] = await readListing('library', signal)
+  const response = await readListing('library', signal)
+  const groups: Provider[] = await response.json()
   const inputs = new Map<string, readonly string[]>()
   for (const provider of groups) for (const model of provider.models) {
     if (model.inputModalities?.length) inputs.set(modelKey(provider, model), model.inputModalities)
   }
-  return { groups, inputs }
+  return { groups, inputs, partial: response.headers.get('X-OpenVulcan-Partial') === '1' }
 }
 
 export interface ModelDetails {

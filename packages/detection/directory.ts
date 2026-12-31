@@ -1,0 +1,123 @@
+import type { AccountDirectory } from '../accounts/contracts.ts'
+import { groupsFor, type Directory } from '../harness/directory.ts'
+import { readProfiles, type ModelRemote } from '../harness/providers.ts'
+import { readSettings } from '../harness/settings.ts'
+import { brandsFor, configuredGroups } from '../model-manager/brands.ts'
+import { detectionEntries, type Entry } from './client.ts'
+
+export const directoryTasks = ['loadCatalog', 'loadAccounts', 'loadProfiles'] as const
+type Task = typeof directoryTasks[number]
+export interface DirectoryState {
+  entries?: Entry[]
+  waiting: readonly Task[]
+  started?: number
+  error?: 'unavailable' | 'timedOut'
+}
+
+// Cache only selectable routes within one client lifetime, never credentials or the settings document.
+// 只在当前客户端生命周期内保留可选路由，不缓存凭据和配置文档。
+export function detectionDirectory(remote: ModelRemote, accounts: () => Promise<AccountDirectory>,
+  current: () => Directory | null) {
+  const listeners = new Set<() => void>()
+  let state: DirectoryState = { waiting: directoryTasks }
+  let revision = 0
+  let active = false
+  let dirty = true
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let timeout: ReturnType<typeof setTimeout> | undefined
+  const publish = (next: DirectoryState) => {
+    state = next
+    for (const fn of listeners) fn()
+  }
+  function load() {
+    if (active || !dirty || !listeners.size) return
+    active = true
+    dirty = false
+    const token = ++revision
+    const finish = (next: DirectoryState) => {
+      if (revision !== token) return
+      clearTimeout(timeout)
+      active = false
+      publish(next)
+    }
+    const task = async <T>(name: Task, read: () => Promise<T>) => {
+      const value = await read()
+      if (revision === token && active) {
+        publish({ ...state, waiting: state.waiting.filter(t => t !== name) })
+      }
+      return value
+    }
+    publish({ entries: state.entries, started: performance.now(), waiting: directoryTasks })
+    timeout = setTimeout(() => {
+      finish({ waiting: state.waiting, error: 'timedOut' })
+      revision++
+    }, 30_000)
+    void Promise.all([
+      task('loadCatalog', async () => {
+        // Only the first visit can use the host picker. An explicit refresh always queries DSH.
+        // 首访优先复用宿主模型选择器。主动刷新或配置变更后向 DSH 重新查询。
+        const ready = token === 1 && current()
+        if (ready && ready.groups.length) return ready
+        const catalog = await remote.models.catalog()
+        if (!catalog.ok) throw new Error('Catalog unavailable')
+        return catalog.value
+      }),
+      task('loadAccounts', () => accounts().catch(() => undefined)),
+      task('loadProfiles', async () => {
+        const settings = await readSettings(remote)
+        return { settings, profiles: await readProfiles(remote, settings.namespaces) }
+      }),
+    ]).then(([catalog, info, { settings, profiles }]) => {
+      if (revision !== token) return
+      const groups = configuredGroups(groupsFor(catalog, [], settings, undefined, info), profiles, true)
+      const entries = detectionEntries(brandsFor(groups, info, ''), '', settings.reasoningDefaults, catalog.default)
+      // A missing account plugin still permits DSH routes, but never freeze a partial read across visits.
+      // 账号插件不可用时仍可使用 DSH 路由，下次进入再读取完整目录。
+      if (!info || catalog.failures.length) dirty = true
+      finish({ entries, waiting: [] })
+    }).catch(() => finish({ waiting: state.waiting, error: 'unavailable' }))
+  }
+  function invalidate() {
+    if (revision === 0 && !listeners.size) return
+    revision++
+    active = false
+    dirty = true
+    clearTimeout(timer)
+    clearTimeout(timeout)
+    if (listeners.size) {
+      publish({ entries: state.entries, started: performance.now(), waiting: directoryTasks })
+      timer = setTimeout(load, 80)
+    } else state = { waiting: directoryTasks }
+  }
+  return {
+    snapshot: () => state,
+    subscribe(fn: () => void) {
+      listeners.add(fn)
+      if (state.error && !active) dirty = true
+      load()
+      return () => { listeners.delete(fn) }
+    },
+    refresh() {
+      if (active) return
+      invalidate()
+      load()
+    },
+    attach() {
+      const off = [
+        remote.$on('settings/document-updated', ns => {
+          if (ns !== 'locale' && ns !== 'ui-settings-general') invalidate()
+        }),
+        remote.$on('llm/models-updated', invalidate),
+        remote.$on('llm/adapters-updated', invalidate),
+        remote.$on('credentials/record-updated', invalidate),
+        remote.$on('credentials/reference-updated', invalidate),
+      ]
+      return () => {
+        for (const stop of off) stop()
+        listeners.clear()
+        invalidate()
+      }
+    },
+  }
+}
+export type DetectionDirectory = ReturnType<typeof detectionDirectory>

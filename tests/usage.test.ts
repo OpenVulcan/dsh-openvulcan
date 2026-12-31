@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { estimate, matchPrice, priceId, priceKey, validRule, type Price, type Rule, type Sample } from '../packages/usage/prices.ts'
 import { UsageLedger, HistoryChanged } from '../packages/usage/ledger.ts'
+import { detectionRecorder } from '../packages/usage/detection.ts'
 import { pageSize, receivePages, type UsagePage } from '../packages/usage/wire.ts'
 import { UsageFold, historyReader } from '../packages/usage/history.ts'
 import { day, PriceStore, PriceConflict } from '../packages/usage/store.ts'
@@ -20,6 +21,37 @@ const base: Sample = { time: Date.parse('2026-12-28T01:00:00Z'), provider: 'magp
 const rule: Rule = { tiers: [{ above: 0, rates: [1,2,0.5,3] }, { above: 200, rates: [2,6,1,4] }] }
 const item: Price = {...rule, source:'zen', id:'claude-opus-5-5', name:'Claude Opus 5.5'}
 const table = new Map([[priceId(item),item]])
+
+test('detection usage shares pricing, pagination and cleanup without colliding with session history', async t => {
+  const ledger = new UsageLedger()
+  t.after(() => ledger.close())
+  const read = historyReader({ persistenceId: undefined, list: async () => [], open: async () => assert.fail() }, ledger)
+  ledger.replace([{ key: 'session', revision: '1', records: [base] }])
+  const first = await read.page() as UsagePage
+  const original = (await receivePages(first, async () => assert.fail()))()
+  const record = detectionRecorder(ledger, () => assert.fail())
+  const settle = () => record('job/1', base.time, base, { state: 'done', expected: 10, received: 10,
+    firstMs: 200, elapsedMs: 1200, estimated: 107, usage: { inputTokens: 100, outputTokens: 5, cacheReadTokens: 80,
+      cacheWriteTokens: 20, totalTokens: 205 } })
+  settle()
+  const delta = await read.page(first.cursor) as UsagePage
+  assert.notEqual(delta.cursor, first.cursor)
+  const updated = (await receivePages(delta, async () => assert.fail()))(original)
+  const rated = createRater({ prices: [], choices: { [priceKey(base.provider,base.model)]: { custom: rule } },
+    revision: '1', updated: 0, stale: false }, undefined)(updated.values())
+  assert.equal(rated.routes.length, 1)
+  assert.equal(rated.rows.length, 2)
+  const detected = rated.rows.find(r => r.source === 'detection')!
+  assert.equal(detected.cost, estimate(base,rule).cost)
+  assert.equal(detected.speed, 5)
+  assert.equal(detected.latency, 200)
+  assert.equal(rated.rows.reduce(add, empty()).total, 410)
+  settle()
+  assert.equal((await read()).cursor, delta.cursor)
+  ledger.clear(delta.cursor, base.time+1)
+  settle()
+  assert.equal((await read()).records.length, 0)
+})
 
 test('full input including cache determines the tier per request, threshold itself stays in the lower tier',()=>{
   assert(validRule(rule))
@@ -257,7 +289,7 @@ test('native reservations reject an unsaved log and release its lock before retr
   const original = storage.reserveDeletion
   let handle!: (request: Request) => Promise<Response>
   apply({
-    inject(){},on(){},sessionPersistence:storage,connection:{fetch:{register(input:{fetch: typeof handle}){handle=input.fetch}}},
+    inject(){},provide(){},get(){},on(){},sessionPersistence:storage,connection:{fetch:{register(input:{fetch: typeof handle}){handle=input.fetch}}},
     effect(fn: () => () => void) { const off = fn(); if (off) cleanup.push(off) },
   } as unknown as Parameters<typeof apply>[0])
   const ready = await handle(new Request('http://localhost/', {
@@ -294,6 +326,8 @@ test('usage endpoint acknowledges committed prices independently of history and 
   let observed
   apply({
     inject() {},
+    provide() {},
+    get() {},
     on() {},
     sessionPersistence: {
       async list() { if (fail) throw new Error('offline'); return [{ header:{id:'a'},revision:1 }] },

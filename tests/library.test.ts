@@ -6,7 +6,8 @@ import type { SettingsNamespaceView, SettingsPathOpView } from '@deepseek-ai/dsh
 import { accountRouteIds, goSupplementId } from '../packages/accounts/contracts.ts'
 import { pickerGroups } from '../packages/model-manager/selector.ts'
 import { brand, brandsFor, configuredGroups, moveProvider, providerRail } from '../packages/model-manager/brands.ts'
-import { groupsFor, type Directory } from '../packages/harness/directory.ts'
+import { groupsFor, type Directory, type DirectoryRemote } from '../packages/harness/directory.ts'
+import { ModelListing } from '../packages/model-manager/listing.ts'
 import { setDefault, type Snapshot } from '../packages/harness/settings.ts'
 
 const model = { name: 'Example', id: 'shared/model', description: 'Shared name' }
@@ -263,6 +264,58 @@ test('a conflicting default change is never replayed against newer settings', as
   assert.equal(attempts, 1)
 })
 
+test('model management shares pending and ready listings but drops stale, partial and failed reads', async t => {
+  const events = new Map<string, (ns?: string) => void>()
+  let reads = 0, raw = 0, fail = false, partial = false, now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  const remote = {
+    $on(name: string, listener: () => void) { events.set(name, listener); return () => events.delete(name) },
+    models: { async catalog() {
+      reads++
+      return { ok: true, value: { ...directory, failures: fail ? [{ id: 'offline', message: 'failed' }] : [] } }
+    } },
+  } as unknown as DirectoryRemote
+  const listing = new ModelListing()
+  const signal = new AbortController().signal
+  const detach = listing.attach(remote)
+  const read = (reuse = true) => listing.read(remote, signal, reuse)
+  let release!: (r: Response) => void
+  t.mock.method(globalThis, 'fetch', async () => {
+    if (++raw === 1) return new Promise<Response>(resolve => { release = resolve })
+    return Response.json([managed], { headers: partial ? { 'X-OpenVulcan-Partial': '1' } : {} })
+  })
+  const slow = read()
+  assert.equal(read(), slow)
+  events.get('credentials/record-updated')!()
+  const latest = await read()
+  release(Response.json([external]))
+  await slow
+  events.get('settings/document-updated')!('locale')
+  assert.equal(await read(), latest)
+  assert.equal(raw, 2)
+  assert.equal(reads, 2)
+  for (const event of ['llm/models-updated','llm/adapters-updated','credentials/reference-updated','settings/document-updated']) {
+    const before = await read()
+    events.get(event)!('llm-pi-ai')
+    assert.notEqual(await read(), before)
+  }
+  const forced = await read(false)
+  assert.equal(await read(), forced)
+  now += 24 * 60 * 60_000
+  assert.equal(await read(), forced)
+  partial = true
+  const incomplete = await read(false)
+  partial = false
+  fail = true
+  const outage = await read()
+  assert.notEqual(outage, incomplete)
+  fail = false
+  assert.notEqual(await read(), outage)
+  assert.equal(raw, reads)
+  detach()
+  assert.equal(events.size, 0)
+})
+
 test('model details require a listed route and expose only declared capabilities', async () => {
   let lookups = 0
   let resolve = 0
@@ -302,6 +355,7 @@ test('model details require a listed route and expose only declared capabilities
   const selected = { provider: external.id, model: model.id }
   assert.equal((await request({ action: 'library' }, false)).status, 403)
   const listing = await request({ action: 'library' })
+  assert.equal(listing.headers.get('X-OpenVulcan-Partial'), '1')
   assert.equal(listing.headers.get('cache-control'), 'no-store')
   assert.deepEqual(await listing.json(), [{ ...external, models: [{ ...model, id: withdrawn.id }] }])
   assert.equal((await request(selected, false)).status, 403)

@@ -54,9 +54,16 @@ function base(source: Source) {
   return { origin: url.origin, basePath: url.pathname.replace(/\/+$/, '') + '/' }
 }
 
-export async function mediaAccounts(ctx: Context, catalog: CatalogSource | undefined, provider?: string) {
+// Scope the index to one directory build. Calls must still resolve their own live credentials.
+// 索引只在一次目录构建内复用，实际调用仍单独读取当前凭据。
+export async function mediaIndex(ctx: Context, catalog?: CatalogSource) {
   const all = sources(ctx, catalog)
-  const { rows, names } = await accountRecords(ctx.credentials, all)
+  return { all, ...await accountRecords(ctx.credentials, all) }
+}
+export type MediaIndex = Awaited<ReturnType<typeof mediaIndex>>
+
+export async function mediaAccounts(ctx: Context, catalog: CatalogSource | undefined, provider?: string, index?: MediaIndex) {
+  const { all, rows, names } = index ?? await mediaIndex(ctx, catalog)
   const result: Account[] = []
   for (const source of all) {
     if (provider && source.id !== provider) continue
@@ -98,10 +105,10 @@ export async function localInfo(ctx: Context, catalog: CatalogSource): Promise<L
   return { manifest, revision, targets: (await mediaAccounts(ctx, catalog)).map(project) }
 }
 
-export async function localRoutes(ctx: Context, catalog: CatalogSource): Promise<Resolved[]> {
+export async function localRoutes(ctx: Context, catalog: CatalogSource, index?: MediaIndex): Promise<Resolved[]> {
   const { manifest, bindings } = snapshot(ctx)
   if (!manifest.routes.length) return []
-  const targets = await mediaAccounts(ctx, catalog)
+  const targets = await mediaAccounts(ctx, catalog, undefined, index)
   return manifest.routes.map(rule => {
     const pinned = bindings[rule.id]!
     const current = find(targets, rule)

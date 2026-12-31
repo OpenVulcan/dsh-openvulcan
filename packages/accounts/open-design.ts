@@ -5,6 +5,7 @@ import { deviceResponse } from './device-response.ts'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Provider } from '@earendil-works/pi-ai'
 import { object } from '../provider-chatgpt/protocol.ts'
+import { directInputs, type DirectInput } from './contracts.ts'
 import manifest from '../openvulcan/package.json' with { type: 'json' }
 
 const devices = 'https://amr-api.open-design.ai/api/v1/cli/device-authorizations'
@@ -65,12 +66,15 @@ export function designKey(auth?: Credential) {
 }
 
 export type DesignKind = 'chat' | 'image' | 'video'
-type Grants = ReadonlyMap<string, DesignKind>
-const listings = new Map<string, { expires: number; result: Promise<Grants | undefined> }>()
+export interface DesignGrants {
+  models: ReadonlyMap<string, DesignKind>
+  inputs: ReadonlyMap<string, readonly DirectInput[]>
+  withoutImage: ReadonlySet<string>
+}
 
 // Only the authenticated default catalog reflects the current grant. Never ask for ?all=true.
 // 仅无附加参数的认证目录代表当前凭据的权限。缓存只保存摘要和授权模型，不保存原始响应。
-async function discover(key: string): Promise<Grants> {
+async function discover(key: string): Promise<DesignGrants> {
   const response = await fetch(designBase + '/models', {
     headers: { Authorization: 'Bearer ' + key, Accept: 'application/json' },
     signal: AbortSignal.timeout(8000), redirect: 'error', cache: 'no-store',
@@ -78,31 +82,75 @@ async function discover(key: string): Promise<Grants> {
   if (!response.ok) { await response.body?.cancel(); throw new Error('OpenDesign listing unavailable.') }
   const body = await boundedJSON(response)
   if (!object(body) || !Array.isArray(body.data)) throw new Error('Invalid OpenDesign listing.')
-  const grants = new Map<string, DesignKind>()
-  for (const item of body.data) {
-    if (!object(item) || item.enabled !== true || typeof item.id !== 'string' ||
-      !/^[a-zA-Z0-9._/-]{1,128}$/.test(item.id) || (item.kind !== 'chat' && item.kind !== 'image' && item.kind !== 'video')) continue
-    grants.set(item.id, item.kind)
-  }
-  return grants
+  return parseGrants(body.data)
 }
 
-export function designModels(key?: string): Promise<Grants | undefined> {
-  if (!key) return Promise.resolve(undefined)
-  const digest = createHash('sha256').update(key).digest('hex')
-  const cached = listings.get(digest)
-  if (cached && cached.expires > Date.now()) return cached.result
-  for (const [id, entry] of listings) if (entry.expires <= Date.now()) listings.delete(id)
-  if (listings.size >= 128) listings.delete(listings.keys().next().value!)
-  const entry = { expires: Date.now() + 300_000, result: discover(key).catch(() => {
-    entry.expires = Date.now() + 15_000
-    return undefined
-  }) }
-  listings.set(digest, entry)
-  return entry.result
+function parseGrants(rows: unknown[]): DesignGrants {
+  const models = new Map<string, DesignKind>()
+  const allowed = new Map<string, DirectInput[]>()
+  const withoutImage = new Set<string>()
+  for (const item of rows) {
+    if (!object(item) || item.enabled !== true || typeof item.id !== 'string' ||
+      !/^[a-zA-Z0-9._/-]{1,128}$/.test(item.id) || (item.kind !== 'chat' && item.kind !== 'image' && item.kind !== 'video')) continue
+    models.set(item.id, item.kind)
+    const inputs = object(item.architecture) && item.architecture.input_modalities
+    if (item.kind !== 'chat' || !Array.isArray(inputs)) continue
+    allowed.set(item.id, directInputs.filter(kind => inputs.includes(kind)))
+    // Some workspaces omit the input list. Only narrow an explicit text model.
+    // 部分账号没有返回输入列表，仅在明确声明文本且不含图像时收窄能力。
+    if (inputs.includes('text') && !inputs.includes('image')) withoutImage.add(item.id)
+  }
+  return { models, inputs: allowed, withoutImage }
+}
+
+export function designListing<T>(load: (key: string) => Promise<T>) {
+  const listings = new Map<string, { expires: number; result: Promise<T | undefined> }>()
+  return (key?: string, force = false): Promise<T | undefined> => {
+    if (!key) return Promise.resolve(undefined)
+    const digest = createHash('sha256').update(key).digest('hex')
+    const cached = listings.get(digest)
+    if (!force && cached && cached.expires > Date.now()) return cached.result
+    for (const [id, entry] of listings) if (entry.expires <= Date.now()) listings.delete(id)
+    if (listings.size >= 128) listings.delete(listings.keys().next().value!)
+    const entry = { expires: Date.now() + 300_000, result: load(key).catch(() => {
+      entry.expires = Date.now() + 15_000
+      return undefined
+    }) }
+    listings.set(digest, entry)
+    return entry.result
+  }
+}
+
+// The listing is a display snapshot. Execution still enforces the live grant.
+// 展示清单只保留模型及输入类型。实际调用仍需经过独立的权限校验。
+export function serializeDesign(grants: DesignGrants) {
+  return { version: 1, models: [...grants.models].map(([id, kind]) => ({
+    id, kind, inputs: grants.inputs.get(id) ?? [], withoutImage: grants.withoutImage.has(id),
+  })) }
+}
+
+export function restoreDesign(value: unknown): DesignGrants | undefined {
+  if (!object(value) || value.version !== 1 || !Array.isArray(value.models)) return
+  const rows = value.models.flatMap(row => {
+    if (!object(row) || !Array.isArray(row.inputs) || typeof row.withoutImage !== 'boolean') return []
+    const inputs = directInputs.filter(i => (row.inputs as unknown[]).includes(i))
+    return [{ id: row.id, kind: row.kind, enabled: true,
+      architecture: { input_modalities: row.withoutImage ? ['text', ...inputs] : inputs } }]
+  })
+  const grants = parseGrants(rows)
+  return grants.models.size === value.models.length ? grants : undefined
+}
+
+export const designGrants = designListing(discover)
+
+export async function designModels(key?: string) {
+  return (await designGrants(key))?.models
+}
+
+export function designGranted(grants: DesignGrants | undefined, model: string, kind: DesignKind) {
+  return grants?.models.get(model) === kind
 }
 
 export async function requireDesignModel(key: string | undefined, model: string, kind: DesignKind) {
-  const listing = await designModels(key)
-  if (!listing || listing.get(model) !== kind) throw new Error('OpenDesign model unavailable for this account.')
+  if (!designGranted(await designGrants(key), model, kind)) throw new Error('OpenDesign model unavailable for this account.')
 }

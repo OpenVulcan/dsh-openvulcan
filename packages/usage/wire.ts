@@ -6,7 +6,7 @@ import type { Sample } from './prices.ts'
 // 单会话也可以跨页。每页复用模型标识，整批收齐后再应用增量。
 export const pageSize = 4096
 type Route = [string, string, string | null]
-type Point = [number, number, number, number, number, number, number, boolean, number | null, number | null]
+type Point = [number, number, number, number, number, number, number, boolean, number | null, number | null, Sample['source']?]
 export type Position = [number, number]
 export type UsagePage = {
   cursor: string; failed: number; removed?: string[]; next?: Position
@@ -37,7 +37,9 @@ export function packPage(view: Projection, position?: Position): UsagePage {
         id = page.routes.push([r.provider, r.model, r.effort ?? null]) - 1
         efforts.set(r.effort, id)
       }
-      points.push([id, r.time, r.input, r.output, r.read, r.write, r.total, r.attempt, r.latency ?? null, r.speed ?? null])
+      const point: Point = [id, r.time, r.input, r.output, r.read, r.write, r.total, r.attempt, r.latency ?? null, r.speed ?? null]
+      if (r.source) point.push(r.source)
+      points.push(point)
     }
     left -= Math.max(1, points.length)
     if (offset === records.length) { part++; offset = 0 }
@@ -54,9 +56,10 @@ export async function receivePages(first: UsagePage, more: (next: Position) => P
     for (const [token, offset, rows] of page.chunks) {
       const records = updated.get(token) ?? []
       if (offset !== records.length) throw new Error('Incomplete usage page.')
-      for (const [id, time, input, output, read, write, total, attempt, latency, speed] of rows) {
+      for (const [id, time, input, output, read, write, total, attempt, latency, speed, source] of rows) {
         const [provider, model, effort] = page.routes[id]!
         const row: Sample = { provider, model, time, input, output, read, write, total, attempt }
+        if (source) row.source = source
         if (effort !== null) row.effort = effort
         if (latency !== null) row.latency = latency
         if (speed !== null) row.speed = speed

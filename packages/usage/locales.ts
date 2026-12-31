@@ -29,6 +29,10 @@ const en = {
   account: "Account",
   model: "Model",
   anyProvider: "All providers",
+  requestSource: "Request source",
+  anySource: "All sources",
+  session: "Session",
+  detection: "Model fingerprint detection",
   anyModel: "All models",
   anyAccount: "All accounts",
   original: "Original account",
@@ -109,7 +113,7 @@ const en = {
   invalid: "Enter valid rates and increasing thresholds.",
   prev: "Previous",
   next: "Next",
-  hint: "Costs and timings are estimates. First delta is measured from step start.",
+  hint: "Costs and timings are estimates. First delta is measured from the start of the session step or detection sample.",
 }
 const zh: typeof en = {
   manage: "数据管理",
@@ -142,6 +146,10 @@ const zh: typeof en = {
   account: "账号",
   model: "模型",
   anyProvider: "全部供应商",
+  requestSource: "请求来源",
+  anySource: "全部来源",
+  session: "会话",
+  detection: "模型指纹检测",
   anyModel: "全部模型",
   anyAccount: "全部账号",
   original: "原有账号",
@@ -190,7 +198,7 @@ const zh: typeof en = {
   origin: "来源",
   only: "只看未计价",
   empty: "没有符合条件的记录",
-  wait: "正在读取会话用量…",
+  wait: "正在读取用量…",
   error: "读取或保存失败，请刷新后重试。",
   conflict: "定价匹配已在其他窗口更改，请刷新后再保存。",
   invalidMatches: "无法读取 DSH_HOME 下的 openvulcan/usage/matches.json，已暂停费用估算和定价编辑。请恢复该文件后刷新。",
@@ -222,7 +230,7 @@ const zh: typeof en = {
   invalid: "请输入有效单价和递增的输入门槛。",
   prev: "上一页",
   next: "下一页",
-  hint: "费用、价格和时间均为估算。首个增量从步骤开始计时。",
+  hint: "费用、价格和时间均为估算。首个增量从会话步骤或单次检测采样开始计时。",
 }
 export type UsageText = (key: keyof typeof en) => string
 export const usageLocales = { en, zh }

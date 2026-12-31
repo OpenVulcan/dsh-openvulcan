@@ -2,6 +2,15 @@ import { useLayoutEffect, type ComponentType } from 'react'
 import { section } from '../../core/catalog.ts'
 import type { ModelRemote, SettingsSchema } from '../../harness/providers.ts'
 import { languages, type en, type Translate } from '../../model-manager/locales.ts'
+import { detectionSlot } from '../../settings/navigation.ts'
+import { DetectionPage } from '../../detection/page.tsx'
+import { DetectionLink } from '../../detection/client.ts'
+import { detectionDirectory } from '../../detection/directory.ts'
+import { accounts } from '../../model-manager/accounts.tsx'
+import type { PickerCatalog } from '../../model-manager/selector.ts'
+import { detectionId } from '../../detection/contracts.ts'
+import { detectionLocales, type DetectionText } from '../../detection/locales.ts'
+import detectionLogo from '../icons/detection.png'
 import { ModelPage } from '../../model-manager/page.tsx'
 import { installPicker } from '../../model-manager/account-picker.tsx'
 import { ModelWorkspace } from '../../model-manager/navigation.ts'
@@ -52,9 +61,12 @@ interface Client extends Navigation {
   inject(names: ['slots', 'modelDirectories', 'configForms'], setup: (scope: Parameters<typeof installPicker>[0]) => void): void
   inject(names: string[], setup: (scope: Client) => void): Feature
   remote: ModelRemote
+  modelDirectories: { catalogState: PickerCatalog }
   settingsSchema: SettingsSchema
   effect(setup: () => () => void, label: string): void
   locale: {
+    register(namespace: typeof detectionId, locales: typeof detectionLocales): () => void
+    bind(namespace: typeof detectionId): DetectionText
     register(namespace: 'openvulcan-archive', locales: typeof archiveLocales): () => void
     bind(namespace: 'openvulcan-archive'): ArchiveText
     register(namespace: 'openvulcan-notifications', locales: typeof noticeLocales): () => void
@@ -113,6 +125,7 @@ export function apply(ctx: Client & SettingsContext) {
   ctx.effect(() => {
     const sheet = document.createElement('style')
     sheet.textContent = statusStyles + '\n' + [
+      [detectionId, detectionLogo],
       ['openvulcan-environment', environmentLogo],
       ['openvulcan-skills', skillsLogo],
       [projectSection, groupsLogo],
@@ -143,6 +156,22 @@ export function apply(ctx: Client & SettingsContext) {
       const instance = start()
       return () => { void instance.dispose() }
     }), id)
+  const detection = new DetectionLink()
+  feature(detectionId, () => ctx.inject(['slots', 'locale', 'remote', 'modelDirectories', 'remote.models', 'remote.settings', 'remote.llm', 'remote.credentials'], scope => {
+    scope.effect(() => scope.locale.register(detectionId, detectionLocales), 'OpenVulcan model detection locales')
+    const text = scope.locale.bind(detectionId)
+    const directory = detectionDirectory(scope.remote, () => accounts({ action: 'status', routesOnly: true }),
+      () => scope.modelDirectories.catalogState.getSnapshot().value)
+    scope.effect(directory.attach, 'OpenVulcan detection directory')
+    scope.effect(() => {
+      detection.set(text)
+      return () => detection.set()
+    }, 'OpenVulcan model detection actions')
+    scope.slots.inject(detectionSlot, () => scope.slots.register<Parameters<typeof DetectionPage>[0]>({
+      name: detectionSlot, id: detectionId, order: 10.5, label: () => text('title'),
+      inject: () => ({ t: text, directory }),
+    }, DetectionPage))
+  }))
   feature('openvulcan-environment', () => ctx.inject(['slots', 'locale'], scope => {
     const id = 'openvulcan-environment'
     scope.effect(() => scope.locale.register(id, envLocales), 'OpenVulcan environment locales')
@@ -229,11 +258,13 @@ export function apply(ctx: Client & SettingsContext) {
   feature('openvulcan-theme', () => ctx.inject(['theme', 'configForms'], scope => installAppearance(scope, t, settingsPage)))
   feature('openvulcan-model-manager', () => ctx.inject(
     ['remote', 'remote.settings', 'remote.models', 'remote.llm', 'remote.credentials', 'settingsSchema'],
-    scope => installModels(scope, t)))
+    scope => installModels(scope, t, detection)))
 }
 
-function installModels(ctx: Client, t: Translate) {
+function installModels(ctx: Client, t: Translate, detection: DetectionLink) {
   const workspace = new ModelWorkspace(ctx, ctx.remote)
+  ctx.effect(() => workspace.listing.attach(ctx.remote), 'OpenVulcan model directory')
+  ctx.effect(() => workspace.media.attach(ctx.remote), 'OpenVulcan media directory')
   ctx.effect(() => workspace.usage.attach(ctx.remote), 'OpenVulcan usage')
   ctx.inject(['slots', 'modelDirectories', 'configForms'], scope => installPicker(scope, t, workspace))
   const lifetime = new AbortController()
@@ -241,15 +272,12 @@ function installModels(ctx: Client, t: Translate) {
   type Page = Parameters<typeof ModelPage>[0]
   // Web is optional. Installing or removing the host's Web plugin must not unload model management.
   // 网络服务独立挂载，关闭它时模型管理仍可用。
-  const watchWeb: Page['watchWeb'] = mount => {
-    const instance = ctx.inject(['remote:web'], child => {
-      child.effect(() => mount(child.remote), 'OpenVulcan web providers')
-    })
-    return () => { void instance.dispose() }
-  }
+  ctx.inject(['remote:web'], child => {
+    child.effect(() => workspace.web.attach(child.remote), 'OpenVulcan web providers')
+  })
   ctx.slots.inject(modelsSlot, () => ctx.slots.register<Page>({
     name: modelsSlot, id: 'models', order: 10, label: () => t('nav'),
-    inject: () => ({ remote: ctx.remote, schema: ctx.settingsSchema, t, watchWeb,
+    inject: () => ({ remote: ctx.remote, schema: ctx.settingsSchema, t, detection,
       webText: ctx.locale.bind('settings.webSearch'), lifetime: lifetime.signal, workspace }),
   }, ModelPage))
 }

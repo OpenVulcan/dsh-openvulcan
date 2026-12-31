@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
 export async function checkComponentIcons({ page, home, button, modelButton, closeSettings }) {
-  const names = { usage: 'Usage statistics', archive: 'Archive management', notifications: 'Notifications', environment: 'Environment variables', skills: 'VulcanSkills', 'project-groups': 'Project groups' }
+  const names = { detection: 'Model fingerprint detection', usage: 'Usage statistics', archive: 'Archive management', notifications: 'Notifications', environment: 'Environment variables', skills: 'VulcanSkills', 'project-groups': 'Project groups' }
   const sidebar = page.locator('[data-slot=sidebar]')
   const nav = page.locator('[data-ov-settings] > nav')
   const row = id => page.locator('[data-plugin-row$=":openvulcan-' + id + '"]')
@@ -53,6 +53,129 @@ export async function checkComponentIcons({ page, home, button, modelButton, clo
     assert.equal(icons.size, Object.keys(names).length)
     await page.getByRole('tooltip').waitFor({ state: 'hidden' })
     await screenshot(nav.locator('.ov-settings-links'), 'navigation-' + skin)
+    const panel = page.locator('[data-ov-detection-page]')
+    // Hold only the account read. The settings and actual remaining work must already be visible.
+    // 只延迟账号读取，此时应当可以操作设置，并看到实际还在等待的步骤。
+    let reads = 0
+    let resume
+    const held = new Promise(resolve => { resume = resolve })
+    const accounts = async route => {
+      if (route.request().postDataJSON()?.routesOnly) {
+        reads++
+        await held
+      }
+      await route.continue()
+    }
+    const pattern = '**/api/openvulcan/accounts'
+    await page.route(pattern, accounts)
+    await button(nav, names.detection).click()
+    await panel.locator('.ov-fp-panel').waitFor()
+    if (skin === 'native') {
+      try {
+        await panel.locator('.ov-fp-directory progress[value="2"]').waitFor()
+        await panel.locator('.ov-fp-cache [data-present]').waitFor()
+        assert(await panel.locator('select').first().isEnabled())
+        assert.equal(await panel.locator('[data-waiting=true]').count(), 1)
+        await screenshot(panel, 'detection-preparing')
+      } finally { resume() }
+    } else resume()
+    await panel.locator('.ov-fp-models input').first().waitFor()
+    if (skin === 'native') {
+      await button(nav, names.skills).click()
+      await panel.waitFor({ state: 'detached' })
+      await button(nav, names.detection).click()
+      await panel.locator('.ov-fp-models input').first().waitFor()
+      assert.equal(reads, 1)
+      await button(panel, 'Refresh').click()
+      await panel.locator('button:disabled').filter({ hasText: 'Refresh' }).waitFor({ state: 'hidden' })
+      await panel.locator('.ov-fp-models input').first().waitFor()
+      assert.equal(reads, 2)
+    }
+    await page.unroute(pattern, accounts)
+    await screenshot(panel, 'detection-' + skin)
+    if (skin === 'native') {
+      // Verify the installed host route without authorizing an inference request.
+      // 在真实安装的宿主中检查确认门槛，随后用模拟响应验证界面。
+      const rejected = await page.evaluate(async () => {
+        const response = await fetch('/api/openvulcan/model-detection', {
+          method: 'POST', headers: { 'X-OpenVulcan': '1', 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'start', confirmed: false, provider: 'fixture', model: 'fixture',
+            settings: { count: 1, source: 'auto', timeout: 60 } }),
+        })
+        return response.status
+      })
+      assert.equal(rejected, 400)
+      const requests = []
+      let waiting = true
+      await page.route('**/api/openvulcan/model-detection', async route => {
+        const data = route.request().postDataJSON()
+        if (data.action === 'cache') return route.continue()
+        if (data.action === 'start') requests.push(data)
+        const samples = [294, 301, 302].map((expected, i) => ({
+          state: waiting ? 'streaming' : 'done', expected, received: waiting ? 72 + i * 45 : expected,
+          offsetMs: 35, firstMs: 860, estimated: 213 + i * 125,
+          ...(!waiting && { elapsedMs: 22500 + 3200 * i,
+            usage: { inputTokens: 50, outputTokens: 900, cacheReadTokens: 70, cacheWriteTokens: 10, totalTokens: 1030 } }),
+        }))
+        await route.fulfill({ json: data.action === 'start' ? { id: 'fixture' } : waiting
+          ? { phase: 'sampling', completed: 0, samples, elapsedMs: 8500 } : {
+          phase: 'done', completed: 3, samples, elapsedMs: 28980, result: { decision: 'scored', used: 3, replay: false, confidence: 0.92,
+            candidates: [{ id: 'sample', name: 'Sample model', score: 3.695, probability: 0.92 },
+              { id: 'alternative', name: 'Second candidate', score: 2.316, probability: 0.08 }] },
+        } })
+      })
+      const checks = panel.locator('.ov-fp-models input')
+      await checks.first().check()
+      await checks.nth(1).check()
+      await button(panel, 'Test selected').click()
+      const dialog = page.locator('dialog.ov-fp-dialog')
+      await dialog.locator('.ov-fp-warning').waitFor()
+      assert((await dialog.innerText()).includes('2 × 3 = 6'))
+      assert.equal(requests.length, 0)
+      await screenshot(dialog, 'detection-confirm')
+      await button(dialog, 'Start test').click()
+      await dialog.locator('[data-state=streaming]').nth(2).waitFor()
+      assert.equal(await dialog.locator('progress').count(), 3)
+      assert((await dialog.innerText()).includes('≈213'))
+      await screenshot(dialog, 'detection-streaming')
+      waiting = false
+      await dialog.locator('[data-state=done]').nth(5).waitFor()
+      assert.equal(await dialog.locator('.ov-fp-rank').count(), 4)
+      assert.equal(await dialog.locator('.ov-fp-totals dd').nth(1).textContent(), '6,180')
+      assert((await dialog.innerText()).includes('3.695'))
+      assert.equal(requests.length, 2)
+      assert.equal(new Set(requests.map(r => r.model)).size, 2)
+      assert(requests.every(r => r.confirmed && r.provider === requests[0].provider))
+      assert((await dialog.innerText()).includes('92.0%'))
+      await screenshot(dialog, 'detection-result')
+      await button(dialog.locator('footer'), 'Close').click()
+    }
+    if (skin === 'native') await page.evaluate(() => sessionStorage.setItem('openvulcan-models/panel', 'detection'))
+    await button(nav, 'Models').click()
+    const models = page.locator('.ov-models')
+    await models.locator('.ov-fp-test').first().waitFor()
+    assert.equal(await button(models, names.detection).count(), 0)
+    assert.equal(await models.locator('.ov-fp-panel').count(), 0)
+    await screenshot(models, 'detection-library-' + skin)
+    await models.locator('.ov-fp-test').first().click()
+    const confirm = page.locator('dialog.ov-fp-dialog')
+    await confirm.locator('.ov-fp-warning').waitFor()
+    await screenshot(confirm, 'detection-row-' + skin)
+    if (skin === 'native') await button(confirm, 'Cancel').click()
+    else {
+      await button(confirm, 'Start test').click()
+      await confirm.locator('.ov-fp-rank').first().waitFor()
+      assert.equal(await confirm.locator('.ov-fp-totals dd').first().textContent(), '29.0s')
+      await screenshot(confirm, 'detection-report-' + skin)
+      await button(confirm.locator('footer'), 'Close').click()
+    }
+    const rows = models.locator('.ov-row:has(.ov-fp-test) input.vk-check')
+    await rows.first().check()
+    await rows.nth(1).check()
+    await button(models, 'Test selected').click()
+    await confirm.locator('.ov-fp-warning').waitFor()
+    assert.equal(await confirm.locator('.ov-fp-tags span').count(), 2)
+    await button(confirm, 'Cancel').click()
     await closeSettings(page)
     if (!await row('skills').isVisible()) await button(page, 'Plugins').click()
     if (!await row('skills').isVisible()) await page.getByText(/OpenVulcan/i).first().click()
@@ -70,5 +193,18 @@ export async function checkComponentIcons({ page, home, button, modelButton, clo
       await image.evaluate(async (el, src) => { el.src = src; await el.decode() }, expected)
     }
     await screenshot(row('skills').locator('..'), 'components-' + skin)
+    await row('detection').evaluate(el => el.scrollIntoView({ block: 'center' }))
+    await screenshot(row('detection'), 'component-detection-' + skin)
+    if (skin === 'vulcan-dark') {
+      await row('detection').locator('[role=switch][aria-checked=true]').click()
+      await row('detection').locator('[role=switch][aria-checked=false]').waitFor()
+      await button(sidebar, names.skills).click()
+      await button(nav, names.detection).waitFor({ state: 'detached' })
+      await button(nav, 'Models').click()
+      await models.locator('.ov-catalog-rows').first().waitFor()
+      assert.equal(await button(models, names.detection).count(), 0)
+      assert.equal(await models.locator('.ov-fp-test').count(), 0)
+      await closeSettings(page)
+    }
   }
 }

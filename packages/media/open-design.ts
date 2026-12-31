@@ -1,5 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis'
-import { designBase, designKey, designModels, requireDesignModel } from '../accounts/open-design.ts'
+import { designDirectory } from '../accounts/design-directory.ts'
+import { designBase, designKey, requireDesignModel } from '../accounts/open-design.ts'
 import { boundedJSON, object } from '../extensions/http.ts'
 import { sources } from '../accounts/native.ts'
 import { accountRecords, isolated } from '../accounts/store.ts'
@@ -15,26 +16,27 @@ export const designServices = ['open-design', 'open-design-account'] as const
 
 // Both sign-in methods use one signed specification. Their grants and AI permissions are independent.
 // 两个入口共用规格，凭据权限和 AI 勾选按入口隔离。
-export async function designOffers(ctx: Context, catalog: Pick<Catalog, 'info'>, flags?: Visibility) {
+export async function designOffers(ctx: Context, catalog: Pick<Catalog, 'info'>, flags?: Visibility,
+  index?: import('./local.ts').MediaIndex) {
   const models = catalog.info().providers.find(p => p.id === 'open-design')?.installed?.media?.find(entry => entry.providerId === 'open-design')?.models
   if (!models?.length) return []
-  const services = sources(ctx, catalog).filter(s => s.gateway?.owner === 'open-design' && s.gateway.baseURL === designBase)
+  const services = (index?.all ?? sources(ctx, catalog)).filter(s => s.gateway?.owner === 'open-design' && s.gateway.baseURL === designBase)
   if (!services.length) return []
-  const { rows } = await accountRecords(ctx.credentials, services)
+  const { rows } = index ?? await accountRecords(ctx.credentials, services)
   const result: { provider: string; name: string; model: Model; accounts: Account[]; key: string }[] = []
   for (const source of services) {
     const active = models.filter(m => !flags || flags[mediaKey(source.id, m)] === true)
     if (!active.length) continue
     const profiles = rows.filter(p => p.provider === source.id && p.binding === source.binding && mediaAccountEnabled(ctx, p.id))
     const targets = await Promise.all(profiles.map(async profile => {
-      const grants = await designModels(designKey(await isolated(ctx.credentials, profile).read(profile.id)))
+      const { grants } = await designDirectory(ctx.credentials, profile, models)
       const account: Account = { provider: source.id, name: source.name, account: profile.id, label: profile.label,
         profile, binding: source.binding, source, origin: new URL(designBase).origin, basePath: '/v1/' }
       return { grants, account }
     }))
     for (const model of active) {
       const kind = model.action === 'image_gen' ? 'image' : 'video'
-      const accounts = targets.filter(t => t.grants?.get(model.id) === kind).map(t => t.account)
+      const accounts = targets.filter(t => t.grants?.models.get(model.id) === kind).map(t => t.account)
       result.push({ provider: source.id, name: source.name, model, accounts, key: mediaKey(source.id, model) })
     }
   }

@@ -240,6 +240,10 @@ export async function checkLibrary(page, home) {
   await page.screenshot({ path: join(home, 'catalog-closed.png') })
   await disclosure.click()
   await provider.getByText('GPT-6.3 Astra', { exact: true }).waitFor()
+  // The fixture returns 404 on the first network request. Browsing must leave it untouched.
+  // 首次请求固定返回 404，浏览本地目录不得消耗这次请求。
+  assert.equal(await directory.getByRole('status').filter({ hasText: '404' }).count(), 0)
+  await button(directory, 'Download updates').click()
   await directory.getByRole('status').filter({ hasText: '404' }).waitFor()
   assert.equal(await directory.getByRole('alert').count(), 0)
   await page.screenshot({ path: join(home, 'catalog-missing.png') })

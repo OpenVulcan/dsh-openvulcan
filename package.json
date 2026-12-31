@@ -8,7 +8,8 @@
     "build": "node scripts/build.mjs",
     "check": "tsc --noEmit",
     "test": "node --import tsx --test tests/*.test.ts tests/*.test.mjs",
-    "pack:dsh": "pnpm check && pnpm build && node scripts/pack.mjs",
+    "sync:dubias": "node scripts/sync-dubias.mjs",
+    "pack:dsh": "pnpm sync:dubias && pnpm check && pnpm build && node scripts/pack.mjs",
     "release:dsh": "node scripts/publish-pair.mjs",
     "test:matrix": "node scripts/matrix.mjs"
   },

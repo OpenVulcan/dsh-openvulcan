@@ -12,6 +12,7 @@ export type Snapshot = { updated: number; prices: Price[] }
 export type Choice = { ref: string } | { custom: Rule }
 export type Choices = Record<string, Choice>
 export interface Sample {
+  source?: 'detection'
   time: number; provider: string; model: string; input: number; output: number; read: number; write: number; total: number
   effort?: string; latency?: number; speed?: number; attempt: boolean
 }

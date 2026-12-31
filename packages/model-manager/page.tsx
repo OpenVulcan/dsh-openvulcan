@@ -1,9 +1,12 @@
 import type { Thresholds } from '../core/thresholds.ts'
 import { ThresholdSettings, writeThreshold } from './threshold-settings.tsx'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { detectionEntries, type DetectionLink } from '../detection/client.ts'
+import { TestDialog, type Selection } from '../detection/page.tsx'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { section } from '../core/catalog.ts'
-import { groupsFor, readLibrary, type Directory, type LibraryRow, type ModelLibrary } from '../harness/directory.ts'
+import { groupsFor, type Directory, type LibraryRow, type ModelLibrary } from '../harness/directory.ts'
 import type { MediaNode } from './media-tree.ts'
+import { MediaLoading } from './media-loading.tsx'
 import { EntryMedia, MediaManager } from './media.tsx'
 import { designCredits } from '../media/design-plans.ts'
 import { savedLevel } from './levels.ts'
@@ -36,9 +39,9 @@ import styles from './styles.css'
 
 type Panel = 'thresholds' | 'library' | 'catalog' | 'media' | 'picker' | 'auxiliary'
 interface Props {
+  detection: DetectionLink
   t: Translate
   webText: import('./web-providers.tsx').WebText
-  watchWeb: import('./web-providers.tsx').WebSettings['watch']
   remote: ModelRemote
   schema: SettingsSchema
   lifetime: AbortSignal
@@ -60,7 +63,9 @@ function Chevron({ open }: { open: boolean }) {
   </svg>
 }
 
-export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, workspace }: Props) {
+export function ModelPage({ remote, t, webText, lifetime, schema, workspace, detection }: Props) {
+  const detect = useSyncExternalStore(detection.subscribe, detection.snapshot)
+  const [testing, test] = useState<Selection>()
   const plan = usePlan()
   const [target] = useState(() => workspace.target)
   const initial = target ? { brand: brand(target.service, target.service).id, service: target.service,
@@ -78,6 +83,9 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
     show(next)
     setSaved('')
   }
+  useEffect(() => {
+    if (!detect) test(undefined)
+  }, [detect])
   const browsing = panel !== 'library'
   const [view, setView] = useState<Awaited<ReturnType<typeof readSettings>>>()
   const [profiles, setProfiles] = useState(new Map<string, Profile>())
@@ -107,19 +115,38 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
   const mounted = useRef(false)
   const toolbar = useRef<HTMLElement>(null)
   const generation = useRef(0)
-  const reload = useCallback(async () => {
+  const [reading, setReading] = useState(false)
+  const [preview, setPreview] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
+  const reload = useCallback(async (reuse = false, opening = false) => {
     if (lifetime.aborted || !mounted.current) return
     const request = ++generation.current
+    setReading(true)
     const accountGeneration = workspace.usage.generation()
     try {
-      // Remote service lookup can throw synchronously when Harness replaces the settings context.
-      // 宿主重建设置时，访问失效的服务会同步抛错。两个操作都转成受 Promise.all 监管的任务。
-      const [[next, rows], catalog, available, listing] = await Promise.all([
-        readSettings(remote).then(async state => [state, await readProfiles(remote, state.namespaces)] as const),
-        (async () => remote.models.catalog())(), accounts().catch(() => undefined),
-        readLibrary(lifetime),
+      const [[next, rows], [catalog, listing], available] = await Promise.all([
+        readSettings(remote).then(async state => {
+          if (!lifetime.aborted && request === generation.current) workspace.media.configure(state.namespaces)
+          const profiles = await readProfiles(remote, state.namespaces)
+          // Show the host's existing selection immediately. Do not grant write or
+          // test access from a partial picker view or reuse a login challenge.
+          // 用宿主现有选模数据先显示列表，首屏预览不开放写入、检测或复用登录挑战。
+          if (opening && !lifetime.aborted && request === generation.current) {
+            const saved = workspace.preview?.()
+            if (saved?.directory && saved.info) {
+              setPreview(true)
+              setProfiles(profiles)
+              setView({ ...state, writable: false })
+              setDirectory(saved.directory)
+              setInfo(saved.info)
+            }
+          }
+          return [state, profiles] as const
+        }),
+        workspace.listing.read(remote, lifetime, reuse), accounts().catch(() => undefined),
       ])
       if (lifetime.aborted || request !== generation.current) return
+      setPreview(false)
       setLibrary(listing)
       setInfo(available)
       if (available) workspace.recoverPicker?.(available, accountGeneration)
@@ -131,10 +158,13 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
       setError(catalog.ok ? '' : catalog.error.message)
     } catch (reason) {
       if (!lifetime.aborted && request === generation.current) {
+        setPreview(false)
         setView(undefined)
         setDirectory(undefined)
         setError(String(reason))
       }
+    } finally {
+      if (request === generation.current && !lifetime.aborted) setReading(false)
     }
   }, [remote, lifetime, workspace])
 
@@ -163,29 +193,34 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
     if (lifetime.aborted) return
     mounted.current = true
     let timer: ReturnType<typeof setTimeout> | undefined
-    const refresh = () => {
+    const off = workspace.listing.subscribe(modelsChanged => {
       if (lifetime.aborted || !mounted.current) return
+      generation.current++
+      if (modelsChanged) void refreshPlan('status')
       clearTimeout(timer)
-      timer = setTimeout(() => void reload(), 60)
-    }
-    const off = [
-      remote.$on('settings/document-updated', refresh),
-      remote.$on('llm/adapters-updated', refresh),
-      remote.$on('llm/models-updated', () => {
-        void refreshPlan('status')
-        refresh()
-      }),
-      remote.$on('credentials/record-updated', refresh),
-      remote.$on('credentials/reference-updated', refresh),
-    ]
-    void reload()
+      timer = setTimeout(() => void reload(true), 60)
+    })
+    void reload(true, true)
     return () => {
       mounted.current = false
       generation.current++
       clearTimeout(timer)
-      for (const dispose of off) dispose()
+      off()
     }
-  }, [lifetime, remote, reload, refreshPlan])
+  }, [lifetime, workspace, reload, refreshPlan])
+
+  async function refreshModels() {
+    if (refreshing || busy || reading) return
+    setRefreshing(true)
+    setWriteError('')
+    try {
+      const error = view?.writable && (await accounts({ action: 'refresh-models' })).failed
+      if (error) setWriteError(t('catalogError'))
+      await reload()
+    } catch {
+      setWriteError(t('requestFailed'))
+    } finally { setRefreshing(false) }
+  }
 
   async function write(operation: () => Promise<unknown>, message = '') {
     if (lifetime.aborted || !mounted.current || !view?.writable || busy) return
@@ -206,19 +241,22 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
     } finally { setBusy(false) }
   }
 
-  const managed = info?.accounts.flatMap(row => {
-    const source = info.sources.find(s => s.id === row.provider)
-    if (!row.ready || row.blocked || !source) return []
-    if (row.planModels) return [{ id: row.id, name: source.name, models: row.planModels }]
-    if (!source.managed || !source.models?.length) return []
-    const offered = row.offeredModels && new Set(row.offeredModels)
-    const models = offered ? source.models.filter(m => offered.has(m.id)) : source.models
-    return [{ id: row.id, name: source.name, models: models.map(m => ({ ...m, description: m.id })) }]
-  }) ?? []
-  const groups = directory && view ? groupsFor(directory, [planProvider(plan.status), ...managed], view, library, info) : []
-  const hasPlan = !!(plan.status?.signedIn || plan.status?.registrations.length || plan.status?.problem === 'storage')
-  const configured = configuredGroups(groups, profiles, hasPlan)
-  const allBrands = brandsFor(configured, info, '', caption)
+  const { groups, configured, allBrands } = useMemo(() => {
+    const managed = info?.accounts.flatMap(row => {
+      const source = info.sources.find(s => s.id === row.provider)
+      if (!row.ready || row.blocked || !source) return []
+      if (row.planModels) return [{ id: row.id, name: source.name, models: row.planModels }]
+      if (!source.managed || !source.models?.length) return []
+      const offered = row.offeredModels && new Set(row.offeredModels)
+      const models = offered ? source.models.filter(m => offered.has(m.id)) : source.models
+      return [{ id: row.id, name: source.name, models: models.map(m => ({ ...m, description: m.id })) }]
+    }) ?? []
+    const groups = directory && view ? groupsFor(directory, [planProvider(plan.status), ...managed], view, library, info) : []
+    const hasPlan = !!(plan.status?.signedIn || plan.status?.registrations.length || plan.status?.problem === 'storage')
+    const configured = configuredGroups(groups, profiles, hasPlan)
+    const allBrands = brandsFor(configured, info, '', caption)
+    return { groups, configured, allBrands }
+  }, [directory, view, library, info, profiles, plan.status, t])
   const [sorting, setSorting] = useState<string[]>()
   const visibleBrands = query.trim() ? brandsFor(configured, info, query, caption) : allBrands
   const { brands, order } = providerRail(allBrands, visibleBrands, sorting ?? view?.providerOrder)
@@ -327,6 +365,20 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
     },
   })
   const batch = batchFor('models')
+  const testEntry = useMemo(() => {
+    if (!detect || browsing || preview || !entryId) return
+    const brand = allBrands.find(b => b.id === active?.id)
+    const service = brand?.services.find(s => s.id === entryId)
+    if (!brand || !service) return
+    return detectionEntries([{ ...brand, services: [service] }], t('originalAccount'),
+      view?.reasoningDefaults, directory?.default)[0]
+  }, [detect, browsing, preview, entryId, allBrands, active?.id, t, view, directory])
+  const testable = new Set(testEntry?.routes.flatMap(r => r.targets.map(m => m.model)))
+  if (detect && testEntry) batch.actions = keys => {
+    const ids = accountModels.filter(row => keys.includes(row.key)).map(row => row.id)
+    return <button type="button" disabled={!ids.length || ids.some(id => !testable.has(id))}
+      onClick={() => test({ entry: testEntry, models: ids })}>{detect('batch')}</button>
+  }
   function toggle(row: LibraryRow) {
     return <button type="button" role="switch" className="vk-switch" data-state={row.visible ? 'checked' : 'unchecked'}
       aria-label={row.name} aria-checked={row.visible} title={row.isDefault && row.visible ? t('hideDefault') : t('visibility')}
@@ -335,12 +387,16 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
   }
   return <section className="ov-models vk-ms-page" data-panel={panel} aria-busy={busy} data-openvulcan={section}>
     <style>{styles}</style>
-    <SettingsTabs label={t('nav')} toolbar={toolbar}>
+    <SettingsTabs label={t('nav')} toolbar={toolbar} actions={!browsing && view &&
+      <button type="button" className="ov-refresh-listing" disabled={busy || reading || refreshing} onClick={() => void refreshModels()}>
+        {reading || refreshing ? t('loading') : t('discover')}
+      </button>}>
       {([['library', 'title'], ['picker', 'picker'], ['media', 'mediaManager'],
         ['auxiliary', 'auxiliary'], ['thresholds', 'thresholds'], ['catalog', 'directory']] as const).map(([id, label]) =>
         (id !== 'auxiliary' || auxiliary) && <button key={id} type="button" className="vk-dir-row"
           aria-current={panel === id ? 'page' : undefined} onClick={() => setPanel(id)}>{t(label)}</button>)}
     </SettingsTabs>
+    {detect && testing && <TestDialog {...testing} close={() => test(undefined)} t={detect} />}
     {panel === 'thresholds' && control && <ThresholdSettings t={t} config={control.value as Thresholds}
       disabled={busy || !view?.writable} save={value => void write(() =>
         writeThreshold(remote, control, value ? { op: 'set', path: ['thresholdNodes'], value }
@@ -350,7 +406,7 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
       ns={auxiliary} disabled={busy || !view.writable} write={write} />}
     {panel === 'auxiliary' && control && <UtilityModels t={t} disabled={busy || !view?.writable} revision={control.revision}
       selected={choices?.utilityModels} save={(kind, row) => chooseTarget('utilityModels', kind, row)} />}
-    {panel === 'picker' && view && <PickerView t={t} batch={batch} brands={brandsFor(configured, info, '')} caption={caption}
+    {panel === 'picker' && view && <PickerView t={t} batch={batchFor('models')} brands={brandsFor(configured, info, '')} caption={caption}
       choose={(id, route, account) => {
         setQuery('')
         choose(id, route, account)
@@ -358,7 +414,7 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
       }} toggle={toggle} />}
     {pollFailed && <p role="alert">{t('accountFail')} <button type="button"
       onClick={() => failPoll(false)}>{t('retry')}</button></p>}
-    {panel === 'media' && view && <MediaManager t={t} view={view} busy={busy} reload={reload}
+    {panel === 'media' && view && <MediaManager t={t} media={workspace.media} view={view} busy={busy} reload={reload}
       accounts={choices?.mediaAccountChoices ?? {}} chooseAccount={(key, id) => chooseTarget('mediaAccountChoices', key, id)}
       connect={id => {
         const source = info?.sources.find(s => s.id === id)
@@ -366,7 +422,7 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
         if (source && accountFirst(source)) return () => setDialog({ account: source })
         if (profile) return () => setDialog({ initial: profile })
       }}
-      web={web && { ns: web, watch: watchWeb, text: webText, select: (field, value) => void write(async () => {
+      web={web && { ns: web, registry: workspace.web, text: webText, select: (field, value) => void write(async () => {
         const base = (web.base as Record<string, string> | undefined)?.[field]
         const result = await remote.settings.mutate(web.ns, [!value || base === value
           ? { op: 'unset', path: [field] } : { op: 'set', path: [field], value }], web.revision)
@@ -383,6 +439,7 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
             body: JSON.stringify({ action: 'select-reader', previous, id: value }),
           })
           if (!result.ok) throw new Error(t('requestFailed'))
+          workspace.media.invalidateVoice()
           return
         }
         const base = ns.base as { defaultProvider?: string } | undefined
@@ -393,11 +450,12 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
       })}
       select={(action, key, change) => write(() => selectMedia(remote, view, action, key, change))} />}
     {panel === 'catalog' && <ModelCatalog t={t} />}
-    {(error || writeError || (view && !info)) && <p role="alert">{error || writeError || t('requestFailed')} <button type="button"
+    {(error || writeError || (view && !info && !preview)) && <p role="alert">{error || writeError || t('requestFailed')} <button type="button"
       onClick={() => { setWriteError(''); void reload() }}>{t('retry')}</button></p>}
     {directory?.failures.map(failure => <p role="alert" key={failure.id}>{failure.name} · {failure.message}</p>)}
-    {!view && !error && <p>{t('loading')}</p>}
-    {view && !view.writable && <p>{t('readonly')}</p>}
+    {!view && !error && (panel === 'media' ? <MediaLoading t={t} step="mediaLoadSettings" />
+      : <p role="status">{t('loading')}</p>)}
+    {view && !view.writable && !preview && <p>{t('readonly')}</p>}
     {hiddenDefault && <p role="alert">{t('unavailableDefault')}</p>}
     {saved && !error && !hiddenDefault && <p role="status">{saved}</p>}
     {directory?.default.provider === 'openvulcan-mock' && <p role="alert">{t('retired')}</p>}
@@ -483,8 +541,8 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
           {(entry.id === 'open-design' || entry.id === 'open-design-account') && <p className="ov-design-credits">
             {t('designCredits')} <a href={designCredits} target="_blank" rel="noreferrer">{t('designOffer')} ↗</a>
           </p>}
-          <EntryMedia key={'media:' + entry.id} id={entry.id} t={t} view={view} open={action => setPanel('media', action)} />
-          {!isPlan && base?.id !== 'tavily' && !group.models.length && <p className="ov-missing">{t(info?.accounts.find(a => a.id === group.id)?.listingFailed ? 'catalogError' : 'notConfigured')}</p>}
+          <EntryMedia key={'media:' + entry.id} id={entry.id} t={t} media={workspace.media} open={action => setPanel('media', action)} />
+          {!preview && !isPlan && base?.id !== 'tavily' && !group.models.length && <p className="ov-missing">{t(info?.accounts.find(a => a.id === group.id)?.listingFailed ? 'catalogError' : 'notConfigured')}</p>}
           {entry.routes.some(r => r.group.models.some(m => !m.serviceHidden)) && <ModelTable key={entry.id} t={t} models={accountModels}
             batch={batch} scopeKey={JSON.stringify([group.id, query])}
             scope={entry.routes.length > 1 && <div className="ov-services vk-ms-scope" role="group" aria-label={t('accountScope')}>
@@ -509,6 +567,7 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
             return <div key={row.key} className="ov-item">
               <div className="ov-row vk-mcat-catalog-row" data-selected={picked || undefined}>
                 {checkbox}
+                <div className="ov-fp-route">
                 <button type="button" className="ov-route" aria-expanded={expanded}
                   disabled={!enabled(row)} onClick={() => { setSelected(expanded ? '' : row.key); setSaved('') }}>
                   <span><strong>{row.name}</strong>
@@ -520,6 +579,10 @@ export function ModelPage({ remote, t, webText, watchWeb, lifetime, schema, work
                   <Modalities row={row} t={t} />
                   {enabled(row) && <Chevron open={expanded} />}
                 </button>
+                {detect && testEntry && testable.has(row.id) && <button type="button" className="ov-fp-test"
+                  aria-label={detect('test') + ' · ' + row.name}
+                  onClick={() => test({ entry: testEntry, models: [row.id] })}>{detect('test')}</button>}
+                </div>
                 <small className="ov-model-state" data-enabled={enabled(row)}>
                   {t(row.accountEnabled === false ? 'accountOff' : !row.visible ? 'hidden' : row.available ? 'filterActive' : 'inactive')}
                 </small>

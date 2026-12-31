@@ -10,7 +10,8 @@ import { codexId, goSupplementId, supplementOwners, accountPath, usagePath, plat
 import type { Catalog } from '../model-catalog/runtime.ts'
 import { accountUsage, qwenBinding, UsageLoginRequired } from './usage.ts'
 import { authorizeQwen, queryQwen, qwenKey, QwenGrantExpired, QwenPlanMissing, QwenUsage } from './qianwen.ts'
-import { designKey, designModels } from './open-design.ts'
+import { designDirectory, designMediaModels } from './design-directory.ts'
+import { designGranted } from './open-design.ts'
 import { withLimits } from './services.ts'
 import { accountProfile, linkedNativeStore, nativeAccount, sources, type Source } from './native.ts'
 import { ProviderLogin } from './login.ts'
@@ -23,6 +24,7 @@ interface Mounted {
   profile: Profile
   snapshot: string
   plan?: PlanAccount
+  directory?: ReturnType<typeof nativeAccount>['directory']
   platform?: PlatformLogin
   provider?: Provider
   dispose(): void
@@ -31,7 +33,7 @@ interface Mounted {
 interface PlanRoute { plan: PlanAccount; activate(): void; dispose(): void }
 
 export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row: Profile, firstGrant?: () => Promise<void>) => PlanRoute,
-  flags: () => Visibility) {
+  flags: () => Visibility, primary: PlanAccount) {
   const mounted = new Map<string, Mounted>()
   const nativeSpeed = installCodexSpeed(ctx)
   const pending = new Map<string, { owner: string; route: PlanRoute; timer: NodeJS.Timeout }>()
@@ -89,8 +91,9 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
     }
     const life = new AbortController()
     try {
-      const { adapter, provider, platform } = nativeAccount(ctx, row, source,
-        supplementOwners.get(row.id) === row.provider ? linkedNativeStore(ctx, source) : isolated(store, row), life.signal)
+      const { adapter, provider, platform, directory } = nativeAccount(ctx, row, source,
+        supplementOwners.get(row.id) === row.provider ? linkedNativeStore(ctx, source) : isolated(store, row), life.signal,
+        source.gateway?.owner === 'open-design' ? async () => (await designDirectory(store, row, designMediaModels(catalog))).grants : undefined)
       adapter.providerInfo = () => ({ id: row.id, name: source.name + ' · ' + row.label })
       if (source.managed) {
         const listing = adapter.listModels.bind(adapter)
@@ -101,7 +104,7 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
         }
       }
       const unregister = ctx.llm.registerAdapter([row.id], adapter)
-      mounted.set(row.id, { profile: row, snapshot, provider, platform, dispose() { life.abort(); unregister() } })
+      mounted.set(row.id, { profile: row, snapshot, provider, platform, directory, dispose() { life.abort(); unregister() } })
     } catch (error) { life.abort(); throw error }
   }
 
@@ -257,6 +260,7 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
           return { type: 'api_key', key: value.value }
         })
         if (target.provider === qwenUsage.providerId) await unlinkUsage(target.id)
+        mounted.get(target.id)?.directory?.reset()
         notify(target.id)
         break
       }
@@ -354,11 +358,15 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
         const ready = !!item && (item.plan ? !!item.plan.subject : item.platform
           ? !!(await store.describeRecord(platformKey(row.id))).configured : !!auth)
         const planModels = item?.plan?.models.map(planListing)
-        const design = available.find(s => s.id === row.provider)?.gateway
-        const offered = design?.owner === 'open-design' && ready ? await designModels(designKey(auth)) : undefined
+        // Detection already has the live catalog. Account labels do not require another gateway lookup.
+        // 检测页使用宿主模型目录，读取账号名称时无需再向网关查询模型。
+        const design = body.action === 'status' && body.routesOnly === true ? undefined : available.find(s => s.id === row.provider)?.gateway
+        const snapshot = design?.owner === 'open-design' && ready
+          ? await designDirectory(store, row, designMediaModels(catalog)).catch(() => undefined) : undefined
+        const offered = snapshot?.grants
         return { id: row.id, provider: row.provider, label: row.label, workspaceId: row.workspaceId,
           ...(design?.owner === 'open-design' && {
-            offeredModels: design.models.filter(m => offered?.get(m.id) === 'chat').map(m => m.id),
+            offeredModels: design.models.filter(m => designGranted(offered, m.id, 'chat')).map(m => m.id),
             listingFailed: ready && !offered,
           }),
           ready, blocked: !item, planModels, hasKey: auth?.type === 'api_key' }
@@ -430,6 +438,24 @@ export function installAccounts(ctx: Context, catalog: Catalog, mountPlan: (row:
         try {
           const body = await request.json()
           if (!object(body)) throw new Error('Invalid account operation.')
+          if (body.action === 'refresh-models') {
+            if (!ctx.settings.writable) throw new Error('Read-only profile.')
+            // Do not hold the account command queue during provider I/O.
+            // 人工刷新不占用账号命令队列，其他页面仍能读取本地账号。
+            const sourcesById = new Map(sources(ctx, catalog).map(source => [source.id, source]))
+            const plans = [primary, ...[...mounted.values()].flatMap(item => item.plan ? [item.plan] : [])]
+            const results = await Promise.allSettled([
+              ...[...mounted.values()].flatMap(item => item.directory ? [item.directory.refresh()] : []),
+              ...plans.filter(plan => plan.subject).map(async plan => !(await plan.command('refresh')).problem),
+              ...[...mounted.values()].filter(item => sourcesById.get(item.profile.provider)?.gateway?.owner === 'open-design')
+                .map(async item => {
+                  const result = await designDirectory(store, item.profile, designMediaModels(catalog), true)
+                  if (mounted.get(item.profile.id) === item) notify(item.profile.id)
+                  return !!result.grants && !result.failed
+                }),
+            ])
+            return Response.json({ failed: results.some(r => r.status === 'rejected' || !r.value) }, { headers })
+          }
           return Response.json(await enqueue(body), { headers })
         } catch { return new Response(null, { status: 409, headers }) }
       },

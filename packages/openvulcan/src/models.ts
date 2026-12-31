@@ -1,7 +1,7 @@
 import type {} from '@deepseek-ai/dsh-settings'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 import type { Context } from '@deepseek-ai/cordis'
-import { localRoutes } from '../../media/local.ts'
+import type { MediaProgress } from '../../model-catalog/media-stream.ts'
 import { utilityService } from '../../media/utilities.ts'
 import { mediaSkills } from '../../media/skills.ts'
 import { mediaList, selectedMedia } from '../../media/list.ts'
@@ -27,15 +27,16 @@ export function apply(ctx: Context) {
   const library = installPublication(ctx, id => plans?.service(id) ?? id)
   installDetails(ctx, library, (id, model, signal) => plans?.speeds(id, model, signal))
   let refresh: (() => void) | undefined
-  let listMedia: ((support: boolean) => Promise<MediaProvider[]>) | undefined
-  const catalog = installCatalog(ctx, () => { refresh?.(); plans?.refresh() }, async support => listMedia?.(support) ?? [])
+  let listMedia: ((support: boolean, progress?: MediaProgress) => Promise<MediaProvider[]>) | undefined
+  const catalog = installCatalog(ctx, () => { refresh?.(); plans?.refresh() }, async (support, progress) => listMedia?.(support, progress) ?? [])
   ctx.inject(['credentials', 'settings'], child => {
     child.provide('openvulcanUtilities', utilityService(child, catalog))
   })
   ctx.inject(['credentials', 'settings', 'fs', 'workingDirectory', 'sandboxPolicy'], child => {
     const media = () => catalogMedia(catalog, config.mediaExcluded.get(), config.mediaPreferences.get())
     const { register, invalidate } = child.openvulcanToolbox
-    const providers = async (support: boolean) => mediaProviders(child, catalog, support, await localRoutes(child, catalog))
+    const providers = (support: boolean, progress?: MediaProgress) =>
+      mediaProviders(child, catalog, support, 'configured', progress)
     const available = () => providers(false)
     const hideExternalVision = installCapabilitySkills(child, async action => selectedMedia(child, await available(), action))
     register(child, [mediaList(child, available, hideExternalVision), imageExtension(child, catalog, media), ...minimaxExtensions(child, catalog, media),

@@ -33,6 +33,7 @@ function configured() {
   const env = new Map([['MINIMAX_CN_API_KEY', 'sk-cp-cn-fixture'], ['MINIMAX_API_KEY', 'global-key']])
   const profile: Record<string, unknown> = {}
   const ctx = {
+    get: () => undefined,
     llm: {
       listConfigurableProviders: () => [
         {

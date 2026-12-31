@@ -1,4 +1,5 @@
-import { designKey, designModels, requireDesignModel } from './open-design.ts'
+import { deepSeekDirectory } from './deepseek-directory.ts'
+import { designKey, designGrants, designGranted, type DesignGrants } from './open-design.ts'
 import { createHash } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import { credentialKey, credentialRef, isCredentialRefName } from '@deepseek-ai/dsh-credentials'
@@ -9,7 +10,7 @@ import { APP_IDENTITY, LlmError, resolveImageAttachmentAccess } from '@deepseek-
 import { getOrCreateAnonymousUserId } from '@deepseek-ai/dsh-anonymous-user-id'
 import { launchEnvironmentOf } from '@deepseek-ai/dsh-launch-environment'
 import { DeepSeekAdapter, catalogModelInfo, isBuiltInCatalog, modelListingURL, PUBLIC_BASE_URL,
-  refuseListedModel, requestModelListing, resolveAdapterOptions, resolveListedCatalog, ModelListingCache,
+  refuseListedModel, resolveAdapterOptions, resolveListedCatalog,
   resolveListingTiming, type ModelOverride, type ModelListingOptions, type Options, type ListingView } from '@deepseek-ai/dsh-llm-deepseek'
 import { object } from '../provider-chatgpt/protocol.ts'
 import { planId, planName } from '../provider-chatgpt/contracts.ts'
@@ -181,7 +182,8 @@ export function accountProfile(source: Source) {
   return resolved
 }
 
-export function nativeAccount(ctx: Context, row: Profile, source: Source, store: CredentialStore, signal: AbortSignal) {
+export function nativeAccount(ctx: Context, row: Profile, source: Source, store: CredentialStore, signal: AbortSignal,
+  recorded?: () => Promise<DesignGrants | undefined>) {
   if (source.gateway?.owner === studioId) {
     const endpoint = studioOrigin(row.workspaceId)
     source = { ...source, endpoint, gateway: { ...source.gateway, baseURL: endpoint + studioPath } }
@@ -200,7 +202,11 @@ export function nativeAccount(ctx: Context, row: Profile, source: Source, store:
     const connection = resolveAdapterOptions(config)
     const origin = new URL(connection.baseURL).origin
     const changed = () => { if (!signal.aborted) ctx.emit('llm/models-updated', id) }
-    const platform = row.provider === platformId ? new PlatformLogin(ctx.credentials, id, signal, changed) : undefined
+    let cache: ReturnType<typeof deepSeekDirectory> | undefined
+    const platform = row.provider === platformId ? new PlatformLogin(ctx.credentials, id, signal, () => {
+      cache?.reset()
+      changed()
+    }) : undefined
     const credential = async (url: string) => {
       signal.throwIfAborted()
       if (new URL(url).origin !== origin) throw new Error('DeepSeek account destination changed.')
@@ -219,9 +225,7 @@ export function nativeAccount(ctx: Context, row: Profile, source: Source, store:
     }
     const follow = origin === new URL(PUBLIC_BASE_URL).origin && isBuiltInCatalog(connection.models)
     const settings = follow ? { url: modelListingURL(connection.baseURL), ...resolveListingTiming(config, id) } : undefined
-    const cache = new ModelListingCache({ settings: () => settings, credential, changed, now: Date.now,
-      load: requestModelListing, info() {}, warn() { ctx.logger.warn('Cannot refresh DeepSeek model catalog.') } })
-    signal.addEventListener('abort', () => { void cache.dispose() }, { once: true })
+    if (settings) cache = deepSeekDirectory(ctx, row, settings, credential, signal, changed, source.legacyBinding)
     const overrides = Object.fromEntries(Object.entries(config.modelOverrides ?? {}).map(([key, override]) =>
       [key, Object.fromEntries(Object.entries(override).filter(([, value]) => value !== undefined &&
         (!Array.isArray(value) || value.length)))]))
@@ -232,11 +236,15 @@ export function nativeAccount(ctx: Context, row: Profile, source: Source, store:
     }
     const adapter = new DeepSeekAdapter({
       providerName: displayName,
-      options: () => resolve(settings ? cache.current() : undefined),
-      connect: async request => resolve(settings && await cache.view(settings, request)),
+      options: () => resolve(cache?.current()),
+      connect: async request => {
+        const view = await cache?.view()
+        request?.throwIfAborted()
+        return resolve(view)
+      },
       admit: (active, model) => refuseListedModel(model, active.catalog?.refusals.get(model)),
       discoverModels: async provider => {
-        const view = settings && await cache.view(settings)
+        const view = await cache?.view()
         if (view && !view.authenticated) return []
         const { catalog } = resolve(view)
         return (catalog?.offered ?? connection.models).map(model => catalogModelInfo(provider, model, catalog?.badges.get(model.id)))
@@ -247,7 +255,7 @@ export function nativeAccount(ctx: Context, row: Profile, source: Source, store:
       ...attachmentOptions(ctx),
       prepareExtensions: async () => ({ fields: {}, accept: async () => {} }),
     })
-    return { adapter, provider: undefined, platform }
+    return { adapter, provider: undefined, platform, directory: cache }
   }
 
   // Compile under the original id to retain the exact protocol, model overrides
@@ -280,26 +288,29 @@ export function nativeAccount(ctx: Context, row: Profile, source: Source, store:
     ...attachmentOptions(ctx),
   })
   if (source.gateway?.owner === 'open-design') {
+    const listing = async () => recorded ? recorded() : designGrants(designKey(await requireCredential()))
     const list = adapter.listModels.bind(adapter)
     const resolve = adapter.resolveModel.bind(adapter)
     const prepare = adapter.prepareCall.bind(adapter)
     adapter.listModels = async provider => {
       const offered = await list(provider)
       if (!offered.length) return []
-      const grants = await designModels(designKey(await requireCredential()))
+      const grants = await listing()
       signal.throwIfAborted()
-      return offered.filter(model => grants?.get(model.id) === 'chat')
+      return offered.filter(model => grants?.models.get(model.id) === 'chat')
     }
-    const admit = async (model: string) => {
-      await requireDesignModel(designKey(await requireCredential()), model, 'chat')
+    const admit = async (model: string, executing = false) => {
+      const grants = executing ? await designGrants(designKey(await requireCredential())) : await listing()
       signal.throwIfAborted()
+      if (!grants || !designGranted(grants, model, 'chat')) throw new Error('OpenDesign model unavailable for this account.')
+      return grants
     }
     adapter.resolveModel = async (provider, model, stop) => {
       await admit(model)
       return resolve(provider, model, stop)
     }
     adapter.prepareCall = async (provider, model, stop) => {
-      await admit(model)
+      await admit(model, true)
       return prepare(provider, model, stop)
     }
   }

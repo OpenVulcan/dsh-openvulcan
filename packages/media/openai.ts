@@ -1,19 +1,19 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { mediaAccountChoice, openAIBaseURL, openAIKey, openAIProfile } from './access.ts'
-import { apiKey, mediaAccounts } from './local.ts'
+import { apiKey, mediaAccounts, type MediaIndex } from './local.ts'
 
 // Both account types must still belong to the official route. Disabling the original
 // credential does not disable separately registered accounts.
 // 两种账号都必须绑定官方线路，关闭原有凭据不影响独立账号。
-async function officialAccounts(ctx: Context) {
+async function officialAccounts(ctx: Context, index?: MediaIndex) {
   if (!openAIProfile(ctx)) return []
-  return (await mediaAccounts(ctx, undefined, 'openai'))
+  return (await mediaAccounts(ctx, undefined, 'openai', index))
     .filter(row => row.origin + row.basePath === openAIBaseURL + '/')
 }
 
-export async function openAIAccounts(ctx: Context) {
+export async function openAIAccounts(ctx: Context, index?: MediaIndex) {
   try {
-    return (await officialAccounts(ctx)).map(({ account, label }) => ({ account, label }))
+    return (await officialAccounts(ctx, index)).map(({ account, label }) => ({ account, label }))
   } catch {
     return []
   }

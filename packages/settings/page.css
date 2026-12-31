@@ -141,8 +141,8 @@ html[data-platform="darwin"] [data-ov-settings] > nav {
 [data-ov-settings-section="agent-presets"] [data-slot="settings.section"] > [data-slot-item] > section > div:first-child > h2:first-child,
 [data-ov-settings-section="remote-connection"] [data-slot="settings.remoteConnection.content"] > section > h2:first-child { display: none; }
 .ov-settings-heading h1 { margin: 0; font-size: 22px; font-weight: 600; line-height: 1.4; }
-:is([data-ov-settings-section="models"], [data-ov-settings-section="openvulcan-environment"], [data-ov-settings-section="openvulcan-skills"], [data-ov-settings-section="openvulcan-project-groups"], [data-ov-settings-section="openvulcan-usage"], [data-ov-settings-section="openvulcan-archive"]) .ov-settings-body { max-width: 1320px; padding-inline: 24px; }
-:is([data-ov-settings-section="models"], [data-ov-settings-section="openvulcan-environment"], [data-ov-settings-section="openvulcan-skills"], [data-ov-settings-section="openvulcan-project-groups"], [data-ov-settings-section="openvulcan-usage"], [data-ov-settings-section="openvulcan-archive"]) .ov-settings-heading { margin-bottom: 12px; }
+:is([data-ov-settings-section="models"], [data-ov-settings-section="openvulcan-environment"], [data-ov-settings-section="openvulcan-skills"], [data-ov-settings-section="openvulcan-project-groups"], [data-ov-settings-section="openvulcan-usage"], [data-ov-settings-section="openvulcan-detection"], [data-ov-settings-section="openvulcan-archive"]) .ov-settings-body { max-width: 1320px; padding-inline: 24px; }
+:is([data-ov-settings-section="models"], [data-ov-settings-section="openvulcan-environment"], [data-ov-settings-section="openvulcan-skills"], [data-ov-settings-section="openvulcan-project-groups"], [data-ov-settings-section="openvulcan-usage"], [data-ov-settings-section="openvulcan-detection"], [data-ov-settings-section="openvulcan-archive"]) .ov-settings-heading { margin-bottom: 12px; }
 [data-ov-settings] .ov-toolbar { background: var(--dsw-alias-bg-base); }
 
 @media (max-width: 760px) {

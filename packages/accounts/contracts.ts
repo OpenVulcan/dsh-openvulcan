@@ -84,6 +84,9 @@ export interface Quota {
     expires?: number
   }[]
 }
+export const directInputs = ['audio', 'file', 'video'] as const
+export type DirectInput = typeof directInputs[number]
+
 export interface AccountRow {
   id: string
   provider: string

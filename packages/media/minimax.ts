@@ -48,9 +48,11 @@ export function mediaSpecs(
   )
 }
 
-function route(ctx: Context, providerId: string) {
+type MediaIndex = import('./local.ts').MediaIndex
+
+function route(ctx: Context, providerId: string, index?: MediaIndex) {
   if (!Object.hasOwn(origins, providerId)) throw new Error('Unknown MiniMax region.')
-  const source = sources(ctx).find((source) => source.id === providerId)
+  const source = (index?.all ?? sources(ctx)).find(source => !source.managed && source.id === providerId)
   const origin = origins[providerId as MiniMaxProvider]
   if (
     !source ||
@@ -108,8 +110,9 @@ export async function miniMaxSubscription(ctx: Context, providerId: string, acco
 
 type MediaAccount = { account: string; label: string; billing?: 'plan' | 'api' }
 
-export async function miniMaxAvailableAccounts(ctx: Context, providerId: string, action?: MiniMaxAction, model?: string) {
-  const source = route(ctx, providerId)
+export async function miniMaxAvailableAccounts(ctx: Context, providerId: string, action?: MiniMaxAction, model?: string,
+  index?: MediaIndex) {
+  const source = route(ctx, providerId, index)
   const result: MediaAccount[] = []
   const add = (account: string, label: string, plan: boolean) => {
     result.push({ account, label, ...(action === 'video_gen' && { billing: plan ? 'plan' : 'api' }) })
@@ -128,7 +131,7 @@ export async function miniMaxAvailableAccounts(ctx: Context, providerId: string,
       if (eligibleKey(key, action, model)) add(providerId, source.name, isPlanKey(key))
     }
   }
-  const { rows, names } = await accountRecords(ctx.credentials, [source])
+  const { rows, names } = index ?? await accountRecords(ctx.credentials, [source])
   const label = names.get(providerId)
   if (label && result[0]) result[0].label = label
   for (const row of rows.filter((row) => row.provider === providerId && row.binding === source.binding)) {
@@ -149,7 +152,7 @@ export async function miniMaxAvailableAccounts(ctx: Context, providerId: string,
 
 // Share per-model eligibility across settings, discovery and the execution tool.
 // 设置、技能查询和执行工具共用同一套模型与账号匹配规则。
-export async function miniMaxOffers<T extends MediaSpec>(ctx: Context, provider: string, specs: T[]) {
+export async function miniMaxOffers<T extends MediaSpec>(ctx: Context, provider: string, specs: T[], index?: MediaIndex) {
   const groups = new Map<string, Promise<MediaAccount[]>>()
   return Promise.all(specs.map(async model => {
     const { action, id } = model
@@ -159,7 +162,7 @@ export async function miniMaxOffers<T extends MediaSpec>(ctx: Context, provider:
     }
     const shared = planVideo(action, id)
     const group = shared ? id : action
-    if (!groups.has(group)) groups.set(group, miniMaxAvailableAccounts(ctx, provider, action, id).catch(() => []))
+    if (!groups.has(group)) groups.set(group, miniMaxAvailableAccounts(ctx, provider, action, id, index).catch(() => []))
     const accounts = await groups.get(group)!
     const kinds = new Set(accounts.map(a => a.billing))
     const billing = !shared ? model.billing : kinds.size === 1 ? accounts[0]!.billing! : 'both' as const

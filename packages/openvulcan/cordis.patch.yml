@@ -13,6 +13,8 @@
         contextWindows: {}
     - id: openvulcan-model-manager
       name: '@openvulcan/dsh-openvulcan/models'
+    - id: openvulcan-detection
+      name: '@openvulcan/dsh-openvulcan/detection'
     - id: openvulcan-environment
       name: '@openvulcan/dsh-openvulcan/environment'
     - id: openvulcan-project-groups

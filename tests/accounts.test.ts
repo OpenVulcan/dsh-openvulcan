@@ -3,6 +3,9 @@ import { test } from 'node:test'
 import { credentialKey, type CredentialKey, type CredentialProvider, type CredentialRecord } from '@deepseek-ai/dsh-credentials'
 import type { Provider } from '@earendil-works/pi-ai'
 import { localAuth, ProviderLogin } from '../packages/accounts/login.ts'
+import type { Context } from '@deepseek-ai/cordis'
+import { designDirectory } from '../packages/accounts/design-directory.ts'
+import { deepSeekDirectory } from '../packages/accounts/deepseek-directory.ts'
 import { PlatformLogin, platformKey } from '../packages/accounts/deepseek.ts'
 import { accountRecords, add, isolated, label, newProfile, planKey, remove, rename, saveNew, setOriginalName } from '../packages/accounts/store.ts'
 import { planId } from '../packages/provider-chatgpt/contracts.ts'
@@ -374,4 +377,92 @@ test('DeepSeek platform logins release only their own grant to the official orig
   assert.equal(second?.revoked.aborted, false)
   assert.deepEqual(data.get(main), grant('main'))
   assert.deepEqual(data.get(platformKey('two')), grant('second'))
+})
+
+test('OpenDesign records survive cache expiry and rename, never cross credentials', async t => {
+  const { store } = memory()
+  const row = await add(store, 'open-design', 'binding', 'Design', { type: 'api_key', key: 'design-fixture' })
+  const read = (profile: typeof row, refresh = false) => designDirectory(store, profile, [], refresh)
+  let requests = 0
+  t.mock.method(globalThis, 'fetch', async () => {
+    if (++requests > 1) throw new Error('offline')
+    return Response.json({ data: [{ id: 'm', kind: 'chat', enabled: true,
+      architecture: { input_modalities: ['text', 'audio'] } }] })
+  })
+  assert.equal((await read(row)).grants?.models.get('m'), 'chat')
+  const renamed = await rename(store, row, 'Renamed')
+  const later = Date.now() + 86_400_000
+  t.mock.method(Date, 'now', () => later)
+  const saved = (await read(renamed)).grants
+  assert(saved && saved.withoutImage.has('m'))
+  assert(saved.inputs.get('m')?.includes('audio'))
+  assert.equal(requests, 1)
+  assert.equal((await read(renamed, true)).failed, true)
+  assert((await read(renamed)).grants?.models.has('m'))
+  assert.equal(requests, 2)
+  await isolated(store, renamed).modify(row.id, async () => ({ type: 'api_key', key: 'design-new-fixture' }))
+  assert.equal((await read(renamed)).grants, undefined)
+  assert.equal((await read(renamed)).grants, undefined)
+  assert.equal(requests, 3)
+})
+
+test('DeepSeek additional accounts share discovery and keep the last successful directory offline', async t => {
+  const { store } = memory()
+  const ctx = { credentials: store, logger: { warn() {} } } as unknown as Context
+  const row = await add(store, 'deepseek', 'binding', 'Example', { type: 'api_key', key: 'fixture' })
+  let requests = 0
+  let offline = false
+  t.mock.method(globalThis, 'fetch', async () => {
+    requests++
+    if (offline) throw new Error('offline')
+    return Response.json({ data: [{ id: 'model-' + requests }] })
+  })
+  const signal = new AbortController().signal
+  const start = () => deepSeekDirectory(ctx, row, { url: 'https://example.invalid/models', timeoutMs: 1000 },
+    async () => ({ headers: {}, revoked: signal }), signal, () => {})
+  const cache = start()
+  const list = async (c = cache) => (await c.view())?.listing?.entries.map(e => e.id)
+  assert.deepEqual(await Promise.all([list(), list()]), [['model-1'], ['model-1']])
+  offline = true
+  assert.deepEqual(await list(start()), ['model-1'])
+  assert.equal(requests, 1)
+  assert.equal(await cache.refresh(), false)
+  assert.deepEqual(await list(start()), ['model-1'])
+  assert.equal(requests, 2)
+  offline = false
+  assert(await cache.refresh())
+  assert.deepEqual(await list(start()), ['model-3'])
+  assert.equal(requests, 3)
+})
+
+test('a late DeepSeek response cannot replace the listing for a new credential or revive a removed account', async t => {
+  const { store } = memory()
+  const ctx = { credentials: store, logger: { warn() {} } } as unknown as Context
+  const previous = await add(store, 'deepseek', 'legacy', 'Example', { type: 'api_key', key: 'old' })
+  const row = { ...previous, binding: 'current' }
+  let begin!: () => void
+  let complete!: (value: Response) => void
+  const started = new Promise<void>(resolve => { begin = resolve })
+  const reply = new Promise<Response>(resolve => { complete = resolve })
+  let requests = 0
+  t.mock.method(globalThis, 'fetch', async () => {
+    if (++requests === 1) { begin(); return reply }
+    return Response.json({ data: [{ id: 'new-model' }] })
+  })
+  const signal = new AbortController().signal
+  const start = () => deepSeekDirectory(ctx, row, { url: 'https://example.invalid/models', timeoutMs: 2000 },
+    async () => ({ headers: {}, revoked: signal }), signal, () => {}, previous.binding)
+  const directory = start()
+  const first = directory.view()
+  await started
+  await isolated(store, row).modify(row.id, async () => ({ type: 'api_key', key: 'new' }))
+  directory.reset()
+  assert.equal((await directory.view())?.listing?.entries[0]?.id, 'new-model')
+  complete(Response.json({ data: [{ id: 'old-model' }] }))
+  await first
+  assert.equal((await start().view())?.listing?.entries[0]?.id, 'new-model')
+  assert.equal(requests, 2)
+  await remove(store, row.id)
+  await assert.rejects(directory.refresh())
+  assert.equal((await accountRecords(store, [])).rows.length, 0)
 })

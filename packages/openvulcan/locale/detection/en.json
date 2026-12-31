@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Model fingerprint detection",
+    "description": "Compares number patterns in model replies with the Dubias reference bank. Requests use the selected account. Scoring runs locally. Dubias · MIT."
+  }
+}

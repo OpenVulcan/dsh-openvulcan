@@ -12,9 +12,8 @@ import type { MediaProvider } from '../media/catalog.ts'
 import { planId } from '../provider-chatgpt/contracts.ts'
 import { Catalog, type Index, type Snapshot } from './runtime.ts'
 import seed from './builtin.json' with { type: 'json' }
+import { mediaStream, type MediaProgress } from './media-stream.ts'
 import { catalogPath, maxImportBytes } from './routes.ts'
-
-const refreshInterval = 6 * 60 * 60 * 1000
 
 // Settings projects only volatile fields. The reader's provider and the recognizer's
 // automatic order are composition settings, owned by Harness.
@@ -45,7 +44,7 @@ async function selectReader(ctx: Context, previous: unknown, id: unknown) {
   })
 }
 
-export function installCatalog(ctx: Context, onChange: () => void, media: (support: boolean) => Promise<MediaProvider[]>) {
+export function installCatalog(ctx: Context, onChange: () => void, media: (support: boolean, progress?: MediaProgress) => Promise<MediaProvider[]>) {
   const home = resolve(process.env.DSH_HOME || join(homedir(), '.dsh'))
   let active = true
   const catalog = new Catalog(home, seed.publicKey, seed.index as Index, seed.documents, () => {
@@ -53,16 +52,10 @@ export function installCatalog(ctx: Context, onChange: () => void, media: (suppo
     ctx.emit('llm/models-updated', planId)
     onChange()
   })
-  // Schedule from completion so a slow registry never leaves a backlog of refreshes.
-  // 完成后再计时，避免网络缓慢时积压刷新。手动更新仍使用清单自身的串行队列。
-  let timer: NodeJS.Timeout | undefined
-  const refresh = async () => {
-    try { await catalog.sync() }
-    catch { if (active) ctx.logger.warn('Could not refresh the signed model catalog.') }
-    if (active) timer = setTimeout(refresh, refreshInterval).unref()
-  }
-  ctx.effect(() => () => { active = false; clearTimeout(timer) }, 'OpenVulcan catalog')
-  void refresh()
+  // Opening the host restores signed files locally. Only explicit update/install actions contact npm.
+  // 启动只恢复已验签的本地清单，仅用户更新或安装时访问 npm。
+  ctx.effect(() => () => { active = false }, 'OpenVulcan catalog')
+  const restored = catalog.restore().catch(() => { if (active) ctx.logger.warn('Could not restore the signed model catalog.') })
   ctx.inject(['connection', 'settings', 'credentials', 'configEditor'], child => {
     child.effect(() => child.connection.fetch.register({
       path: catalogPath, methods: ['POST'], requestBody: 'buffered',
@@ -93,8 +86,15 @@ export function installCatalog(ctx: Context, onChange: () => void, media: (suppo
             return Response.json(response, { headers: { 'Cache-Control': 'no-store' } })
           }
           if (body.action === 'media') {
-            await catalog.restore()
-            return Response.json(await media(body.support === true), { headers: { 'Cache-Control': 'no-store' } })
+            const load = async (progress?: MediaProgress) => {
+              progress?.('mediaLoadCatalog')
+              await restored
+              if (body.refresh === true) await catalog.restore()
+              request.signal.throwIfAborted()
+              return media(body.support === true, progress)
+            }
+            if (body.stream === true) return mediaStream(load)
+            return Response.json(await load(), { headers: { 'Cache-Control': 'no-store' } })
           }
           if (body.action === 'status') await catalog.restore()
           else if (body.action === 'update') await catalog.sync()

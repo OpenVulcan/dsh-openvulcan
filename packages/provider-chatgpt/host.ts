@@ -40,7 +40,7 @@ export function installPlan(ctx: Context, flags: () => Visibility, windows: () =
     let unregister: (() => void) | undefined
     return { plan, activate() { unregister = ctx.llm.registerAdapter([row.id], secondary) },
       dispose() { plan.dispose(); unregister?.() } }
-  }, flags)
+  }, flags, account)
   installPressure(ctx, other.service)
   installInline(ctx, id => (id === planId ? account : other.lookup(id))?.subject)
   ctx.llm.registerAdapter([planId], adapter)
@@ -69,12 +69,9 @@ export function installPlan(ctx: Context, flags: () => Visibility, windows: () =
       }))
     }
   })
-  function refresh() {
-    other.refresh()
-    for (const plan of [account, ...other.plans()]) {
-      if (plan.subject) void plan.command('refresh').catch(() => ctx.logger.warn('ChatGPT catalog refresh unavailable.'))
-    }
-  }
+  // Reproject the saved account lists when local definitions change.
+  // 本地定义变更时重新匹配已记录的账号清单，不重新登录或访问供应商。
+  const refresh = other.refresh
   return { refresh, service: other.service, async speeds(id: string, model: string, signal: AbortSignal) {
     const current = id === planId ? account : other.lookup(id)
     if (!current) return other.speeds(id, model, signal)

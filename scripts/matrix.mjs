@@ -1037,7 +1037,7 @@ async function check(version, browser) {
   const installed = config()
   assert(installed.includes(runtimeName))
   assert(installed.includes('documentsDirectory:') && installed.includes(path.basename(run)))
-  for (const file of ['lib/client.js', 'lib/index.js', 'lib/theme.js', 'lib/models.js', 'lib/environment.js', 'lib/project-groups.js', 'lib/usage.js', 'lib/archive.js', 'lib/notifications.js', 'lib/skills.js', 'lib/node-worker.mjs', 'lib/python-worker.py']) {
+  for (const file of ['lib/client.js', 'lib/index.js', 'lib/theme.js', 'lib/models.js', 'lib/detection.js', 'lib/detection-worker.mjs', 'lib/dubias.mjs', 'lib/dubias.json', 'lib/environment.js', 'lib/project-groups.js', 'lib/usage.js', 'lib/archive.js', 'lib/notifications.js', 'lib/skills.js', 'lib/node-worker.mjs', 'lib/python-worker.py']) {
     assert.deepEqual(readFileSync(path.join(home, 'profiles/web/node_modules', manifest.name, 'node_modules', runtimeName, file)),
       readFileSync(path.join('packages/openvulcan', file)))
   }
@@ -1078,9 +1078,6 @@ async function check(version, browser) {
     await checkComponents(page)
     await closeSettings(page)
   })
-  // Each activation checks the catalog. Use a fresh host for the fixture
-  // that returns 404 only for its first check.
-  // 每次重新启用都会检查清单，首个请求返回 404 的用例需要独立的宿主进程。
   await web(browser, async page => {
     await modelButton(page).waitFor({ timeout: 35000 })
     await settings(page)

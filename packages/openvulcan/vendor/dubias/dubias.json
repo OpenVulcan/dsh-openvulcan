@@ -1,0 +1,9 @@
+{
+  "repository": "https://github.com/Ikaleio/dubias.git",
+  "commit": "a83878c97a1f4a99168e02ad1b4f760ea99dde1e",
+  "files": {
+    "dubias.mjs": "7b0f776f76bdfd6b7b836ce1e7b9e4f4a2402d8527410ab08c2e1bacad0c658c",
+    "dubias-LICENSE.txt": "238afb57e498990742f84b9ce6167b4e256ac06104a9938ce953bc41c14bea51",
+    "fzstd-LICENSE.txt": "62249119bb7df6e54300f37a37145c26a6d4420410aac8881a119c5b427cf751"
+  }
+}

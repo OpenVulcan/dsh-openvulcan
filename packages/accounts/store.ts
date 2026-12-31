@@ -34,12 +34,13 @@ function saved(id: string, record: CredentialRecord | undefined) {
   if (version !== 1 || typeof provider !== 'string' || !provider || typeof binding !== 'string' ||
     (auth !== undefined && (!object(auth) || (auth.type !== 'api_key' && auth.type !== 'oauth')))) throw new Error('Invalid account.')
   const workspace = provider === studioId ? { workspaceId: studioWorkspace(record.payload.workspaceId) } : {}
-  return { profile: { id, provider, binding, label: label(name), ...workspace }, auth: auth as Credential | undefined }
+  return { profile: { id, provider, binding, label: label(name), ...workspace }, auth: auth as Credential | undefined, listing: record.payload.listing }
 }
 
-function pack(row: Profile, auth?: Credential): CredentialRecord {
+function pack(row: Profile, auth?: Credential, listing?: unknown): CredentialRecord {
   return { kind: 'grant', payload: { version: 1, name: row.label, provider: row.provider, binding: row.binding,
     ...(row.provider === studioId && { workspaceId: studioWorkspace(row.workspaceId) }),
+    ...(listing !== undefined && { listing: JSON.parse(JSON.stringify(listing)) }),
     ...(auth && { auth: JSON.parse(JSON.stringify(auth)) }) } }
 }
 
@@ -118,8 +119,29 @@ export async function saveNew(store: Store, row: Profile, auth?: Credential, sig
 
 export async function rename(store: Store, row: Profile, name: unknown) {
   const next = { ...row, label: label(name) }
-  await store.modifyRecord(key(row.id), async prior => pack(next, saved(row.id, prior).auth))
+  await store.modifyRecord(key(row.id), async prior => {
+    const { auth, listing } = saved(row.id, prior)
+    return pack(next, auth, listing)
+  })
   return next
+}
+
+// Renaming keeps the directory. Credential replacement and sign-out discard it.
+// 改名保留目录，替换凭据和退出登录时清除目录。
+export async function accountListing(store: Store, row: Profile, legacyBinding?: string) {
+  const id = key(row.id)
+  const snapshot = saved(row.id, await store.readRecord(id))
+  if (snapshot.profile.provider !== row.provider ||
+      (snapshot.profile.binding !== row.binding && snapshot.profile.binding !== legacyBinding)) throw new Error('Account changed.')
+  return { auth: snapshot.auth, listing: snapshot.listing, async save(listing: unknown) {
+    await store.modifyRecord(id, async record => {
+      const current = saved(row.id, record)
+      if (current.profile.binding !== snapshot.profile.binding || current.profile.provider !== row.provider ||
+          JSON.stringify(current.auth) !== JSON.stringify(snapshot.auth) ||
+          JSON.stringify(current.listing) !== JSON.stringify(snapshot.listing)) throw new Error('Account changed.')
+      return pack(current.profile, current.auth, listing)
+    })
+  } }
 }
 
 export async function remove(store: Store, id: string) {

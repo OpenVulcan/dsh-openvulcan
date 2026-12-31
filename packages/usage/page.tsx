@@ -48,7 +48,8 @@ function Details({ rows, t, fx, sum }: Text & { rows: Row[]; fx: Exchange; sum: 
         <tbody>{mode==='recent' ? rows.slice(start,start+limit).map((r,i)=><tr key={start+i} onClick={()=>detail(r)}>
           <td><button className="ou-link" title={local(r.time)}>{new Date(r.time).toLocaleTimeString(undefined,{hour12:false})}</button>
             <small>{dayKey(new Date(r.time))}{r.attempt?' · '+t('attempt'):''}</small></td>
-          <td><Brand route={r} t={t}/></td><td>{account(r,t)}</td><td><b>{r.model || t('unknown')}</b></td>
+          <td><Brand route={r} t={t}/></td><td>{account(r,t)}</td><td><b>{r.model || t('unknown')}</b>
+            {r.source === 'detection' && <> <span className="ou-tag">{t('detection')}</span></>}</td>
           <td>{r.effort || '—'}</td><td title={tierName(r,t)}>{r.cost==null?t('none'):money(r.cost,fx)}</td>
           {numbers.map(n=><td key={n} title={r[n].toLocaleString()}>{compact(r[n])}</td>)}
           <td title={r.total.toLocaleString()}>{compact(r.total)}</td>
@@ -66,6 +67,7 @@ function Details({ rows, t, fx, sum }: Text & { rows: Row[]; fx: Exchange; sum: 
       <div className="ou-line"><Brand route={current} t={t}/> {account(current,t)} · <b>{current.model || t('unknown')}</b></div>
       <dl>
         <dt>{t('time')}</dt><dd>{local(current.time)}</dd>
+        <dt>{t('requestSource')}</dt><dd>{t(current.source ?? 'session')}</dd>
         <dt>{t('service')}</dt><dd>{current.entry || '—'}</dd>
         <dt>{t('reference')}</dt><dd>{isPrice(current.rule)?source(current.rule)+' · '+current.rule.id:current.rule?t('own'):t('none')}</dd>
         <dt>{t('rule')}</dt><dd>{tierName(current,t)}</dd>
@@ -89,6 +91,7 @@ function Overview({ result, t, match, active, invalidMatches }: Text & {
   const now = new Date()
   const [from, since] = useState(dayKey(offsetDay(now,-6)))
   const [to, until] = useState(dayKey(now))
+  const [origin, setOrigin] = useState('')
   const [provider, select] = useState('')
   const [who, choose] = useState('')
   const [model, pick] = useState('')
@@ -106,9 +109,10 @@ function Overview({ result, t, match, active, invalidMatches }: Text & {
     else if (model && !models.includes(model)) pick('')
   }, [result,provider,who,model])
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
-  const filtered = useMemo(()=>!provider && !who && !model ? result.rows :
-    result.rows.filter(r=>(!provider || provider===r.family.id) && (!who || who===r.account) && (!model || model===r.model)),
-    [result,provider,who,model])
+  const filtered = useMemo(()=>!origin && !provider && !who && !model ? result.rows :
+    result.rows.filter(r=>(!origin || origin===(r.source ?? 'session')) &&
+      (!provider || provider===r.family.id) && (!who || who===r.account) && (!model || model===r.model)),
+    [result,origin,provider,who,model])
   const begin = range==='custom' ? new Date(from+'T00:00:00') : range==='all' ? offsetDay(new Date(filtered.at(-1)?.time ?? now),0)
     : offsetDay(now, range==='now'?0:range==='week'?-6:-29)
   const end = range==='custom' ? new Date(to+'T00:00:00') : offsetDay(now,0)
@@ -124,6 +128,9 @@ function Overview({ result, t, match, active, invalidMatches }: Text & {
       <div className="ou-tabs">{ranges.map(key=><button aria-pressed={range===key} key={key} onClick={()=>set(key)}>{t(key)}</button>)}</div>
       {range==='custom' && <><input aria-label={t('custom')} type="date" required aria-invalid={invalidDates} value={from} max={to} onChange={e=>since(e.target.value)}/>
         <input aria-label={t('custom')} type="date" required aria-invalid={invalidDates} value={to} min={from} max={dayKey(now)} onChange={e=>until(e.target.value)}/></>}
+      <select aria-label={t('requestSource')} value={origin} onChange={e=>setOrigin(e.target.value)}>
+        <option value="">{t('anySource')}</option><option value="session">{t('session')}</option>
+        <option value="detection">{t('detection')}</option></select>
       <select aria-label={t('provider')} value={provider} onChange={e=>{select(e.target.value);choose('');pick('')}}>
         <option value="">{t('anyProvider')}</option>{[...providers].map(([id,label])=><option key={id} value={id}>{label}</option>)}</select>
       <select aria-label={t('account')} value={who} onChange={e=>{choose(e.target.value);pick('')}}>
@@ -143,7 +150,7 @@ function Overview({ result, t, match, active, invalidMatches }: Text & {
       <div><span>{t('hit')}</span><b>{pct(sums.read,sums.input+sums.read+sums.write)}</b></div>
     </section>
     <Trend key={zone} rows={rows} start={begin} end={end} t={t} fx={fx} history={filtered} summary={sums} selectDay={selectDay}/>
-    <Details key={JSON.stringify([provider,who,model,begin,end])} t={t} rows={rows} fx={fx} sum={sums}/>
+    <Details key={JSON.stringify([origin,provider,who,model,begin,end])} t={t} rows={rows} fx={fx} sum={sums}/>
     <p>{t('info')}</p>
     </>}
   </>

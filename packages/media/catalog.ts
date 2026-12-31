@@ -5,7 +5,8 @@ import { openAIAccounts } from './openai.ts'
 import type { Operation } from './manifest.ts'
 import { aiSelected, type MediaDefaults } from './selection.ts'
 import { gateways } from '../accounts/services.ts'
-import { mediaAccounts, type Resolved } from './local.ts'
+import type { MediaProgress } from '../model-catalog/media-stream.ts'
+import { localRoutes, mediaAccounts, mediaIndex, type Resolved } from './local.ts'
 import { tavilyAccounts } from '../extensions/tavily.ts'
 import { mediaKey, mediaSpecs, miniMaxOffers } from './minimax.ts'
 import { qwenBase } from './qwen.ts'
@@ -60,7 +61,10 @@ export function catalogMedia(catalog: Pick<Catalog, 'info'>, excluded: Visibilit
 }
 
 export async function mediaProviders(ctx: Context, catalog: Pick<Catalog, 'provider' | 'info'>, support = false,
-  local: Resolved[] = []): Promise<MediaProvider[]> {
+  local: Resolved[] | 'configured' = [], progress?: MediaProgress): Promise<MediaProvider[]> {
+  progress?.('mediaLoadAccounts')
+  const index = await mediaIndex(ctx, catalog)
+  progress?.('mediaLoadModels')
   const result: MediaProvider[] = []
   function add(id: string, name: string, model: MediaModel, ready: boolean) {
     if (!ready && !support) return
@@ -71,7 +75,7 @@ export async function mediaProviders(ctx: Context, catalog: Pick<Catalog, 'provi
   const empty = { actions: [], quality: [], formats: [], maxImages: 0, mask: false, markup: false }
   const openai = catalog.provider('openai')
   if (openai?.provider === 'openai') {
-    const accounts = await openAIAccounts(ctx)
+    const accounts = await openAIAccounts(ctx, index)
     const ready = accounts.length > 0
     for (const model of imageModels(openai, 'manage')) add('openai', openai.name, { ...model, accounts }, ready)
     for (const model of mediaSpecs(openai, 'openai', 'manage')) {
@@ -81,7 +85,7 @@ export async function mediaProviders(ctx: Context, catalog: Pick<Catalog, 'provi
   const mini = catalog.provider('minimax')
   for (const { providerId: id } of mini?.media ?? []) {
     const specs = mediaSpecs(mini, id, 'manage')
-    for (const { model, accounts, billing } of await miniMaxOffers(ctx, id, specs)) {
+    for (const { model, accounts, billing } of await miniMaxOffers(ctx, id, specs, index)) {
       add(id, id === 'minimax' ? 'MiniMax International' : 'MiniMax China',
         { ...empty, ...model, billing, accounts, key: mediaKey(id, model), operation: model.action }, accounts.length > 0)
     }
@@ -92,7 +96,7 @@ export async function mediaProviders(ctx: Context, catalog: Pick<Catalog, 'provi
     for (const entry of qwen.media) {
       const service = services.find(s => s.id === entry.providerId)
       if (!service) continue
-      const accounts = (await mediaAccounts(ctx, catalog, entry.providerId)).filter(qwenBase)
+      const accounts = (await mediaAccounts(ctx, catalog, entry.providerId, index)).filter(qwenBase)
         .map(({ account, label }) => ({ account, label }))
       for (const model of entry.models) add(entry.providerId, service.name,
         { ...empty, ...model, accounts, key: mediaKey(entry.providerId, model), operation: model.action }, accounts.length > 0)
@@ -105,26 +109,28 @@ export async function mediaProviders(ctx: Context, catalog: Pick<Catalog, 'provi
     for (const entry of doc.media ?? []) {
       const service = services.find(s => s.owner === owner && s.id === entry.providerId)
       if (!service) continue
-      const accounts = (await mediaAccounts(ctx, catalog, service.id)).filter(a =>
+      const accounts = (await mediaAccounts(ctx, catalog, service.id, index)).filter(a =>
         owner === 'tokenrhythm' ? rhythmAccount(a) : owner === studioId ? qwenBase(a) : a.source.gateway?.owner === owner)
         .map(({ account, label }) => ({ account, label }))
       for (const model of entry.models) add(service.id, service.name,
         { ...empty, ...model, accounts, key: mediaKey(service.id, model), operation: model.action }, accounts.length > 0)
     }
   }
-  for (const { provider, name, key, model, accounts } of await designOffers(ctx, catalog)) {
+  for (const { provider, name, key, model, accounts } of await designOffers(ctx, catalog, undefined, index)) {
     add(provider, name, { ...empty, ...model, key, operation: model.action, billing: 'both',
       accounts: accounts.map(({ account, label }) => ({ account, label })) }, accounts.length > 0)
   }
   const tavily = catalog.provider('tavily')
   if (tavily?.provider === 'tavily' && tavily.media?.length) {
-    const ready = (await tavilyAccounts(ctx, catalog)).length > 0
+    const ready = (await tavilyAccounts(ctx, catalog, index)).length > 0
     for (const route of tavily.media) {
       for (const model of route.models) add(route.providerId, tavily.name,
         { ...empty, ...model, key: mediaKey(route.providerId, model), operation: model.action }, ready)
     }
   }
-  for (const { rule, key, account } of local) {
+  progress?.('mediaLoadLocal')
+  const routes = local === 'configured' ? await localRoutes(ctx, catalog, index) : local
+  for (const { rule, key, account } of routes) {
     add(rule.provider, account?.name ?? rule.provider, { ...empty, key, id: rule.model, name: rule.name,
       operation: rule.action, billing: 'api', local: { id: rule.id, label: account?.label ?? rule.account,
         usdPerCall: rule.usdPerCall, edit: !!rule.file && rule.action === 'image_gen' } }, !!account)

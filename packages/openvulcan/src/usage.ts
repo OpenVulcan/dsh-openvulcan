@@ -7,6 +7,7 @@ import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { createHash, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { historyReader, usageSync, type HistoryReply } from '../../usage/history.ts'
+import { detectionRecorder } from '../../usage/detection.ts'
 import type { UsagePage } from '../../usage/wire.ts'
 import { guardDeletion } from '../../usage/deletion.ts'
 import { HistoryChanged, UsageLedger } from '../../usage/ledger.ts'
@@ -28,6 +29,7 @@ export function apply(ctx: Context) {
   const directory = join(resolveDshHome(), 'openvulcan', 'usage')
   const storage = ctx.sessionPersistence
   const ledger = new UsageLedger(directory, storage.persistenceId)
+  ctx.provide('openvulcanDetectionUsage', detectionRecorder(ledger, () => ctx.logger.warn('Could not save model detection usage.')))
   const read = historyReader(storage, ledger)
   const sync = usageSync(storage, ledger)
   const pending = new Set<SessionId>()

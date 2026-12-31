@@ -17,6 +17,7 @@ export function installDetails(ctx: Context, library: Context['llm']['listModels
           // Only the manager needs withdrawn models. Never resolve or invoke a
           // disabled model to obtain its details, or serialize an entire adapter.
           // 仅管理页需要已撤下的模型。只取清单字段，不解析或调用已关闭模型。
+          const headers = new Headers({ 'Cache-Control': 'no-store' })
           const groups = await Promise.all(ctx.llm.listProviders().map(async ({ id, name }) => {
             try {
               const listed = await library(id)
@@ -24,9 +25,9 @@ export function installDetails(ctx: Context, library: Context['llm']['listModels
                 id: model.id, name: model.name, description: model.description ?? model.id,
                 inputModalities: model.inputModalities,
               })) }] : []
-            } catch { return [] }
+            } catch { headers.set('X-OpenVulcan-Partial', '1'); return [] }
           }))
-          return Response.json(groups.flat(), { headers: { 'Cache-Control': 'no-store' } })
+          return Response.json(groups.flat(), { headers })
         }
         if (selection?.action === 'inputs') {
           // RC.1 strips inputModalities from models.catalog. Read each live list once, without resolving each model.

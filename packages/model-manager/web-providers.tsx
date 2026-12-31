@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useSyncExternalStore } from 'react'
+import { MediaLoading } from './media-loading.tsx'
 import type { SettingsNamespaceView } from '@deepseek-ai/dsh-settings/types'
 import type { WebProviderList } from '@deepseek-ai/dsh-web/types'
-import type { ModelRemote } from '../harness/providers.ts'
+import type { WebDirectory } from './web-directory.ts'
 import type { Translate } from './locales.ts'
 import { ProviderIcon } from './icon.tsx'
 
@@ -15,7 +16,7 @@ type Label = typeof labels[keyof typeof labels] | 'providerAuto' | 'providersFai
 export type WebText = (key: Label) => string
 export interface WebSettings {
   ns: SettingsNamespaceView
-  watch: (mount: (remote: ModelRemote) => () => void) => () => void
+  registry: WebDirectory
   text: WebText
   select(field: 'searchProvider' | 'fetchProvider', id: string): void
 }
@@ -23,28 +24,11 @@ export interface WebSettings {
 export function WebProviders({ kind, settings, disabled, t }: {
   kind: keyof WebProviderList; settings: WebSettings; disabled: boolean; t: Translate
 }) {
-  const { ns, watch, text, select } = settings
-  const [providers, setProviders] = useState<WebProviderList>()
-  const [failed, fail] = useState(false)
-  const [attempt, retry] = useState(0)
-  useEffect(() => watch(remote => {
-    let generation = 0
-    const refresh = async () => {
-      const current = ++generation
-      try {
-        const result = await remote.web.listProviders()
-        if (current !== generation) return
-        if (!result.ok) throw new Error(result.error.message)
-        setProviders(result.value)
-        fail(false)
-      } catch { if (current === generation) fail(true) }
-    }
-    const off = remote.$on('web/providers-changed', refresh)
-    void refresh()
-    return () => { generation++; off() }
-  }), [watch, attempt, ns.revision])
-  if (failed) return <p role="alert">{text('providersFailed')} <button type="button" onClick={() => retry(attempt + 1)}>{t('retry')}</button></p>
-  if (!providers) return <p>{t('loading')}</p>
+  const { ns, registry, text, select } = settings
+  const providers = useSyncExternalStore(registry.subscribe, registry.snapshot)
+  if (providers === null) return <p role="alert">{text('providersFailed')} <button type="button"
+    onClick={registry.refresh}>{t('retry')}</button></p>
+  if (!providers) return <MediaLoading t={t} step="mediaLoadWeb" />
   const field = kind === 'search' ? 'searchProvider' : 'fetchProvider'
   const selected = (ns.value as Record<string, string>)[field] ?? ''
   // Keep the built-ins in the host menu order and plugins in registration order.

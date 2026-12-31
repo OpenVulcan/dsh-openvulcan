@@ -1,4 +1,5 @@
 import { runtimeName as name } from './package-names.mjs'
+import { resources, vendor, verifyDubias } from './sync-dubias.mjs'
 import { build } from 'esbuild'
 import { copyFile, readFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
@@ -16,7 +17,7 @@ const sdk = new URL(import.meta.resolve('@deepseek-ai/dsh-llm-pi-ai/src/config.t
 const license = await readFile(new URL('../LICENSE', sdk), 'utf8')
 
 await build({
-  entryPoints: ['index', 'models', 'theme', 'environment', 'project-groups', 'usage', 'archive', 'notifications'].map(file => root + '/src/' + file + '.ts').concat(root + '/src/skills.js'),
+  entryPoints: ['index', 'models', 'detection', 'theme', 'environment', 'project-groups', 'usage', 'archive', 'notifications'].map(file => root + '/src/' + file + '.ts').concat(root + '/src/skills.js'),
   outdir: root + '/lib',
   target: 'node24', bundle: true, platform: 'node', format: 'esm', packages: 'external',
   alias: {
@@ -25,6 +26,10 @@ await build({
   },
   banner: { js: '/*! @deepseek-ai/dsh-llm-pi-ai profile compiler\n' + license + '\n*/' },
 })
+
+await verifyDubias()
+for (const file of resources) await copyFile(vendor + '/' + file, root + '/lib/' + file)
+await copyFile('packages/detection/worker.mjs', root + '/lib/detection-worker.mjs')
 
 // These are launched as child processes relative to the bundled skill runtime.
 // 两个子进程入口与打包后的运行时保持同目录。

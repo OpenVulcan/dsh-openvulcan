@@ -343,3 +343,44 @@ test('plan catalog updates reproject the signed-in account without changing the 
   assert.equal(account.generation, generation)
   assert.equal(request.mock.callCount(), 1)
 })
+
+test('legacy ChatGPT listings migrate once, survive offline restarts and refresh only on request', async t => {
+  const store = new MemoryStore()
+  const id = supported.values().next().value!
+  let requests = 0
+  let result: 'ok' | 'offline' | 'empty' = 'ok'
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    assert.equal(url, api + '/models')
+    requests++
+    if (result === 'offline') throw new Error('offline')
+    return Response.json({ models: result === 'empty' ? [] :
+      [{ slug: id, display_name: id, visibility: 'list', context_window: 272000 }] })
+  })
+  function start() {
+    const account = new PlanAccount(store, supported, () => {})
+    t.after(() => account.dispose())
+    return account
+  }
+  store.rows.set(key, recordFor(example))
+  assert.equal((await start().command('status')).models[0]?.id, id)
+  result = 'offline'
+  const second = start()
+  assert.equal((await second.command('status')).models[0]?.window?.recommended, 272000)
+  assert.equal(requests, 1)
+  assert.equal((await second.command('refresh')).problem, 'catalog')
+  assert.equal((await start().command('status')).models[0]?.id, id)
+  assert.equal(requests, 2)
+  result = 'empty'
+  assert.deepEqual((await second.command('refresh')).models, [])
+  assert.deepEqual((await start().command('status')).models, [])
+  assert.equal(requests, 3)
+  store.rows.set(key, recordFor(example))
+  result = 'offline'
+  assert.equal((await start().command('status')).problem, 'catalog')
+  result = 'ok'
+  const last = start()
+  assert.equal((await last.command('status')).problem, 'catalog')
+  assert.equal(requests, 4)
+  assert.equal((await last.command('refresh')).models[0]?.id, id)
+  assert.equal(requests, 5)
+})

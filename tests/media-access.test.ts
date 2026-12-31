@@ -29,6 +29,7 @@ function native(profile: object, row = false) {
   const refs = new Map([['OPENAI_API_KEY', 'ambient']])
   const reads: string[] = []
   const ctx = {
+    get: () => undefined,
     llm: { listConfigurableProviders: () => routes },
     settings: { describe: () => [{ ns: route.settingsNs, value: row ? profile : { providers: { openai: profile } } }] },
     credentials: {

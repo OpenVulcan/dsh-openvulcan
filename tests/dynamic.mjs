@@ -49,7 +49,13 @@ const grant = { subject: 'subject', client: 'fixture', expires: Date.now() + 360
   scopes: ['resource.invoke', 'chatgpt.tokens.use.direct'], access: 'test-access', refresh: 'refresh' }
 const alias = 'ov-account-test'
 const alternate = { ...grant, subject: 'another', client: 'other-app', access: 'test-other' }
-const store = { readRecord: async key => {
+const savedRecords = new Map()
+const store = { async modifyRecord(key, apply) {
+  const next = await apply(await this.readRecord(key))
+  if (next) savedRecords.set(key, next)
+  return this.readRecord(key)
+}, readRecord: async key => {
+  if (savedRecords.has(key)) return savedRecords.get(key)
   const saved = key === planKey(alias) ? alternate : grant
   return { kind: 'grant', payload: { grant: saved,
     registrations: [{ id: 'registration', client: saved.client, subject: saved.subject }] } }

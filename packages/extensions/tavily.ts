@@ -2,7 +2,7 @@ import { isIP } from 'node:net'
 import type { Context } from '@deepseek-ai/cordis'
 import { WebError, type WebFetchProvider, type WebSearchProvider } from '@deepseek-ai/dsh-web'
 import type { Catalog } from '../model-catalog/runtime.ts'
-import { apiKey, mediaAccounts } from '../media/local.ts'
+import { apiKey, mediaAccounts, type MediaIndex } from '../media/local.ts'
 import { publicIP } from '../media/minimax.ts'
 import { boundedJSON, object } from './http.ts'
 
@@ -10,8 +10,8 @@ type WebCatalog = Pick<Catalog, 'info'>
 
 // An unrelated custom provider with the same name must never supply credentials.
 // 同名自定义服务不能替代官方 Tavily 账号。
-export async function tavilyAccounts(ctx: Context, catalog: WebCatalog) {
-  const rows = await mediaAccounts(ctx, catalog, 'tavily')
+export async function tavilyAccounts(ctx: Context, catalog: WebCatalog, index?: MediaIndex) {
+  const rows = await mediaAccounts(ctx, catalog, 'tavily', index)
   return rows.filter(row => row.source.gateway?.owner === 'tavily' && row.profile)
 }
 

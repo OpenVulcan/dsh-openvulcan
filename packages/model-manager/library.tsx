@@ -189,6 +189,7 @@ export function PickerView({ t, brands, caption, choose, toggle, batch }: {
 }
 
 export interface Batch {
+  actions?(keys: string[]): ReactNode
   locked: boolean
   apply(keys: string[], value: boolean, done?: () => void): void
 }
@@ -228,6 +229,7 @@ export function useModelSelection(t: Translate, scopeId: string, eligible: { key
     <button type="button" disabled={batch.locked || picked.length === eligible.length}
       onClick={() => setSelection({ scopeId, keys: new Set(allKeys) })}>{t('selectFiltered')} ({eligible.length})</button>
     <span className="vk-ms-bulk-group"><span>{label}</span>{change(true)}{change(false)}</span>
+    {batch.actions?.(picked.map(row => row.key))}
     <button type="button" disabled={batch.locked} onClick={clear}>{t('clearSelection')}</button>
   </div> : null
   return { keys, checkbox, selectAll: checkbox(allKeys, t('selectFiltered')), toolbar }

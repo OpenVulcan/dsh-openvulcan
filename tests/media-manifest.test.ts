@@ -1,4 +1,22 @@
 import assert from 'node:assert/strict'
+test('one configured directory indexes accounts once and reads new credentials on the next build', async t => {
+  const { ctx, save, env } = await fixture(t)
+  await save(rule)
+  const records = t.mock.method(ctx.credentials, 'listRecords')
+  const seed = seedCatalog()
+  const read = async () => {
+    const rows = await mediaProviders(ctx, seed, true, 'configured')
+    assert.ok(rows.some(row => row.id !== id))
+    assert.ok(!JSON.stringify(rows).includes(secret))
+    return rows.find(row => row.id === id)!.models.find(model => model.local?.id === rule.id)!
+  }
+  assert.ok(!(await read()).unavailable)
+  assert.equal(records.mock.callCount(), 1)
+  env.clear()
+  assert.ok((await read()).unavailable)
+  assert.equal(records.mock.callCount(), 2)
+})
+
 import { test, type TestContext } from 'node:test'
 import dns from 'node:dns/promises'
 import https from 'node:https'
@@ -688,6 +706,7 @@ test('OpenDesign lists media per credential and uses only explicitly selected, s
   const png = Buffer.from('89504e470d0a1a0a', 'hex')
   const mp4 = Buffer.from('000000186674797069736f6d', 'hex')
   let listings = 0
+  let mediaListings = 0
   let posts = 0
   const base = 'https://amr-link.open-design.ai/'
   const video = base + 'api/v3/contents/generations/tasks'
@@ -696,6 +715,10 @@ test('OpenDesign lists media per credential and uses only explicitly selected, s
     const request = new Request(url, init)
     const key = request.headers.get('authorization')
     assert(!key?.includes('never-forward'))
+    if (url === base + 'api/v1/media/models') {
+      mediaListings++
+      return Response.json({ models: [] })
+    }
     if (url === base + 'v1/models') {
       listings++
       assert.equal(request.method, 'GET')
@@ -736,6 +759,14 @@ test('OpenDesign lists media per credential and uses only explicitly selected, s
   const images = list.find(p => p.id === api.id)!
   assert.deepEqual(new Set(images.models.map(m => m.id)), new Set(['nano-banana-3', 'magi-2']))
   assert(images.models.every(m => m.accounts?.length === 1 && m.accounts[0]!.account === direct.id))
+  const later = Date.now() + 86_400_000
+  const clock = t.mock.method(Date, 'now', () => later)
+  try {
+    const next = (await mediaProviders(ctx, seed)).find(p => p.id === api.id)
+    assert.deepEqual(next, images)
+    assert.equal(listings, 3)
+    assert.equal(mediaListings, 2)
+  } finally { clock.mock.restore() }
   const videos = list.find(p => p.id === oauth.id)!
   assert.equal(videos.models.length, 1)
   assert.equal(videos.models[0]?.accounts?.[0]?.account, account.id)

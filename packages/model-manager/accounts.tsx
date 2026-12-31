@@ -12,7 +12,9 @@ import { AccountUsage, useUsage } from './usage.tsx'
 import { usageMeterTone } from './usage-meter.tsx'
 import { AccountControls, usePlan } from './plan.tsx'
 
-export async function accounts(body: Record<string, unknown> = { action: 'status' }): Promise<AccountDirectory> {
+export function accounts(body: { action: 'refresh-models' }): Promise<{ failed: boolean }>
+export function accounts(body?: Record<string, unknown>): Promise<AccountDirectory>
+export async function accounts(body: Record<string, unknown> = { action: 'status' }): Promise<AccountDirectory | { failed: boolean }> {
   const response = await fetch(accountPath, {
     method: 'POST', headers: { 'X-OpenVulcan': '1', 'Content-Type': 'application/json' },
     body: JSON.stringify(body), cache: 'no-store', redirect: 'error',
