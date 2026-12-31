@@ -6,6 +6,7 @@ import type { Sample } from './prices.ts'
 
 export class HistoryChanged extends Error {}
 export type Block = { token: string; records: Sample[] }
+export type Checkpoint = { revision: string; token: string }
 export type Update = { key: string; revision: string; previous?: string; records: Sample[] }
 export const digest = (id: string) => createHash('sha256').update(id).digest('hex')
 
@@ -48,7 +49,7 @@ export class UsageLedger {
 
   lookup() {
     const read = this.db.prepare('SELECT revision,token FROM usage WHERE key=?')
-    return (key: string) => read.get(key) as { revision: string; token: string } | undefined
+    return (key: string) => read.get(key) as Checkpoint | undefined
   }
 
   totals(keys: string[]) {
@@ -62,6 +63,37 @@ export class UsageLedger {
   }
 
   isCurrent(cursor: string) { return this.state().cursor === cursor }
+
+  // Live folds only append or correct their last settlement. Keep the existing
+  // block format so cold scans, deletion guards and older clients see the same data.
+  // 实时计量仅追加或修正上一条结算，沿用原有块格式，兼容补扫、删除保护与旧版本。
+  advance(key: string, previous: Checkpoint, revision: string, records: Sample[], replaceAt?: number) {
+    return this.write(() => {
+      const current = this.lookup()(key)
+      if (current?.revision === revision) return current.token
+      if (current?.token !== previous.token || current.revision !== previous.revision) throw new HistoryChanged()
+      const { cutoff } = this.state()
+      const remove = replaceAt !== undefined && replaceAt >= cutoff
+      const added = records.filter(row => row.time >= cutoff)
+      if (!remove && !added.length) {
+        this.db.prepare('UPDATE usage SET revision=? WHERE key=?').run(revision, key)
+        return current.token
+      }
+      const token = randomUUID()
+      if (remove) this.db.prepare("UPDATE usage SET records=json_remove(records,'$[#-1]') WHERE key=?").run(key)
+      if (added.length) {
+        // Both operands are compact JSON arrays. Join them inside SQLite without
+        // decoding historical samples or rebuilding the array once per row.
+        // 两端均为紧凑 JSON 数组，在数据库内一次拼接，避免重新解析历史或逐行重建。
+        this.db.prepare(`UPDATE usage SET records=CASE WHEN records='[]' THEN $delta
+          ELSE substr(records,1,length(records)-1) || ',' || substr($delta,2) END WHERE key=$key`)
+          .run({ $delta: JSON.stringify(added), $key: key })
+      }
+      this.db.prepare('UPDATE usage SET revision=?,token=? WHERE key=?').run(revision, token, key)
+      this.db.prepare('UPDATE state SET cursor=?').run(randomUUID())
+      return token
+    })
+  }
 
   replace(updates: Update[], fresh?: Map<string, Block>) {
     if (!updates.length) return

@@ -7,6 +7,7 @@ import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { createHash, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { historyReader, usageSync, type HistoryReply } from '../../usage/history.ts'
+import { LiveUsage } from '../../usage/live.ts'
 import { detectionRecorder } from '../../usage/detection.ts'
 import type { UsagePage } from '../../usage/wire.ts'
 import { guardDeletion } from '../../usage/deletion.ts'
@@ -30,10 +31,12 @@ export function apply(ctx: Context) {
   const storage = ctx.sessionPersistence
   const ledger = new UsageLedger(directory, storage.persistenceId)
   ctx.provide('openvulcanDetectionUsage', detectionRecorder(ledger, () => ctx.logger.warn('Could not save model detection usage.')))
-  const read = historyReader(storage, ledger)
-  const sync = usageSync(storage, ledger)
+  const live = new LiveUsage(() => ctx.get('sessions'), storage, ledger)
+  const sync = usageSync(storage, ledger, live)
+  const read = historyReader(storage, ledger, sync)
   const pending = new Set<SessionId>()
-  let closed = false, indexing = false
+  let closed = false
+  let indexing: Promise<void> | undefined
   const capture = async (ids: readonly SessionId[]) => {
     const list = []
     for (const id of ids) {
@@ -54,20 +57,36 @@ export function apply(ctx: Context) {
     try { await capture(sessionIds) }
     catch { if (!closed) ctx.logger.warn('Could not capture usage before the session stopped.') }
   })
-  // Batch changed sessions even with the page closed. A full read reconciles
-  // any missed notifications or contended writes.
-  // 页面关闭时也批量保存变更。漏掉的通知或写入冲突由下次全量核对补齐。
-  ctx.on('session-persistence/flush', ids => { for (const id of ids) pending.add(id) })
-  const flush = setInterval(async () => {
+  // Fold on commit, publish only after DSH's batched durability notification.
+  // Keep the event listener synchronous and free of disk I/O.
+  // 实时事件只做内存计量，宿主批量通知落盘后再写入统计库。
+  ctx.on('session/event', (session, event) => live.event(session, event))
+  const drain = async () => {
+    while (!closed && pending.size) {
+      const ids = [...pending]
+      pending.clear()
+      try { await capture(ids) }
+      catch { if (!closed) ctx.logger.warn('Usage indexing interrupted. The next scan will reconcile history.') }
+    }
+  }
+  const schedule = () => {
     if (closed || indexing || !pending.size) return
-    indexing = true
-    const ids = [...pending]
+    indexing = drain().finally(() => { indexing = undefined; schedule() })
+  }
+  ctx.on('session-persistence/flush', ids => {
+    // Detached logs are reconciled on stop, deletion or the next dashboard
+    // scan. A background notification must not keep reopening a cold log.
+    // 未加载的会话由停止、删除或打开统计页时核对，后台通知只处理活跃会话。
+    const sessions = ctx.get('sessions')
+    for (const id of ids) if (sessions?.get(id)) pending.add(id)
+    schedule()
+  })
+  ctx.effect(() => async () => {
+    closed = true
     pending.clear()
-    try { await capture(ids) }
-    catch { if (!closed) ctx.logger.warn('Usage indexing interrupted. The next scan will reconcile history.') }
-    finally { indexing = false }
-  }, 15000).unref()
-  ctx.effect(() => () => { closed = true; clearInterval(flush); ledger.close() }, 'OpenVulcan usage ledger')
+    if (indexing) await indexing
+    ledger.close()
+  }, 'OpenVulcan usage ledger')
   let preview: { ticket: string; cursor: string; before: number; expires: number } | undefined
   const store = new PriceStore(directory)
   const ready = store.init().then(() => true, () => false)

@@ -4,6 +4,9 @@ import { packPage, type Position, type Projection } from './wire.ts'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import type { SessionPersistence, SessionPersistenceSnapshot } from '@deepseek-ai/dsh-session-persistence'
 import type { Sample } from './prices.ts'
+import type { LiveUsage } from './live.ts'
+
+export const eventPageSize = 256
 
 type Slot = { turn: number; step: number }
 function same(slot: Slot | undefined, data: Slot) {
@@ -16,8 +19,16 @@ export class UsageFold {
   records: Sample[] = []
   private route = { provider: '', model: '' }
   private effort?: string
-  private last?: Slot
+  private last?: Slot & { time: number }
   private start?: Slot & { time: number }
+  replaceAt?: number
+
+  // Keep the retry slot across writes, but release all committed samples.
+  // 保留跨批次结算所需的位置，已写入的样本不再驻留。
+  checkpoint() {
+    this.records = []
+    this.replaceAt = undefined
+  }
 
   consume(event: SessionEvent | { type: 'llm/retry-started'; data: Slot; time: number }) {
     if (event.type === 'request/header') {
@@ -59,9 +70,12 @@ export class UsageFold {
     const speed = first != null && finish != null && finish > first && output ? output * 1000 / (finish - first) : undefined
     const effort = provider === this.route.provider && model === this.route.model ? this.effort : undefined
     const attempt = event.type === 'assistant/attempt'
-    if (same(this.last, event.data)) this.records.pop()
+    if (same(this.last, event.data)) {
+      if (this.records.length) this.records.pop()
+      else this.replaceAt = this.last!.time
+    }
     this.records.push({ provider, model, time, input, output, read, write, total, attempt, effort, latency, speed })
-    this.last = attempt && finish != null ? undefined : { turn, step }
+    this.last = attempt && finish != null ? undefined : { turn, step, time }
     if (attempt && finish != null) this.start = undefined
   }
 }
@@ -78,14 +92,15 @@ type Storage = Pick<SessionPersistence, 'list' | 'open' | 'persistenceId'> & Par
 const instances = new WeakMap<Storage, string>()
 // Revisions are comparable across processes only for a named persistence store.
 // 只有带稳定标识的存储，其日志版本才可以跨进程复用。
-export function usageSync(storage: Storage, ledger: UsageLedger) {
+export function usageSync(storage: Storage, ledger: UsageLedger, live?: LiveUsage) {
   const instance = storage.persistenceId ?? instances.get(storage) ?? randomUUID()
   instances.set(storage, instance)
   return async (list: readonly SessionPersistenceSnapshot[], progress?: (n: number) => void, fresh?: Map<string, Block>) => {
     const lookup = ledger.lookup()
     const updates: Update[] = []
     let failed = 0
-    for (const [completed, { header, revision }] of list.entries()) {
+    for (const [completed, item] of list.entries()) {
+      const { header, revision } = item
       progress?.(completed)
       const key = digest(header.id)
       // Rescan existing logs once after fixing short pages. Deleted logs have no entry in list.
@@ -94,12 +109,13 @@ export function usageSync(storage: Storage, ledger: UsageLedger) {
       const old = lookup(key)
       if (old?.revision === stamp) continue
       try {
+        if (live && await live.persist(item, key, stamp, old)) continue
         const handle = await storage.open(header.id, 'read')
         const fold = new UsageFold()
         try {
           let offset: number = handle.inheritedEventCount
           for (;;) {
-            const { events } = await handle.read(offset, 256)
+            const { events } = await handle.read(offset, eventPageSize)
             for (const event of events) fold.consume(event)
             if (!events.length) break
             offset += events.length
@@ -114,8 +130,7 @@ export function usageSync(storage: Storage, ledger: UsageLedger) {
   }
 }
 
-export function historyReader(storage: Storage, ledger = new UsageLedger()) {
-  const sync = usageSync(storage, ledger)
+export function historyReader(storage: Storage, ledger = new UsageLedger(), sync = usageSync(storage, ledger)) {
   let cache = new Map<string, Block>()
   let cursor = ''
   let previous: { cursor: string; tokens: Set<string> } | undefined
