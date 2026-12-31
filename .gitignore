@@ -6,3 +6,5 @@ packages/openvulcan/lib/
 *.tsbuildinfo
 *.log
 .temp/
+
+/promo/
