@@ -86,6 +86,12 @@ OpenDesign 按每个 API Key 或登录账号的实际权限列出模型。Claude
 
 ![DSH 用量概览中的 Token 趋势、年度热力图和最近请求](docs/screenshots/usage-zh.png)
 
+## Bots 与记忆
+
+点击「新会话」下方的 **Bots** 打开工作窗口，可在窗口设置中把入口移到顶部。窗口支持拖动、缩放、最大化，最小化后显示状态小窗，点击 × 完全隐藏。主助手默认使用 DSH 模型，成员、群聊、项目授权、自动化和高级编排均在窗口内管理。
+
+「设置 → 记忆」独立管理 Markdown 用户画像、全局与项目记忆，自动提炼默认关闭。通过「用量统计」总览按来源筛选 Bots 或记忆服务。[使用与权限说明](docs/collaboration.md)
+
 ## VulcanSkills
 
 主包内置技能管理器。在「设置 → VulcanSkills → 官方技能」安装 [CodeKit](https://github.com/OpenVulcan/vulcanskills-codekit)，就能在本地检索代码。在会话中输入 `/codekit` 加载指引，然后让 AI 梳理仓库结构或查看某个文件的语法树。
