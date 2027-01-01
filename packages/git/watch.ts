@@ -1,6 +1,6 @@
 import { watch, type FSWatcher } from 'node:fs'
 import { lstat, opendir } from 'node:fs/promises'
-import { join, sep } from 'node:path'
+import { join, sep, relative } from 'node:path'
 import type { Metadata } from './repository.ts'
 
 export type Kind = 'files' | 'index' | 'refs' | 'head' | 'upstream'
@@ -12,7 +12,11 @@ const maxEntries = 32_768
 // Watch directories so atomic file replacements do not detach the watcher.
 // Keep the Git metadata watch shallow, especially around objects and logs.
 // 目录级订阅可跨原子替换存活。Git 目录只展开 refs，避免遍历对象库。
-export function watchCheckout(info: Metadata, notify: (kind: Kind) => void, failed: () => void) {
+export function watchCheckout(
+  info: Metadata,
+  notify: (kind: Kind, path?: string, renamed?: boolean) => void,
+  failed: () => void,
+) {
   let stopped = false
   const handles = new Map<string, FSWatcher>()
   const refs = join(info.commonDir, 'refs')
@@ -49,7 +53,8 @@ export function watchCheckout(info: Metadata, notify: (kind: Kind) => void, fail
     }
     const ok = attach(dir, nativeRecursive, (name, renamed) => {
       if (kind === 'files' ? skip(name) : name.endsWith('.lock')) return
-      notify(kind)
+      const path = name && kind === 'files' ? relative(info.root, join(dir, name)).split(sep).join('/') : undefined
+      notify(kind, path, renamed)
       if (!nativeRecursive && renamed && name) {
         const path = join(dir, name)
         void lstat(path).then(

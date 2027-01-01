@@ -1,3 +1,4 @@
+import { literalPaths, touches } from './paths.ts'
 import { createHash } from 'node:crypto'
 import {
   commitLimit,
@@ -70,9 +71,11 @@ export async function metadata(git: Git): Promise<Metadata | undefined> {
   }
 }
 
-export function parseStatus(data: string) {
+type RecordRow = { change: Change; raw: string }
+function readRows(data: string) {
   const rows = data.split('\0')
-  const changes: Change[] = []
+  const entries: RecordRow[] = []
+  const headers: string[] = []
   let branch = '',
     head = '',
     upstream: string | undefined,
@@ -82,6 +85,7 @@ export function parseStatus(data: string) {
     const row = rows[i]!
     if (!row) continue
     if (row.startsWith('# ')) {
+      headers.push(row)
       if (row.startsWith('# branch.oid ')) head = row.slice(13)
       if (row.startsWith('# branch.head ')) branch = row.slice(14)
       if (row.startsWith('# branch.upstream ')) upstream = row.slice(18)
@@ -93,7 +97,7 @@ export function parseStatus(data: string) {
       continue
     }
     if (row.startsWith('? ')) {
-      changes.push({ index: '.', work: '?', path: row.slice(2) })
+      entries.push({ change: { index: '.', work: '?', path: row.slice(2) }, raw: row })
       continue
     }
     const fields = row[0] === '1' ? 8 : row[0] === '2' ? 9 : row[0] === 'u' ? 10 : 0
@@ -101,15 +105,54 @@ export function parseStatus(data: string) {
     const path = row.split(' ').slice(fields).join(' ')
     const old = row[0] === '2' ? rows[++i] : undefined
     if (!path || (row[0] === '2' && !old)) throw Error('invalid-status')
-    changes.push({ index: row[2]!, work: row[3]!, path, ...(old && { old }) })
+    entries.push({
+      change: { index: row[2]!, work: row[3]!, path, ...(old && { old }) },
+      raw: old ? row + '\0' + old : row,
+    })
   }
   if (!branch || (!hash.test(head) && head !== '(initial)')) throw Error('invalid-status')
-  return { branch, head, upstream, ahead, behind, changes, version: digest(data) }
+  return { branch, head, upstream, ahead, behind, entries, headers }
+}
+type Rows = ReturnType<typeof readRows>
+
+function projectStatus({ entries, headers, ...info }: Rows) {
+  // Compare full porcelain records, including index blob IDs, regardless of batch order.
+  // 保留完整原始记录（含暂存区对象 ID），增量结果与写操作前的全量校验使用同一顺序。
+  entries.sort((a, b) => (a.change.path < b.change.path ? -1 : a.change.path > b.change.path ? 1 : 0))
+  const version = digest(JSON.stringify([headers, entries.map((row) => row.raw)]))
+  return { ...info, changes: entries.map((row) => row.change), version }
 }
 
+export function parseStatus(data: string) {
+  return projectStatus(readRows(data))
+}
+
+async function readStatus(git: Git, previous?: Rows, paths?: string[]) {
+  const args = ['status', '--porcelain=v2', '--branch', '--untracked-files=all', '-z']
+  if (
+    previous &&
+    paths?.length &&
+    !previous.entries.some(({ change }) => change.old && (touches(paths, change.path) || touches(paths, change.old)))
+  ) {
+    const next = readRows((await git('status', [...args, '--', ...literalPaths(paths)])).stdout)
+    if (next.head === previous.head && next.branch === previous.branch && !next.entries.some((r) => r.change.old)) {
+      const keep = previous.entries.filter(({ change }) => !touches(paths, change.path))
+      next.entries = [...keep, ...next.entries]
+      return next
+    }
+  }
+  return readRows((await git('status', args)).stdout)
+}
 export async function status(git: Git) {
-  const { stdout } = await git('status', ['status', '--porcelain=v2', '--branch', '--untracked-files=all', '-z'])
-  return parseStatus(stdout)
+  return projectStatus(await readStatus(git))
+}
+
+export class WorktreeStatus {
+  private rows?: Rows
+  async read(git: Git, paths?: string[]) {
+    this.rows = await readStatus(git, this.rows, paths)
+    return projectStatus(this.rows)
+  }
 }
 
 // Full decorations distinguish a tag and a branch with the same short name.
@@ -210,7 +253,7 @@ export async function operate(git: Git, q: Query, snapshot: Awaited<ReturnType<t
     case 'unstage':
     case 'diff': {
       if (!change || paths.some((p) => p.includes('\ufffd'))) throw Error('invalid-path')
-      const literal = paths.map((p) => ':(literal)' + p)
+      const literal = literalPaths(paths)
       if (q.action === 'diff') {
         if (change.work === '?' && !q.index) throw Error('untracked')
         return (await git('diff', [...diff, ...(q.index ? ['--cached'] : []), '--', ...literal])).stdout
