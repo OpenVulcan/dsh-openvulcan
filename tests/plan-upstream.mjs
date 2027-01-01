@@ -17,6 +17,7 @@ const log = event => appendFileSync(join(home, 'events.jsonl'), JSON.stringify(e
 const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url')
 let pair
 let catalogChecks = 0
+const retry = {}
 
 function token(request) {
   const form = new URLSearchParams(request.body)
@@ -379,23 +380,155 @@ globalThis.fetch = async (input, init) => {
   if (url.startsWith('https://native-fixture.invalid/')) {
     const request = new Request(input, init)
     const body = await request.json()
-    assert.equal(body.model, 'fixture/doc')
+    assert(['fixture/doc', 'fixture/exhausted'].includes(body.model))
     const token = request.headers.get('authorization')
     const who = token === 'Bearer fixture-second' ? 'secondary' : token === 'Bearer local-test-only' ? 'original' : undefined
     assert(who, 'Wrong account credential')
     assert.equal(url, 'https://native-fixture.invalid/v1/chat/completions')
     const chat = body.tools?.length > 0
     log({ endpoint: 'native', who, chat, output: body.max_completion_tokens ?? body.max_tokens, effort: body.reasoning_effort })
-    const text = 'Reply via ' + who
+    if (JSON.stringify(body.messages).includes('HOME_MATRIX')) log({endpoint:'home-bot',tools:(body.tools??[]).map(t=>t.function?.name)})
+    if (JSON.stringify(body.messages).includes('Review the local fixture and report.')) {
+      log({endpoint:'collaboration',tools:(body.tools??[]).map(t=>t.function?.name)})
+    }
+    if (JSON.stringify(body.messages).includes('Check approved skill in the isolated checkout.')) {
+      log({endpoint:'collaboration-isolated',skills:JSON.stringify(body.messages).match(/ov-[0-9a-f]{8}-[0-9a-f-]{27}/g)??[]})
+    }
+    const probe=JSON.stringify(body.messages).includes('Collaboration coordinator probe')
+    let teamCall,teamResult
+    const messages = JSON.stringify(body.messages)
+    const coordinator = body.tools?.some(t => t.function?.name === 'ovbot_task')
+    const step = body.messages.findLast(m => m.role === 'user' && /TEST_(?:ACCESS|SWITCH)_/.test(JSON.stringify(m.content)))
+    const probeStep = JSON.stringify(step ?? '').match(/TEST_SWITCH_(START|RETRY|HANDOFF)/)?.[1]
+    if (!coordinator && messages.includes('RETRY_WORKER_INITIAL')) {
+      const continued = messages.includes('RETRY_WORKER_RESUME')
+      log({ endpoint: 'retry-worker', model: body.model, continued })
+      if (body.model === 'fixture/exhausted') return Response.json({
+        error: { message: 'You have no credits remaining', code: 'insufficient_quota' }
+      }, { status: 402 })
+      teamResult = continued ? 'Recovered project context' : 'Missing retry instructions'
+    }
+    if (!coordinator && messages.includes('MEMBER_WORKER_BRIEF')) {
+      log({ endpoint: 'member-worker' })
+      teamResult = 'MEMBER_WORKER_COMPLETE'
+    }
+    if (coordinator && messages.includes('MEMBER_WORKER_BRIEF') && !body.tools.some(t => t.function?.name === 'ovbot_crew')) {
+      assert(messages.includes('MEMBER_WORKER_COMPLETE'))
+      teamCall = { index: 0, id: 'member_report', type: 'function', function: {
+        name: 'ovbot_task', arguments: JSON.stringify({action:'finish',reply:'MEMBER_WORKER_COMPLETE'}) } }
+    } else if (coordinator && probeStep === 'HANDOFF' && !retry.handed) {
+      const reply = body.messages.at(-1)
+      const result = reply.role === 'tool' ? JSON.parse(typeof reply.content === 'string' ? reply.content : reply.content[0].text) : null
+      const send = (action, extra) => {
+        teamCall = { index: 0, id: 'handoff_' + action, type: 'function', function: {
+          name: 'ovbot_crew', arguments: JSON.stringify({ action, name: 'Helper', ...extra }) } }
+      }
+      if (!result) send('ask', { question: 'MEMBER_ADVICE_QUESTION' })
+      else if (result.error) {
+        log({ endpoint: 'member-error', error: result.error })
+        teamResult = 'Member rejected'
+      } else if (result.text) {
+        assert.equal(result.text, 'Reply via original')
+        send('grant', { workspace: retry.workspace })
+      } else if (result.granted) {
+        assert(result.added)
+        send('assign', { workspace: retry.workspace, brief: 'MEMBER_WORKER_BRIEF' })
+      } else {
+        assert(result.taskId && result.reportsTo === 'Helper')
+        log({ endpoint:'member-assigned', task:result.taskId })
+        retry.handed = true
+        teamResult = 'Member accepted'
+      }
+    } else if (coordinator && probeStep === 'HANDOFF') {
+      teamResult = 'Member already assigned'
+    } else if (coordinator && probeStep === 'RETRY' && retry.done) {
+      teamResult = 'Review complete'
+    } else if (coordinator && probeStep) {
+      const reply = body.messages.at(-1)
+      const result = reply.role === 'tool' ? JSON.parse(typeof reply.content === 'string' ? reply.content : reply.content[0].text) : null
+      const send = args => {
+        teamCall = { index: 0, id: 'retry_' + args.action, type: 'function',
+          function: { name: 'ovbot_task', arguments: JSON.stringify(args) } }
+      }
+      if (result?.error) {
+        log({ endpoint: 'retry-failed', error: result.error })
+        teamResult = 'Rejected retry'
+      } else if (probeStep === 'START') {
+        if (!result) send({ action: 'list' })
+        else if (result.workspaces) {
+          retry.workspace = result.workspaces[0].id
+          send({ action: 'start', key: 'retry-job' })
+        } else if (result.id) {
+          retry.taskId = result.id
+          send({ action: 'delegate', taskId: retry.taskId, workspace: retry.workspace, key: 'first',
+            title: 'Recovery probe', brief: 'RETRY_WORKER_INITIAL', provider: 'ov-fixture', model: 'fixture/exhausted' })
+        } else {
+          retry.sessionId = result.sessionId
+          log({ endpoint: 'retry-created', sessionId: retry.sessionId })
+          teamResult = 'Worker started'
+        }
+      } else if (!result) {
+        send({ action: 'continue', taskId: retry.taskId, sessionId: retry.sessionId,
+          brief: 'RETRY_WORKER_RESUME', provider: 'ov-fixture', model: 'fixture/doc' })
+      } else {
+        retry.done = true
+        log({ endpoint: 'retry-continued', sessionId: result.sessionId, model: result.execution?.model })
+        teamResult = 'Worker continued'
+      }
+    } else if (coordinator) {
+      const last = body.messages.findLast(m => m.role === 'user' && JSON.stringify(m.content).includes('TEST_ACCESS_'))
+      const phase = JSON.stringify(last ?? '').match(/TEST_ACCESS_(before|allowed|revoked)/)?.[1]
+      if (phase && phase !== 'allowed') {
+        assert(!body.tools.some(t => t.function?.name === 'ovbot_sessions'))
+        if (phase === 'revoked') {
+          assert(!JSON.stringify(body.messages).includes('TEST_ACCESS_allowed'))
+          assert(!JSON.stringify(body.messages).includes('ORDINARY_HISTORY_PROBE'))
+        }
+        teamResult = 'Listed ' + phase + ' 0'
+      } else if (phase) {
+        assert(body.tools.some(t => t.function?.name === 'ovbot_sessions'))
+        const reply = body.messages.at(-1)
+        if (reply.role === 'tool') {
+          const data = JSON.parse(typeof reply.content === 'string' ? reply.content : reply.content[0].text)
+          log({endpoint:'session-probe',phase,count:data.sessions?.length,error:data.error,read:!!data.messages})
+          if (data.sessions?.length) {
+            teamCall = {index:0,id:'read_chat',type:'function',function:{name:'ovbot_sessions',
+              arguments:JSON.stringify({action:'read',sessionId:data.sessions[0].sessionId})}}
+          } else {
+              assert(data.messages?.some(m => m.role === 'user' && m.text.includes('ORDINARY_HISTORY_PROBE')))
+              assert(data.messages?.some(m => m.role === 'assistant' && m.text.includes('Reply via original')))
+            teamResult = 'Listed ' + phase + ' ' + (data.messages ? 1 : 0)
+          }
+        } else {
+          teamCall = {index:0,id:'call_'+phase,type:'function',function:{name:'ovbot_sessions',arguments:JSON.stringify({action:'list'})}}
+        }
+      }
+    }
+    if(body.tools?.some(t=>t.function?.name==='openvulcan_team')){
+      const u=body.messages.findLast(m=>m.role==='user')
+      const context=JSON.parse(typeof u.content==='string'?u.content:u.content[0].text)
+      const job=context.tasks[0]
+      log({endpoint:'assistant',goal:context.goal,role:body.messages.at(-1).role,status:job?.status})
+      if(context.goal==='BOT_MATRIX'){
+        if(body.messages.at(-1).role==='tool'){
+          assert(!body.messages.at(-1).content.includes('"error"'))
+          teamResult=job?'Verified and reported':'Delegated to worker'
+        }else{
+          const args=job?{action:'accept',id:job.id}:{action:'delegate',workspace:context.workspaces[0].id,roleId:context.workers[0].id,key:'matrix',title:'Autonomous assignment',text:'Inspect the fixture independently.'}
+          teamCall={index:0,id:'call_'+args.action,type:'function',function:{name:'openvulcan_team',arguments:JSON.stringify(args)}}
+        }
+      }
+    }
+    const text = teamResult??(probe ? (body.tools?.some(t=>t.function?.name==='openvulcan_tasks')?'Coordinator visible':'Coordinator unavailable') : 'Reply via ' + who)
     if (JSON.stringify(body.messages).includes('Fail notification fixture')) {
       return Response.json({ error: { message: 'Private fixture failure' } }, { status: 400 })
     }
     const response = { id: 'chatcmpl-test', created: 1000, model: body.model }
     const usage = { prompt_tokens: 30, completion_tokens: 5, total_tokens: 35 }
-    const message = { role: 'assistant', content: text }
+    const message = teamCall?{role:'assistant',tool_calls:[teamCall]}:{ role: 'assistant', content: text }
     if (!body.stream) return Response.json({ ...response, object: 'chat.completion', usage,
       choices: [{ index: 0, finish_reason: 'stop', message }] })
-    const chunks = [ { delta: message, finish_reason: null }, { delta: {}, finish_reason: 'stop' } ]
+    const chunks = [ { delta: message, finish_reason: null }, { delta: {}, finish_reason: teamCall?'tool_calls':'stop' } ]
     return new Response(chunks.map(chunk => 'data: ' + JSON.stringify({ ...response, object: 'chat.completion.chunk',
       choices: [{ index: 0, ...chunk }], ...(chunk.finish_reason && { usage }) }) + '\n\n').join('') + 'data: [DONE]\n\n',
     { headers: { 'Content-Type': 'text/event-stream' } })

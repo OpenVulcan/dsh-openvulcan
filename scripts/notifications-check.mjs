@@ -110,7 +110,7 @@ export async function checkNotifications({page, home, button, modelButton, setti
   const row = page.locator('[data-plugin-row$=":openvulcan-notifications"]')
   for (const enabled of [false, true]) {
     if (!await row.isVisible()) await button(page, 'Plugins').click()
-    if (!await row.isVisible()) await page.getByText(/OpenVulcan/i).first().click()
+    if (!await row.isVisible()) await page.locator('[data-plugin-scroll-list]').getByText(/OpenVulcan/i).first().click()
     await row.getByRole('switch', { checked: !enabled }).click()
     await row.getByRole('switch', { checked: enabled }).waitFor()
     await button(page.locator('[data-slot=sidebar]'), 'VulcanSkills').click()

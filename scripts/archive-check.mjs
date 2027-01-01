@@ -125,7 +125,7 @@ export async function checkArchive({home,host,web,browser,button,settings}) {
     // 模拟插件热更新，清空归档组件的句柄缓存，宿主仍持有刚才打开的会话。
     await button(page,'Plugins').click()
     const archive = page.locator('[data-plugin-row$=":openvulcan-archive"]')
-    if (!await archive.isVisible()) await page.getByText(/OpenVulcan/i).first().click()
+    if (!await archive.isVisible()) await page.locator('[data-plugin-scroll-list]').getByText(/OpenVulcan/i).first().click()
     await archive.locator('[role=switch][aria-checked=true]').click()
     await archive.locator('[role=switch][aria-checked=false]').click()
     await archive.locator('[role=switch][aria-checked=true]').waitFor()

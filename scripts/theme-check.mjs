@@ -75,7 +75,7 @@ async function checkSidebarTools(page) {
   const search = header.locator('input')
   const options = button(header, 'View options')
   const add = button(header, 'Add workspace')
-  const session = sidebar.locator('[data-slot="sidebar.session.action"] button')
+  const session = sidebar.locator('[data-slot="sidebar.session.action"] > button, [data-slot="sidebar.session.action"] .ov-native-new button')
   const positions = () => Promise.all([session, options, add, header].map(el => el.boundingBox()))
   const initial = await positions()
   const [start, view, project, field] = initial

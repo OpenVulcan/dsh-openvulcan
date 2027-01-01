@@ -141,7 +141,7 @@ export async function checkSkills({ browser, home, web, button, modelButton, clo
     const toggle = async enabled => {
       const row = page.locator('[data-plugin-row$=":openvulcan-skills"]')
       if (!await row.isVisible()) await button(page, 'Plugins').click()
-      if (!await row.isVisible()) await page.getByText(/OpenVulcan/i).first().click()
+      if (!await row.isVisible()) await page.locator('[data-plugin-scroll-list]').getByText(/OpenVulcan/i).first().click()
       await row.locator('[role=switch][aria-checked=' + !enabled + ']').click()
       await row.locator('[role=switch][aria-checked=' + enabled + ']').waitFor()
     }

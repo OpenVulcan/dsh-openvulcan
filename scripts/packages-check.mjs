@@ -32,7 +32,7 @@ export async function checkPackages({ cli, web, home, browser, button, modelButt
       await page.locator('html[data-ov-skin="vulcan-light"]').waitFor()
       assert.equal(await page.locator('[data-ov-rail]').count(), 1)
       await settings(page)
-      for (const label of ['VulcanSkills', 'Environment variables', 'Project groups', ...(installed(names[0]).version === manifest.version ? ['Usage statistics', 'Archive management', 'Session optimization'] : [])]) {
+      for (const label of ['VulcanSkills', 'Environment variables', 'Project groups', ...(installed(names[0]).version === manifest.version ? ['Usage statistics', 'Archive management', 'Session optimization', 'Bots', 'Memory'] : [])]) {
         assert.equal(await button(page.locator('[data-ov-settings]'), label).count(), 1, label)
       }
     })
@@ -85,7 +85,14 @@ export async function checkPackages({ cli, web, home, browser, button, modelButt
   if (process.env.OV_PUBLIC_PACKAGES === '1') {
     cli('plugin', '--profile', 'web', 'add', primaryName)
     console.log('Bare npm install:', installed(primaryName).version)
-  } else add(primaryName)
+  } else {
+    if (process.env.OV_PRIMARY_UPGRADE_FROM) {
+      add(primaryName, process.env.OV_PRIMARY_UPGRADE_FROM)
+      await verify(primaryName)
+      console.log('Upgrading standalone bundle:', installed(primaryName).version, '→', manifest.version)
+    }
+    add(primaryName)
+  }
   await verify(primaryName)
   remove(primaryName)
   active()
