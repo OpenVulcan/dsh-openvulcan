@@ -97,7 +97,7 @@ export function rate(report: Report, directory: AccountDirectory | undefined) {
 export type Result = ReturnType<typeof rate>
 export type Row = Result['rows'][number]
 export type Route = Result['routes'][number]
-export type GroupBy = 'models' | 'providers' | 'accounts'
+export type GroupBy = 'botRuns' | 'models' | 'providers' | 'accounts'
 export const empty = () => ({ requests: 0, total: 0, input: 0, output: 0, read: 0, write: 0, cost: 0, unknown: 0 })
 export type Totals = ReturnType<typeof empty>
 export function add(sum: Totals, row: Sample & { cost?: number }) {
@@ -111,7 +111,8 @@ export function add(sum: Totals, row: Sample & { cost?: number }) {
 export function groups(rows: Row[], mode: GroupBy, merge: boolean) {
   const buckets = new Map<string, { sample: Row; sum: Totals; key: string }>()
   for (const r of rows) {
-    const key = mode === 'providers' ? r.family.id || r.service : mode === 'accounts' ? r.account
+    const key = mode === 'botRuns' ? (r.botKind ?? 'botService') + '/' + (r.botRef ?? '')
+      : mode === 'providers' ? r.family.id || r.service : mode === 'accounts' ? r.account
       : priceKey(merge ? r.service : r.account, r.model)
     let bucket = buckets.get(key)
     if (!bucket) {

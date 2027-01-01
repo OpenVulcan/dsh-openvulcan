@@ -6,7 +6,7 @@ import type { Sample } from './prices.ts'
 // 单会话也可以跨页。每页复用模型标识，整批收齐后再应用增量。
 export const pageSize = 4096
 type Route = [string, string, string | null]
-type Point = [number, number, number, number, number, number, number, boolean, number | null, number | null, source?: Sample['source'] | null, tier?: Sample['serviceTier'] | null, media?: Sample['media']]
+type Point = [number, number, number, number, number, number, number, boolean, number | null, number | null, source?: Sample['source'] | null, tier?: Sample['serviceTier'] | null, media?: Sample['media'] | null, botKind?: Sample['botKind'], botRef?: string | null, estimatedContext?: number | null, estimatedTools?: number | null]
 export type Position = [number, number]
 export type UsagePage = {
   cursor: string; failed: number; removed?: string[]; next?: Position
@@ -38,9 +38,15 @@ export function packPage(view: Projection, position?: Position): UsagePage {
         efforts.set(r.effort, id)
       }
       const point: Point = [id, r.time, r.input, r.output, r.read, r.write, r.total, r.attempt, r.latency ?? null, r.speed ?? null]
-      if (r.source || r.serviceTier) point.push(r.source ?? null)
-      if (r.serviceTier || r.media) point.push(r.serviceTier ?? null)
-      if (r.media) point.push(r.media)
+      if (r.source || r.serviceTier || r.media || r.botKind) point.push(r.source ?? null)
+      if (r.serviceTier || r.media || r.botKind) point.push(r.serviceTier ?? null)
+      if (r.media || r.botKind) point.push(r.media ?? null)
+      if (r.botKind) point.push(r.botKind)
+      if (r.botKind && r.botRef) point.push(r.botRef)
+      if (r.estimatedContext || r.estimatedTools) {
+        point[15] = r.estimatedContext ?? null
+        point[16] = r.estimatedTools ?? null
+      }
       points.push(point)
     }
     left -= Math.max(1, points.length)
@@ -58,10 +64,14 @@ export async function receivePages(first: UsagePage, more: (next: Position) => P
     for (const [token, offset, rows] of page.chunks) {
       const records = updated.get(token) ?? []
       if (offset !== records.length) throw new Error('Incomplete usage page.')
-      for (const [id, time, input, output, read, write, total, attempt, latency, speed, source, tier, media] of rows) {
+      for (const [id, time, input, output, read, write, total, attempt, latency, speed, source, tier, media, botKind, botRef, estimatedContext, estimatedTools] of rows) {
         const [provider, model, effort] = page.routes[id]!
         const row: Sample = { provider, model, time, input, output, read, write, total, attempt }
+        if (estimatedContext != null) row.estimatedContext = estimatedContext
+        if (estimatedTools != null) row.estimatedTools = estimatedTools
         if (source) row.source = source
+        if (botKind) row.botKind = botKind
+        if (botKind && botRef) row.botRef = botRef
         if (tier) row.serviceTier = tier
         if (media) row.media = media
         if (effort !== null) row.effort = effort

@@ -1,12 +1,12 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { SessionLogOffset, type Session, type SessionEvent } from '@deepseek-ai/dsh-session'
 import type { SessionPersistence, SessionPersistenceSnapshot } from '@deepseek-ai/dsh-session-persistence'
-import { UsageFold, eventPageSize } from './history.ts'
+import { UsageFold, eventPageSize, type BotActor } from './history.ts'
 import { HistoryChanged, type Checkpoint, type UsageLedger } from './ledger.ts'
 
 class LiveFold extends UsageFold {
   token?: string
-  constructor(public next: number) { super() }
+  constructor(public next: number, session: Session, actor?: BotActor) { super(session.id, session.header?.agentPreset, actor) }
 
   accept(event: SessionEvent) {
     // Already seen, or an earlier event must be caught up first.
@@ -35,11 +35,11 @@ export class LiveUsage {
   private readonly folds = new WeakMap<Session, LiveFold>()
 
   constructor(private readonly sessions: () => Sessions | undefined,
-    private readonly storage: Pick<SessionPersistence, 'stat'>, private readonly ledger: UsageLedger) {}
+    private readonly storage: Pick<SessionPersistence, 'stat'>, private readonly ledger: UsageLedger, private readonly actor?: BotActor) {}
 
   private fold(session: Session) {
     let fold = this.folds.get(session)
-    if (!fold) this.folds.set(session, fold = new LiveFold(session.inheritedEventCount))
+    if (!fold) this.folds.set(session, fold = new LiveFold(session.inheritedEventCount, session, this.actor))
     return fold
   }
 

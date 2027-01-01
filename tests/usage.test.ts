@@ -1,3 +1,4 @@
+import { botReference } from '../packages/usage/bot-reference.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -8,7 +9,8 @@ import { tmpdir } from 'node:os'
 import { estimate, matchPrice, priceId, priceKey, validRule, type Price, type Rule, type Sample } from '../packages/usage/prices.ts'
 import { UsageLedger, HistoryChanged } from '../packages/usage/ledger.ts'
 import { detectionRecorder } from '../packages/usage/detection.ts'
-import { pageSize, receivePages, type UsagePage } from '../packages/usage/wire.ts'
+import { packPage, pageSize, receivePages, type UsagePage } from '../packages/usage/wire.ts'
+import { crewUsageKind } from '../packages/collaboration/assistant/core/crew-usage.ts'
 import { UsageFold, historyReader } from '../packages/usage/history.ts'
 import { day, PriceStore, PriceConflict } from '../packages/usage/store.ts'
 import { add, createRater, directoryKey, empty, groups, mergeHistory, rate, trend } from '../packages/usage/report.ts'
@@ -702,4 +704,93 @@ test('metering covers prepared and direct Codex calls, ignores other routes and 
   detach()
   assert.equal(adapter.stream,stream)
   assert.equal(adapter.prepareCall,prepareCall)
+})
+
+test('Bot accounting follows each turn across settlement and the compact page wire',async()=>{
+  const fold = new UsageFold('s', undefined, (id,data) =>
+    id==='s' && (data as {group?:boolean}).group ? 'botGroup' : undefined)
+  const settle = (meter:UsageFold,turn:number,kind:string,group=false)=>{
+    const step = {turn,step:1}
+    ingest(meter,'turn/start',{turn})
+    ingest(meter,'user/message',{source:{kind},group})
+    ingest(meter,'user/message',{source:{kind:'time-context'}})
+    ingest(meter,'request/header',{header:{config:{model:'m',provider:'p'}}})
+    ingest(meter,'assistant/attempt',{...step,stream})
+    ingest(meter,'assistant/message',{...step,message:{},usage,stream})
+  }
+  settle(fold,1,'cobot')
+  settle(fold,2,'user')
+  settle(fold,3,'cobot-crew-agent')
+  settle(fold,4,'cobot-crew-agent',true)
+  settle(fold,5,'openvulcan-task')
+  const main = new UsageFold('owner','openvulcan-assistant')
+  settle(main,1,'user')
+  settle(main,2,'schedule')
+  settle(main,3,'cobot-result')
+  const records = [...fold.records,...main.records]
+  const kinds = ['botTask',undefined,'botAgent','botGroup','botTask','botMain','botAutomation','botService']
+  assert.deepEqual(records.map(r=>r.botKind),kinds)
+  assert.deepEqual(records.map(r=>r.source),kinds.map(k=>k && 'collaboration'))
+  const page = packPage({cursor:'a',failed:0,blocks:[{token:'s',records}]})
+  const unpack = await receivePages(JSON.parse(JSON.stringify(page)),async()=>assert.fail())
+  const rows = unpack().get('s')!
+  assert.deepEqual(rows.map(r=>r.botKind),kinds)
+  assert(rows.every(r=>!r.serviceTier && !r.media))
+  assert.equal(rows.reduce((n,r)=>n+r.total,0),records.reduce((n,r)=>n+r.total,0))
+})
+
+test('native Bot workspace turns keep their category when replayed without an active assistant',()=>{
+  const saved = [crewUsageKind('room','member'),crewUsageKind('member','member'),
+    crewUsageKind('room','member','job'),'unrecognized']
+  const cold = new UsageFold('resumed')
+  for (const [turn,botKind] of saved.entries()) {
+    ingest(cold,'turn/start',{turn})
+    const source = JSON.parse(JSON.stringify({kind:'cobot-crew-agent',botKind}))
+    ingest(cold,'user/message',{source})
+    ingest(cold,'request/header',{header:{config:{model:'m',provider:'p'}}})
+    ingest(cold,'assistant/message',{turn,step:1,message:{},usage,stream})
+  }
+  assert.deepEqual(cold.records.map(r=>r.botKind),['botGroup','botAgent','botTask','botAgent'])
+})
+
+test('Bot run details use the same filtered samples and retain only opaque references across the page wire',async()=>{
+  const run = botReference('crew:private-room:22')!
+  const fold = new UsageFold('s',undefined,(_,data)=> (data as {selected?:boolean}).selected ? {kind:'botTask',ref:run} : undefined)
+  for (const [turn,source] of [
+    {kind:'cobot-crew-agent',botKind:'botGroup',botRef:run},
+    {kind:'cobot-crew-agent',botKind:'botGroup',botRef:'invalid!'},
+    {kind:'user'}, {kind:'user'},
+  ].entries()) {
+    ingest(fold,'turn/start',{turn})
+    ingest(fold,'user/message',{source,selected:turn===2})
+    ingest(fold,'request/header',{header:{config:{model:'m',provider:'p'}}})
+    ingest(fold,'assistant/message',{turn,step:1,message:{},usage,stream})
+  }
+  const page = JSON.stringify(packPage({cursor:'x',failed:0,blocks:[{token:'r',records:fold.records}]}))
+  assert(!page.includes('private-room'))
+  const unpack = await receivePages(JSON.parse(page),async()=>assert.fail())
+  const rows = unpack().get('r')!
+  assert.deepEqual(rows.map(r=>r.botRef),[run,undefined,run,undefined])
+  const selected = rows.filter(r=>r.botKind==='botGroup')
+  const byRun = groups(selected as import('../packages/usage/report.ts').Row[], 'botRuns',false)
+  assert.equal(byRun.length,2)
+  assert.equal(byRun.reduce((n,r)=>n+r.sum.total,0),selected.reduce(add,empty()).total)
+})
+
+test('request details report only estimated input sizes, never duplicating totals or retaining context text',async()=>{
+  const fold = new UsageFold('owner','openvulcan-assistant')
+  ingest(fold,'turn/start',{turn:1})
+  ingest(fold,'request/header',{header:{config:{model:'m',provider:'p'},tools:[{name:'sensitive_tool'}]}})
+  ingest(fold,'user/message',{source:{kind:'ovbot-memory-context'},content:[{type:'text',text:'sensitive_context'}]})
+  ingest(fold,'assistant/message',{turn:1,step:1,message:{},usage,stream})
+  ingest(fold,'user/message',{source:{kind:'cobot-withdrawn'}})
+  ingest(fold,'assistant/message',{turn:1,step:2,message:{},usage,stream})
+  const json = JSON.stringify(packPage({cursor:'a',failed:0,blocks:[{token:'s',records:fold.records}]}))
+  assert(!json.includes('sensitive'))
+  const unpack = await receivePages(JSON.parse(json),async()=>assert.fail())
+  const rows = unpack().get('s')!
+  assert.equal(rows.length,2)
+  assert(rows.some(r=>r.estimatedContext && r.estimatedTools))
+  assert.equal(rows.filter(r=>r.estimatedContext).length,1)
+  assert(rows.every(r=>r.total===usage.inputTokens+usage.outputTokens+usage.cacheReadTokens+usage.cacheWriteTokens))
 })

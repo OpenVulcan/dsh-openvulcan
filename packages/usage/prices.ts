@@ -9,8 +9,13 @@ export type Price = Listing
 export type Snapshot = { version?: string; updated: number; prices: Price[]; media?: MediaPrice[] }
 export type Choice = { ref: string } | { custom: Rule }
 export type Choices = Record<string, Choice>
+export type BotKind = 'botMain' | 'botAgent' | 'botGroup' | 'botAutomation' | 'botTask' | 'botService'
 export interface Sample {
-  source?: 'detection' | 'media'
+  botKind?: BotKind
+  botRef?: string
+  estimatedContext?: number
+  estimatedTools?: number
+  source?: 'detection' | 'media' | 'collaboration' | 'memory'
   media?: import('./media-price.ts').MediaDetail
   time: number; provider: string; model: string; input: number; output: number; read: number; write: number; total: number
   serviceTier?: ServiceTier; effort?: string; latency?: number; speed?: number; attempt: boolean

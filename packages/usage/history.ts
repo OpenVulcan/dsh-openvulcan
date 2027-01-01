@@ -1,10 +1,12 @@
+import { contextKind, tokens, toolTokens } from './estimates.ts'
+import { botReference } from './bot-reference.ts'
 import { recordedTier } from './service-tier.ts'
 import { randomUUID } from 'node:crypto'
 import { digest, HistoryChanged, UsageLedger, type Block, type Update } from './ledger.ts'
 import { packPage, type Position, type Projection } from './wire.ts'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import type { SessionPersistence, SessionPersistenceSnapshot } from '@deepseek-ai/dsh-session-persistence'
-import type { Sample } from './prices.ts'
+import type { BotKind, Sample } from './prices.ts'
 import type { LiveUsage } from './live.ts'
 
 export const eventPageSize = 256
@@ -16,7 +18,15 @@ function same(slot: Slot | undefined, data: Slot) {
 
 // Preserve the DSH token meter's replacement slot across pages. Never retain message text or tool arguments.
 // 跨页保留宿主计量器的替换位置，只保留统计字段。
+export type BotActor = (id: string, input: unknown) => BotKind | { kind: BotKind; ref?: string } | undefined
+
 export class UsageFold {
+  private bot?: BotKind
+  private botRef?: string
+  private estimatedContext?: number
+  private estimatedTools?: number
+  constructor(private readonly id = '', private readonly preset?: string, private readonly actor?: BotActor) {}
+
   records: Sample[] = []
   private route = { provider: '', model: '' }
   private effort?: string
@@ -32,7 +42,46 @@ export class UsageFold {
   }
 
   consume(event: SessionEvent | { type: 'llm/retry-started'; data: Slot; time: number }) {
+    // Attribute only the dispatched turn. The owner may continue in the very same session.
+    // 只标记派发的回合，同一会话后续的普通对话独立计量。
+    if (event.type === 'turn/start') {
+      this.bot = undefined
+      this.estimatedContext = undefined
+      this.botRef = this.id && this.preset === 'openvulcan-assistant' && Number.isSafeInteger(event.seq)
+        ? botReference('ovbot:' + this.id + ':' + event.seq) : undefined
+    }
+    if (event.type === 'user/message' && this.preset === 'openvulcan-assistant') {
+      const kind: string | undefined = event.data.source?.kind
+      if (kind === 'schedule') this.bot = 'botAutomation'
+      else if (kind === 'cobot-result' && !this.bot) this.bot = 'botService'
+      else if (kind === 'user') this.bot = 'botMain'
+    }
+    if (event.type === 'user/message' && !this.bot && this.preset !== 'openvulcan-assistant') {
+      const kind: string | undefined = event.data.source?.kind
+      const resolve = () => {
+        const actor = this.actor?.(this.id, event.data)
+        if (typeof actor === 'string') return actor
+        this.botRef = actor?.ref
+        return actor?.kind
+      }
+      if (kind === 'cobot' || kind === 'openvulcan-task') { resolve(); this.bot = 'botTask' }
+      else if (kind === 'cobot-crew-agent') {
+        const source = event.data.source
+        const saved = source && 'botKind' in source ? source.botKind : undefined
+        const ref = source && 'botRef' in source ? source.botRef : undefined
+        if (typeof ref === 'string' && /^[a-f0-9]{24}$/.test(ref)) this.botRef = ref
+        this.bot = saved === 'botGroup' || saved === 'botTask' || saved === 'botAgent'
+          ? saved : resolve() ?? 'botAgent'
+      } else if (kind === 'goal' || kind === 'user') this.bot = resolve()
+    }
+    if (event.type === 'user/message') {
+      const kind: string | undefined = event.data.source?.kind
+      if (kind === contextKind) this.estimatedContext = event.data.content.reduce((n, block) =>
+        n + (block.type === 'text' ? tokens(block.text) : 0), 0)
+      else if (kind === 'cobot-withdrawn') this.estimatedContext = undefined
+    }
     if (event.type === 'request/header') {
+      this.estimatedTools = toolTokens(event.data.header.tools) || undefined
       const { provider, model, reasoningEffort } = event.data.header.config
       this.route = { provider, model }
       this.effort = reasoningEffort
@@ -79,7 +128,11 @@ export class UsageFold {
       if (this.records.length) this.records.pop()
       else this.replaceAt = this.last!.time
     }
-    this.records.push({ provider, model, time, input, output, read, write, total, attempt, effort, latency, speed, ...(serviceTier && { serviceTier }) })
+    const botKind = this.bot ?? (this.preset === 'openvulcan-assistant' ? 'botMain' : undefined)
+    this.records.push({
+      ...(this.estimatedContext && { estimatedContext:this.estimatedContext }),
+      ...((botKind || this.estimatedContext) && this.estimatedTools && { estimatedTools:this.estimatedTools }),
+      ...(botKind && { source: 'collaboration', botKind, ...(this.botRef && { botRef: this.botRef }) }), provider, model, time, input, output, read, write, total, attempt, effort, latency, speed, ...(serviceTier && { serviceTier }) })
     this.last = attempt && finish != null ? undefined : { turn, step, time }
     if (attempt && finish != null) this.start = undefined
   }
@@ -97,7 +150,7 @@ type Storage = Pick<SessionPersistence, 'list' | 'open' | 'persistenceId'> & Par
 const instances = new WeakMap<Storage, string>()
 // Revisions are comparable across processes only for a named persistence store.
 // 只有带稳定标识的存储，其日志版本才可以跨进程复用。
-export function usageSync(storage: Storage, ledger: UsageLedger, live?: LiveUsage) {
+export function usageSync(storage: Storage, ledger: UsageLedger, live?: LiveUsage, actor?: BotActor) {
   const instance = storage.persistenceId ?? instances.get(storage) ?? randomUUID()
   instances.set(storage, instance)
   return async (list: readonly SessionPersistenceSnapshot[], progress?: (n: number) => void, fresh?: Map<string, Block>) => {
@@ -108,15 +161,15 @@ export function usageSync(storage: Storage, ledger: UsageLedger, live?: LiveUsag
       const { header, revision } = item
       progress?.(completed)
       const key = digest(header.id)
-      // Rescan existing logs once after fixing short pages. Deleted logs have no entry in list.
-      // 修复短页读取后仅重扫仍存在的日志，已删除会话的统计继续保留。
-      const stamp = digest(JSON.stringify(['complete-pages', instance, revision]))
+      // Reclassify retained logs once. Keys stay stable so historical totals do not double.
+      // 按原键替换仍在的会话，已删除会话保留原统计。
+      const stamp = digest(JSON.stringify(['bot-turns-v1', instance, revision]))
       const old = lookup(key)
       if (old?.revision === stamp) continue
       try {
         if (live && await live.persist(item, key, stamp, old)) continue
         const handle = await storage.open(header.id, 'read')
-        const fold = new UsageFold()
+        const fold = new UsageFold(header.id, header.agentPreset, actor)
         try {
           let offset: number = handle.inheritedEventCount
           for (;;) {
