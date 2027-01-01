@@ -24,6 +24,7 @@ import { checkPackages } from './packages-check.mjs'
 import { checkUpdates } from './update-check.mjs'
 import { checkNotifications } from './notifications-check.mjs'
 import { checkOptimization } from './optimization-check.mjs'
+import { checkGit } from './git-check.mjs'
 import { checkArchive } from './archive-check.mjs'
 
 const environmentOnly = process.argv.includes('--environment')
@@ -32,6 +33,7 @@ const iconsOnly = process.argv.includes('--icons')
 const optimizationOnly = process.argv.includes('--optimization')
 import { checkCollaboration } from './collaboration-check.mjs'
 const collabOnly = process.argv.includes('--collaboration')
+const gitOnly = process.argv.includes('--git')
 const archiveOnly = process.argv.includes('--archive')
 const usageOnly = process.argv.includes('--usage')
 const notificationsOnly = process.argv.includes('--notifications')
@@ -45,7 +47,7 @@ const tests = contractsOnly ? args.filter(arg => /^tests\/[\w.-]+\.test\.(?:ts|m
 const selected = args.filter(arg => !tests.includes(arg) && !arg.startsWith('--'))
 const modes = args.filter(arg => arg.startsWith('--'))
 assert(modes.length <= 1 && modes.every(mode =>
-  ['--environment', '--skills', '--icons', '--qwen', '--packages', '--usage', '--optimization', '--collaboration', '--archive', '--notifications', '--updates', '--theme', '--contracts'].includes(mode)),
+  ['--git', '--environment', '--skills', '--icons', '--qwen', '--packages', '--usage', '--optimization', '--collaboration', '--archive', '--notifications', '--updates', '--theme', '--contracts'].includes(mode)),
   'Choose one supported check')
 const targets = selected.length ? selected : versions
 const manifest = JSON.parse(readFileSync('packages/openvulcan/package.json'))
@@ -105,7 +107,7 @@ function harness(version) {
   // A second install changes the ctime of a shared hard link. DSH watches
   // that timestamp and would reload another profile mid-interaction.
   // 并行安装会改变硬链接的 ctime，触发其他宿主在操作途中热重载。
-  const options = { env: { ...environment(home), pnpm_config_package_import_method: 'copy' }, cwd: home, windowsHide: true }
+  const options = { env: { ...environment(home), pnpm_config_package_import_method: 'copy', ...(gitOnly && {GIT_TRACE2_EVENT: path.join(home,'git-trace.jsonl')}) }, cwd: home, windowsHide: true }
   if (!existsSync(bin)) {
     execSync('npm install --prefer-online --no-audit --no-fund --prefix . @deepseek-ai/dsh@' + version,
       { ...options, cwd: dir, stdio: 'inherit' })
@@ -1038,14 +1040,14 @@ async function check(version, browser) {
   const { cli, web, home } = harness(version)
   if (packagesOnly) return checkPackages({ cli, web, home, browser, button, modelButton, settings, manifest })
   if (updatesOnly) return checkUpdates({ cli, web, home, browser, button, modelButton, manifest })
-  if (!environmentOnly && !skillsOnly && !iconsOnly && !qwenOnly && !usageOnly && !optimizationOnly && !archiveOnly && !collabOnly && !notificationsOnly && !themeOnly) await dynamic(path.join(base, version), path.join(home, 'test-catalog'), node)
+  if (!gitOnly && !environmentOnly && !skillsOnly && !iconsOnly && !qwenOnly && !usageOnly && !optimizationOnly && !archiveOnly && !collabOnly && !notificationsOnly && !themeOnly) await dynamic(path.join(base, version), path.join(home, 'test-catalog'), node)
   const config = () => cli('web', '--dump-config')
   assert(!config().includes(runtimeName))
   cli('plugin', '--profile', 'web', 'add', 'file:' + archive.replaceAll('\\', '/'))
   const installed = config()
   assert(installed.includes(runtimeName))
   assert(installed.includes('documentsDirectory:') && installed.includes(path.basename(run)))
-  for (const file of ['lib/client.js', 'lib/index.js', 'lib/theme.js', 'lib/models.js', 'lib/detection.js', 'lib/detection-worker.mjs', 'lib/dubias.mjs', 'lib/dubias.json', 'lib/environment.js', 'lib/project-groups.js', 'lib/usage.js', 'lib/optimization.js', 'lib/optimization-worker.js', 'lib/archive.js', 'lib/collaboration.js', 'lib/memory.js', 'lib/notifications.js', 'lib/skills.js', 'lib/node-worker.mjs', 'lib/python-worker.py']) {
+  for (const file of ['lib/client.js', 'lib/index.js', 'lib/theme.js', 'lib/models.js', 'lib/detection.js', 'lib/detection-worker.mjs', 'lib/dubias.mjs', 'lib/dubias.json', 'lib/environment.js', 'lib/project-groups.js', 'lib/usage.js', 'lib/optimization.js', 'lib/optimization-worker.js', 'lib/git.js', 'lib/archive.js', 'lib/collaboration.js', 'lib/memory.js', 'lib/notifications.js', 'lib/skills.js', 'lib/node-worker.mjs', 'lib/python-worker.py']) {
     assert.deepEqual(readFileSync(path.join(home, 'profiles/web/node_modules', manifest.name, 'node_modules', runtimeName, file)),
       readFileSync(path.join('packages/openvulcan', file)))
   }
@@ -1065,6 +1067,7 @@ async function check(version, browser) {
       await restoreTheme(page)
     })
   }
+  if (gitOnly) return checkGit({home,host:path.join(base,version),browser,web,button,modelButton,settings,closeSettings})
   if (optimizationOnly) return checkOptimization({home,host:path.join(base,version),web,browser,button,settings})
   if (collabOnly) return web(browser, page => checkCollaboration({page, home, button, modelButton, settings, closeSettings}))
   if (archiveOnly) return checkArchive({home,host:path.join(base,version),web,browser,button,modelButton,settings})

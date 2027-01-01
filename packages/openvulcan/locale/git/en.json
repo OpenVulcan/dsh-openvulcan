@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Git & review",
+    "description": "Replaces Changes and Worktrees by default. Review, stage, commit and sync on demand. Disable to restore the previous selection."
+  }
+}

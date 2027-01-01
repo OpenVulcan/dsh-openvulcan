@@ -1,0 +1,240 @@
+import { randomUUID } from 'node:crypto'
+import { RefreshGate } from './cache.ts'
+import { branches, history, status, type Git, type Metadata } from './repository.ts'
+import type { Revision, SyncOptions, Update } from './contracts.ts'
+import { watchCheckout, type Kind } from './watch.ts'
+
+const idleMs = 5000
+const leaseMs = 45_000
+type Snapshot = Awaited<ReturnType<typeof status>>
+
+// One producer per worktree. Each long poll carries its last revision, so
+// events during a status read, a confirmation or a reconnect are retained.
+// 每棵工作树共用一个生产者。客户端携带上次版本，查询或弹窗期间的变化不会漏掉。
+export class Monitor {
+  private gate: RefreshGate
+  private pending = new Set<Kind>()
+  private subscribers = new Set<() => void>()
+  private stopWatching: () => void
+  private lifetime = new AbortController()
+  private revision: Revision = { id: randomUUID(), work: 0, refs: 0, head: 0, warning: 0 }
+  private partial = false
+  private fetchFailed = false
+  private idle?: NodeJS.Timeout
+  private users = 0
+  private reading?: Promise<Snapshot>
+  private fetchTimer?: NodeJS.Timeout
+  private fetching?: AbortController
+  private lastFetch = Date.now()
+  private snapshot?: Promise<Snapshot>
+  private localBranches?: Promise<string[]>
+  private log?: { key: string; value: ReturnType<typeof history> }
+  private git: Git
+  constructor(
+    public info: Metadata,
+    private options: () => SyncOptions,
+    runner: (signal: AbortSignal) => Git,
+    private fetch: (info: Metadata, signal: AbortSignal) => Promise<void>,
+    private expire: () => void,
+    observe = watchCheckout,
+  ) {
+    this.git = runner(this.lifetime.signal)
+    this.gate = new RefreshGate(
+      () => this.options().refreshSeconds * 1000,
+      () => this.flush(),
+    )
+    this.stopWatching = observe(
+      info,
+      (kind) => this.change(kind),
+      () => {
+        if (!this.partial) {
+          this.partial = true
+          this.notice()
+        }
+      },
+    )
+    this.touch()
+  }
+  get update(): Update {
+    return { revision: this.revision, partial: this.partial, fetchFailed: this.fetchFailed }
+  }
+  private wake() {
+    for (const fn of [...this.subscribers]) fn()
+  }
+  private notice() {
+    this.revision = { ...this.revision, warning: this.revision.warning + 1 }
+    this.wake()
+  }
+  private flush() {
+    const changes = this.pending
+    const refs = changes.has('refs') || changes.has('head')
+    this.revision = {
+      ...this.revision,
+      work: this.revision.work + 1,
+      refs: this.revision.refs + Number(refs),
+      head: this.revision.head + Number(refs || changes.has('upstream') || changes.has('index')),
+    }
+    this.snapshot = undefined
+    if (refs) this.localBranches = undefined
+    changes.clear()
+    this.wake()
+  }
+  change(kind: Kind) {
+    this.pending.add(kind)
+    this.gate.schedule()
+  }
+  written(kind: Kind) {
+    this.pending.add(kind)
+    this.gate.now()
+  }
+  async during<T>(request: () => Promise<T>) {
+    this.users++
+    clearTimeout(this.idle)
+    try {
+      return await request()
+    } finally {
+      this.users--
+      this.touch()
+    }
+  }
+  touch() {
+    clearTimeout(this.idle)
+    if (!this.users && !this.subscribers.size && !this.lifetime.signal.aborted) {
+      this.idle = setTimeout(() => {
+        this.expire()
+        this.dispose()
+      }, idleMs)
+      this.idle.unref()
+    }
+  }
+  async status(force = false) {
+    if (force) {
+      this.snapshot = undefined
+      this.localBranches = undefined
+      this.log = undefined
+    }
+    // An invalidation during a slow read queues at most one new snapshot.
+    // 慢查询期间收到变更时，等上一次结束后合并补读，避免并行扫描。
+    while (!this.snapshot && this.reading) await this.reading.catch(() => {})
+    this.lifetime.signal.throwIfAborted()
+    if (this.snapshot) return this.snapshot
+    const result = (this.reading = this.snapshot = status(this.git))
+    try {
+      return await result
+    } catch (e) {
+      if (this.snapshot === result) this.snapshot = undefined
+      throw e
+    } finally {
+      this.reading = undefined
+    }
+  }
+  async branches() {
+    const result = (this.localBranches ??= branches(this.git))
+    try {
+      return await result
+    } catch (e) {
+      if (this.localBranches === result) this.localBranches = undefined
+      throw e
+    }
+  }
+  async history(offset: number | undefined) {
+    const { head } = await this.status()
+    if (head === '(initial)') return []
+    const key = head + '-' + (offset ?? 0)
+    if (this.log?.key !== key) this.log = { key, value: history(this.git, offset) }
+    const result = this.log
+    try {
+      return await result.value
+    } catch (e) {
+      if (this.log === result) this.log = undefined
+      throw e
+    }
+  }
+  configure() {
+    this.gate.adjust()
+    if (!this.options().autoFetch) {
+      this.fetching?.abort()
+      if (this.fetchFailed) {
+        this.fetchFailed = false
+        this.notice()
+      }
+    }
+    this.lastFetch = Date.now()
+    this.scheduleFetch()
+  }
+  private scheduleFetch() {
+    clearTimeout(this.fetchTimer)
+    const options = this.options()
+    if (
+      !options.autoFetch ||
+      !this.subscribers.size ||
+      !this.info.upstream ||
+      !this.info.branch ||
+      this.fetching ||
+      this.lifetime.signal.aborted
+    )
+      return
+    const delay = this.lastFetch + options.fetchMinutes * 60_000 - Date.now()
+    this.fetchTimer = setTimeout(() => void this.runFetch(), Math.max(1, delay))
+    this.fetchTimer.unref()
+  }
+  private async runFetch() {
+    if (!this.subscribers.size || this.fetching || !this.options().autoFetch) return
+    const controller = (this.fetching = new AbortController())
+    const signal = AbortSignal.any([this.lifetime.signal, controller.signal])
+    let failure = false
+    try {
+      await this.fetch(this.info, signal)
+      // Remote ref notifications normally arrive from the OS. Avoid scanning
+      // clean checkouts on each successful fetch when nothing changed.
+      // 上游引用实际变动时系统会通知。监听不完整时才额外复查。
+      if (this.partial && !signal.aborted) this.change('upstream')
+    } catch {
+      failure = true
+    } finally {
+      this.fetching = undefined
+      this.lastFetch = Date.now()
+      if (!signal.aborted && failure !== this.fetchFailed) {
+        this.fetchFailed = failure
+        this.notice()
+      }
+      this.scheduleFetch()
+    }
+  }
+  async wait(since: Revision | undefined, signal: AbortSignal): Promise<Update> {
+    signal.throwIfAborted()
+    if (
+      !since ||
+      since.id !== this.revision.id ||
+      since.work !== this.revision.work ||
+      since.warning !== this.revision.warning
+    )
+      return this.update
+    const stop = AbortSignal.any([this.lifetime.signal, signal, AbortSignal.timeout(leaseMs)])
+    if (!stop.aborted)
+      await new Promise<void>((resolve) => {
+        const finish = () => {
+          this.subscribers.delete(finish)
+          stop.removeEventListener('abort', finish)
+          if (!this.subscribers.size) {
+            clearTimeout(this.fetchTimer)
+            this.touch()
+          }
+          resolve()
+        }
+        clearTimeout(this.idle)
+        this.subscribers.add(finish)
+        stop.addEventListener('abort', finish, { once: true })
+        this.scheduleFetch()
+      })
+    return this.update
+  }
+  dispose() {
+    this.lifetime.abort()
+    this.fetching?.abort()
+    this.gate.cancel()
+    clearTimeout(this.idle)
+    clearTimeout(this.fetchTimer)
+    this.stopWatching()
+  }
+}

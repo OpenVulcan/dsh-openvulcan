@@ -1,3 +1,4 @@
+import { gitHost } from './git-build.mjs'
 import { runtimeName as name } from './package-names.mjs'
 import { resources, vendor, verifyDubias } from './sync-dubias.mjs'
 import { build } from 'esbuild'
@@ -22,7 +23,8 @@ const sdk = new URL(import.meta.resolve('@deepseek-ai/dsh-llm-pi-ai/src/config.t
 const license = await readFile(new URL('../LICENSE', sdk), 'utf8')
 
 await build({
-  entryPoints: ['index', 'models', 'detection', 'theme', 'environment', 'project-groups', 'usage', 'optimization', 'optimization-worker', 'archive', 'memory', 'collaboration', 'notifications'].map(file => root + '/src/' + file + '.ts').concat(root + '/src/skills.js'),
+  entryPoints: ['index', 'models', 'detection', 'theme', 'environment', 'project-groups', 'usage', 'optimization', 'optimization-worker', 'git', 'archive', 'memory', 'collaboration', 'notifications'].map(file => root + '/src/' + file + '.ts').concat(root + '/src/skills.js'),
+  plugins: [await gitHost()],
   outdir: root + '/lib',
   define: { __OPENVULCAN_PRICING_KEY__: JSON.stringify(pricingKey) },
   target: 'node24', bundle: true, platform: 'node', format: 'esm', packages: 'external',

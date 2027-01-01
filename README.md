@@ -54,6 +54,14 @@ In the Vulcan layout, project and session search stays open below **New Session*
 
 Use the icon above Settings to open the model library. The chat footer shows account usage, turns and context. Click the GitHub icon to open this repository. When a compatible npm release is available, click the update notice at the bottom right to review it in Plugins.
 
+## Git and review
+
+Open **Git operations** in the session panel or the local changes toolbar. Stage individual files, inspect diffs, commit, switch branches, browse history, pull with fast-forward only or push to the tracked upstream. To draft a commit message with AI, review the staged excerpt and confirm before sending it to the selected model.
+
+Open **Git operations → Refresh settings** to adjust automatic updates for the current DSH profile. Local changes are grouped into batches at least 5 seconds apart by default. While Git operations or local review is visible, Auto Fetch checks the tracked branch every 5 minutes. You can change the interval or turn it off. Fetch never merges changes into your working tree.
+
+**Git & review** is enabled by default and takes over DSH’s built-in change requests and worktrees. Turn it off under **Plugins → OpenVulcan** to restore the previous selection. Enabling the built-in component also hands control back to DSH. Local Git actions you initiate in the UI use your host permissions, even in a read-only chat. AI tools keep their session permissions.
+
 ## Providers and accounts
 
 The model library keeps the full catalog. **Only enabled chat models appear in DSH and in native plugins that use its model list.** Use **Entry models** to control a service across all its accounts, then narrow the selection for each account.

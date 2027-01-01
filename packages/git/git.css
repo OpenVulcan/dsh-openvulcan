@@ -1,0 +1,57 @@
+.ovg-open {
+  display:inline-flex; align-items:center; gap:7px; border:0; background:transparent; padding:4px 6px;
+  font:inherit; color:var(--vk-ink,var(--dsw-alias-label-primary)); cursor:pointer; white-space:nowrap;
+}
+.ovg-open:hover {color:var(--vk-signal,var(--dsw-alias-state-business-primary))}
+dialog.ovg {
+  --ovg-line:var(--vk-line,var(--dsw-alias-settings-card-stroke));
+  --ovg-surface:var(--vk-panel,var(--dsw-alias-bg-layer-2));
+  --ovg-soft:var(--vk-ground-2,var(--dsw-alias-bg-module-platform));
+  --ovg-ink:var(--vk-ink,var(--dsw-alias-label-primary));
+  --ovg-muted:var(--vk-ink-2,var(--dsw-alias-label-secondary));
+  --ovg-accent:var(--vk-signal,var(--dsw-alias-state-business-primary));
+  --ovg-radius:7px;
+  font:inherit; font-size:13px; line-height:1.5; width:min(680px,94vw); max-height:88vh; margin:auto;
+  color:var(--ovg-ink); background:var(--ovg-surface); padding:16px 20px; border:1px solid var(--ovg-line);
+  border-radius:var(--ovg-radius); box-shadow:0 12px 48px #0002; text-align:start; white-space:normal;
+}
+html[data-ov-skin] dialog.ovg {--ovg-radius:0px}
+.ovg::backdrop {background:#0004}
+.ovg :is(fieldset,section,nav,header,footer,button,input,select,textarea,pre) {box-sizing:border-box}
+.ovg fieldset {margin:0; padding:0; min-width:0; border:none}
+.ovg .ovg-line,.ovg footer,.ovg nav {display:flex; align-items:center; gap:8px; min-width:0}
+.ovg .ovg-line {min-height:35px}
+.ovg .ovg-line > * {min-width:0}
+.ovg :is(.ovg-path,small,.ovg-info strong) {text-overflow:ellipsis; white-space:nowrap; overflow:hidden}
+.ovg .ovg-fill,.ovg .ovg-path,.ovg input {flex:1}
+.ovg .ovg-info strong,.ovg small {max-width:30%}
+.ovg .ovg-info {margin-bottom:6px}
+.ovg :is(small,time,code,fieldset > .ovg-path,.ovg-info span) {color:var(--ovg-muted); font-size:12px}
+.ovg header {margin-bottom:10px}
+.ovg header strong {font-size:16px}
+.ovg select {max-width:60%}
+.ovg progress {width:100%; height:3px; display:block; accent-color:var(--ovg-accent)}
+.ovg :is(button,select,input,textarea) {font:inherit; color:inherit; padding:4px 10px; border:1px solid var(--ovg-line); background:var(--ovg-surface); border-radius:var(--ovg-radius)}
+.ovg button {white-space:nowrap; cursor:pointer}
+.ovg button:disabled {opacity:.48; cursor:default}
+.ovg button:not(:disabled):hover {border-color:var(--ovg-accent); color:var(--ovg-accent)}
+.ovg button.ovg-primary {background:var(--ovg-ink); color:var(--ovg-surface)}
+.ovg .ovg-path {text-align:start; padding:0; border:none; background:transparent}
+.ovg nav {border-bottom:1px solid var(--ovg-line); margin:0 0 10px; gap:16px}
+.ovg nav button {padding:6px 0; border:0; border-bottom:2px solid transparent; border-radius:0}
+.ovg nav button[aria-pressed=true] {font-weight:600; border-color:var(--ovg-accent)}
+.ovg .ovg-scroll {overflow:auto; max-height:40vh; min-height:96px}
+.ovg .ovg-scroll .ovg-line {padding:4px; border-bottom:1px solid var(--ovg-line)}
+.ovg h4 {margin:0; padding:5px; background:var(--ovg-soft)}
+.ovg textarea {display:block; width:100%; margin-top:12px; height:74px; resize:vertical}
+.ovg footer {justify-content:flex-end; margin-top:12px}
+.ovg pre {background:var(--ovg-soft); padding:10px; max-height:40vh; white-space:pre-wrap; overflow:auto; overflow-wrap:anywhere}
+.ovg [role=alert] {color:var(--dsw-alias-label-error,var(--ovg-accent))}
+
+.ovg-options label {display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:42px;border-bottom:1px solid var(--ovg-line)}
+.ovg-options input[type=number] {flex:none;width:94px}
+.ovg-options input[role=switch] {flex:none;appearance:none;width:32px;height:18px;padding:2px;background:var(--ovg-muted);cursor:pointer}
+.ovg-options input[role=switch]::before {content:"";display:block;width:12px;height:12px;background:var(--ovg-surface);border-radius:var(--ovg-radius)}
+.ovg-options input[role=switch]:checked {background:var(--ovg-accent)}
+.ovg-options input[role=switch]:checked::before {margin-inline-start:auto}
+.ovg-options p {color:var(--ovg-muted);font-size:12px;line-height:1.6}

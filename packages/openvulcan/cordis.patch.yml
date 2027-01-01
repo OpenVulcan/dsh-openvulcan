@@ -33,5 +33,7 @@
       name: '@openvulcan/dsh-openvulcan/collaboration'
     - id: openvulcan-notifications
       name: '@openvulcan/dsh-openvulcan/notifications'
+    - id: openvulcan-git
+      name: '@openvulcan/dsh-openvulcan/git'
     - id: openvulcan-theme
       name: '@openvulcan/dsh-openvulcan/theme'
