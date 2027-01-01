@@ -220,5 +220,5 @@ export function installToolbox(ctx: Context) {
       }
     })
   }
-  return { register, invalidate }
+  return { register, invalidate, has: (name: string) => extensions.has(name) }
 }

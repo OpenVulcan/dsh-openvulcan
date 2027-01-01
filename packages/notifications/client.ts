@@ -95,7 +95,7 @@ export function notifications(host: NoticeHost, t: NoticeText) {
     listeners.forEach(fn => fn())
   }
   const refresh = () => update({ permission: permission(), feedback: undefined })
-  function send(id: string, content: ReturnType<typeof message>) {
+  function send(id: string, content: ReturnType<typeof message>, open?: () => void) {
     close(id)
     const n = new Notification(content.title, { body: content.body, tag: 'openvulcan:' + id })
     if (shown.size >= sessionLimit) close(shown.keys().next().value!)
@@ -105,7 +105,8 @@ export function notifications(host: NoticeHost, t: NoticeText) {
     n.onclick = () => {
       close(id)
       window.focus()
-      if (id && row(id)) host.uiWorkspace.openSession(id)
+      if (open) open()
+      else if (id && row(id)) host.uiWorkspace.openSession(id)
     }
     if (!id) n.onshow = () => update({ feedback: 'sent' })
   }
@@ -153,6 +154,13 @@ export function notifications(host: NoticeHost, t: NoticeText) {
     finally { update({ busy: false }) }
   }
   return {
+    assistant(kind: string, body: string, open: () => void) {
+      const prefs = state.settings
+      if (disposed || !prefs.enabled || !prefs[kind === 'failed' || kind === 'replyFailed' || kind === 'attention' ? 'error' : 'completed'] ||
+        permission() !== 'granted') return
+      try { send('ovbot:' + kind, { title: 'OpenVulcan Bot', body }, open) }
+      catch { update({ permission: permission(), feedback: 'failed' }) }
+    },
     subscribe(fn: () => void) { listeners.add(fn); return () => { listeners.delete(fn) } },
     snapshot: () => state,
     toggle(key: keyof Preferences) {

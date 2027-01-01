@@ -12,5 +12,6 @@
     "jsx": "react-jsx",
     "verbatimModuleSyntax": true
   },
-  "include": ["packages/**/*.ts", "packages/**/*.tsx", "tests/**/*.ts"]
+  "include": ["packages/**/*.ts", "packages/**/*.tsx", "tests/**/*.ts"],
+  "exclude": ["packages/collaboration/assistant/core"]
 }

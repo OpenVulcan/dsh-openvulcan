@@ -1,3 +1,4 @@
+import { assistantGuides } from './assistant-guides.js'
 import { randomUUID } from 'node:crypto'
 import { watch } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
@@ -103,6 +104,12 @@ export function apply(ctx, config = {}) {
   ctx.provide('vulcanSkillsStartup', startup)
   const active = new Map()
   let guides = new Map()
+  let assignedGuides = []
+  // Project metadata only. DSH still resolves each guide and authorizes every tool.
+  // 只提供可选指引的元数据，正文解析与工具授权仍由 DSH 负责。
+  ctx.provide('openvulcanAssistantSkills', {
+    list: () => closed ? [] : assignedGuides.map(item => ({ ...item })),
+  })
   let officialWork
   let refresh = Promise.resolve()
   let closed = false
@@ -215,6 +222,7 @@ export function apply(ctx, config = {}) {
       disposeDispatcher()
       disposeDispatcher = undefined
     }
+    assignedGuides = assistantGuides(rows, nextGuides, nextTools)
     officialWork = rows.some(row => row.id === 'openvulcan.work' && row.official && row.enabled && row.guide === 'vulcan-work')
       ? nextGuides.get('vulcan-work') : undefined
     if (guides.size !== nextGuides.size || [...nextGuides].some(([key, item]) => guides.get(key) !== item)) {
