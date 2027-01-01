@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { watchOutcomes } from '../packages/openvulcan/src/notifications.ts'
 import { defaults, loadSettings, message } from '../packages/notifications/client.ts'
 import { noticeLocales } from '../packages/notifications/locales.ts'
 import { Outcomes, sessionLimit } from '../packages/notifications/outcomes.ts'
@@ -50,4 +51,29 @@ test('system notification body is generic unless a short, single-line title is e
     assert(!titled.body.endsWith('\ud83d'))
     assert(!titled.body.includes('📌'.repeat(100)))
   }
+})
+
+test('Bot notifications have one owner per turn, including user takeover and component disable', () => {
+  const data = new Outcomes()
+  const session = { id: 'same-workspace-session', header: { agentPreset: 'openvulcan-assistant' } }
+  let emit!: (session: object, event: object) => void
+  let active = true, seq = 0
+  watchOutcomes({
+    on: (_key: string, callback: typeof emit) => { emit = callback },
+    get: () => active ? (_: string, m: { id: string }) => m.id === 'delegated' ? 'botTask' : undefined : undefined,
+  } as unknown as Parameters<typeof watchOutcomes>[0], data)
+  function turn(kind: string, id = 'normal') {
+    emit(session, { type: 'turn/start' })
+    emit(session, { type: 'user/message', data: { source: { kind }, id } })
+    emit(session, { type: 'turn/end', seq: ++seq, data: { reason: { kind: 'completed' } } })
+    return data.get(session.id)
+  }
+  assert.equal(turn('user'), undefined)
+  session.header.agentPreset = 'standard'
+  for (const kind of ['cobot', 'cobot-crew-agent', 'goal', 'user']) {
+    assert.equal(turn(kind, 'delegated'), undefined)
+    assert.equal(turn('user')?.seq, seq)
+  }
+  active = false
+  assert.equal(turn('goal', 'delegated')?.seq, seq)
 })

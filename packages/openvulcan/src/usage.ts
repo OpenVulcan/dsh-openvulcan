@@ -12,7 +12,7 @@ import { LiveUsage } from '../../usage/live.ts'
 import { detectionRecorder } from '../../usage/detection.ts'
 import type { UsagePage } from '../../usage/wire.ts'
 import { guardDeletion } from '../../usage/deletion.ts'
-import { HistoryChanged, UsageLedger } from '../../usage/ledger.ts'
+import { digest, HistoryChanged, UsageLedger } from '../../usage/ledger.ts'
 import { usagePath, type Pricing } from '../../usage/prices.ts'
 import { InvalidSelection, PriceConflict, PriceStore } from '../../usage/store.ts'
 import { exposeFeature } from './feature.ts'
@@ -31,10 +31,16 @@ export function apply(ctx: Context) {
   const directory = join(resolveDshHome(), 'openvulcan', 'usage')
   const storage = ctx.sessionPersistence
   const ledger = new UsageLedger(directory, storage.persistenceId)
+  ctx.provide('openvulcanBotUsage', (id,row) => {
+    try {
+      ledger.replace([{ key: 'collaboration:' + digest(id), revision: '1', records: [row] }])
+    } catch { ctx.logger.warn('Could not save collaboration usage.') }
+  })
   ctx.provide('openvulcanMediaUsage', mediaRecorder(ledger, () => ctx.logger.warn('Could not save media usage.')))
   ctx.provide('openvulcanDetectionUsage', detectionRecorder(ledger, () => ctx.logger.warn('Could not save model detection usage.')))
-  const live = new LiveUsage(() => ctx.get('sessions'), storage, ledger)
-  const sync = usageSync(storage, ledger, live)
+  const actor: import('../../usage/history.ts').BotActor = (id, input) => ctx.get('openvulcanBotActor')?.(id, input)
+  const live = new LiveUsage(() => ctx.get('sessions'), storage, ledger, actor)
+  const sync = usageSync(storage, ledger, live, actor)
   const read = historyReader(storage, ledger, sync)
   const pending = new Set<SessionId>()
   let closed = false
@@ -93,6 +99,10 @@ export function apply(ctx: Context) {
   const store = new PriceStore(directory)
   ctx.provide('openvulcanMediaPrices', () => store.snapshot)
   const ready = store.init().then(() => true, () => false)
+  ctx.provide('openvulcanTaskPrices', async () => {
+    if (!await ready) throw new Error('Pricing unavailable.')
+    return store.view()
+  })
   const update = async () => { if (await ready) await store.refresh() }
   void update()
   const timer = setInterval(update, 60_000).unref()

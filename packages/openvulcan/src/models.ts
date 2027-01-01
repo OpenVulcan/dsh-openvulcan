@@ -3,6 +3,7 @@ import type {} from '@deepseek-ai/cordis-plugin-loader'
 import type { Context } from '@deepseek-ai/cordis'
 import type { MediaProgress } from '../../model-catalog/media-stream.ts'
 import { utilityService } from '../../media/utilities.ts'
+import { portraitService } from '../../media/portraits.ts'
 import { mediaSkills } from '../../media/skills.ts'
 import { mediaList, selectedMedia } from '../../media/list.ts'
 import { installCapabilitySkills } from '../../media/capabilities.ts'
@@ -24,6 +25,7 @@ export function apply(ctx: Context) {
   exposeFeature(ctx)
   const config = ctx.openvulcanControl
   let plans: ReturnType<typeof installPlan> | undefined
+  ctx.provide('openvulcanTaskService', id => plans?.service(id) ?? id)
   const library = installPublication(ctx, id => plans?.service(id) ?? id)
   installDetails(ctx, library, (id, model, signal) => plans?.speeds(id, model, signal))
   let refresh: (() => void) | undefined
@@ -39,7 +41,9 @@ export function apply(ctx: Context) {
       mediaProviders(child, catalog, support, 'configured', progress)
     const available = () => providers(false)
     const hideExternalVision = installCapabilitySkills(child, async action => selectedMedia(child, await available(), action))
-    register(child, [mediaList(child, available, hideExternalVision), imageExtension(child, catalog, media), ...minimaxExtensions(child, catalog, media),
+    const images = imageExtension(child, catalog, media)
+    child.provide('openvulcanBotPortraits', portraitService(child, catalog, media, available, images))
+    register(child, [mediaList(child, available, hideExternalVision), images, ...minimaxExtensions(child, catalog, media),
       ...mediaSkills(child, catalog, media)])
     let native = catalogMedia(catalog, 'native')
     const extensions = installNativeExtensions(child, catalog, () => native)

@@ -1,6 +1,7 @@
 import type {} from '@deepseek-ai/dsh-settings'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 import type { Context } from '@deepseek-ai/cordis'
+import { createRuntime } from '../../collaboration/assistant/index.js'
 import { installToolbox } from '../../toolbox/index.ts'
 import { initialNodes, type SessionNode } from '../../core/thresholds.ts'
 import z from '@deepseek-ai/schemastery'
@@ -105,6 +106,10 @@ export function apply(ctx: Context, config: Control) {
       key === 'mediaExcluded' || key === 'mediaAccountChoices')) {
       ctx.emit('openvulcan/media-updated')
     }
+  })
+  ctx.inject(['workspaceRegistry','sessionPersistence','connection','workingDirectory','llm','agents',
+    'sessions','tools','sessionController','systemPrompt'], host => {
+    host.provide('openvulcanAssistantRuntime', createRuntime(host))
   })
   ctx.provide('openvulcanToolbox', installToolbox(ctx))
   ctx.provide('openvulcanControl', config)
