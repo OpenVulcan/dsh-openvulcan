@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { clearAutomationUpdates, queueAutomationUpdate } from './automation-updates.ts'
 import { content, type CrewStore } from './cobot-crew-store.ts'
 import { check, field } from './cobot-ledger.ts'
 import { automationRow, automationTiming, type Args, type Schedule } from './cobot-schedule.ts'
@@ -80,6 +81,7 @@ export function crewAutomations(memory: ProjectMemory, store: CrewStore, open: (
       .map(([id, plan]) => ({ id, marker: plan.marker, session }))
   }
   function detach(owner: string) {
+    clearAutomationUpdates(state, owner)
     const rows = entries()
     const pending = bindings(owner)
     for (const { id } of pending) delete rows[id]
@@ -121,7 +123,7 @@ export function crewAutomations(memory: ProjectMemory, store: CrewStore, open: (
   function fields(args: Args) {
     return { title: content(field(args.title, 120), 120), text: content(field(args.text, 4000), 4000), marker: marker() }
   }
-  async function manage(args: Args, writable = open) {
+  async function manage(args: Args, writable = open, fromPanel = false) {
     const owner = field(args.owner)
     const action = args.action
     check(exists(owner) && root(), 'invalid_input')
@@ -129,12 +131,14 @@ export function crewAutomations(memory: ProjectMemory, store: CrewStore, open: (
       const briefing = args.type === 'briefing'
       check(writable() && (args.type === 'reminder' || (briefing && runner && kind(owner) === 'bot')), 'invalid_input')
       const entry: Plan = { owner, ...fields(args), ...(briefing && { type: 'briefing' }) }
+      const timing = automationTiming(args.timing)
       const row: Schedule = await api().create({ target: { kind: 'session', sessionId: root() },
-        title: 'OpenVulcan Bot · ' + entry.marker.slice(-8), prompt: entry.marker, timing: automationTiming(args.timing) }, root())
+        title: 'OpenVulcan Bot · ' + entry.marker.slice(-8), prompt: entry.marker, timing }, root())
       check(owns(row), 'schedule_failed')
       const saved = state.write(() => {
         if (!writable() || !exists(owner)) return false
         save(row.id, entry)
+        if (fromPanel) queueAutomationUpdate(state, owner, { id: row.id, action, type: entry.type ?? 'reminder', timing })
         return true
       })
       if (!saved) {
@@ -157,28 +161,33 @@ export function crewAutomations(memory: ProjectMemory, store: CrewStore, open: (
     check(writable(), 'read_only')
     if (action === 'stop') {
       check(entry.type === 'briefing' && cancel(id, owner, field(args.runId)), 'conflict')
+      if (fromPanel) queueAutomationUpdate(state, owner, { id, action, type: entry.type })
       return {}
     }
     check(args.updatedAt === (row.updatedAt ?? null), 'schedule_conflict')
+    if (action === 'delete' || action === 'update')
+      check(!row.executionActive && outcome(entry)?.status !== 'running', 'conflict')
     if (action === 'delete') {
       await remove(id, row)
+      if (fromPanel) queueAutomationUpdate(state, owner, { id, action, type: entry.type ?? 'reminder' })
       return {}
     }
     check(action === 'update' || action === 'pause' || action === 'resume', 'invalid_input')
     if (action === 'update') {
       check(args.type === undefined || args.type === (entry.type ?? 'reminder'), 'invalid_input')
-      check(outcome(entry)?.status !== 'running', 'conflict')
     }
     if (action !== 'update') check(row.status === (action === 'pause' ? 'active' : 'paused'), 'schedule_conflict')
     const edit = action === 'update' ? fields(args) : undefined
-    const patch = edit ? { prompt: edit.marker, ...(args.timing !== undefined && { timing: automationTiming(args.timing) }) }
+    const timing = edit && args.timing !== undefined ? automationTiming(args.timing) : undefined
+    const patch = edit ? { prompt: edit.marker, ...(timing && { timing }) }
       : { active: action === 'resume' }
     const result = await api().edit({ id, action: 'update', expectedUpdatedAt: args.updatedAt, patch }, root())
     check(result?.id === id && owns(result), 'schedule_conflict')
-    if (edit) state.write(() => {
+    state.write(() => {
       const current = entries()[id]
       check(current?.marker === entry.marker && exists(owner), 'schedule_conflict')
-      save(id, { ...current, ...edit, last: undefined })
+      if (edit) save(id, { ...current, ...edit, last: undefined })
+      if (fromPanel) queueAutomationUpdate(state, owner, { id, action, type: entry.type ?? 'reminder', timing })
     })
     return {}
   }

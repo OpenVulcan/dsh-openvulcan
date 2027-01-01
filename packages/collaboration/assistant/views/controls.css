@@ -2408,6 +2408,17 @@ div.ov-bot-use-row > span:last-child { padding-inline-end: 24px; font-weight: 45
   width: 32px; padding: 0; border-radius: 50%; background: var(--ov-bot-tint)
 }
 .ov-bot-native-model { display: flex; min-width: 0; max-width: 100%; margin-inline-start: auto }
+.ov-bot .ov-bot-compose-bar > button.ov-bot-window-trigger {
+  display: inline-flex; flex: none; align-items: center; gap: 4px; font-size: 12px; padding: 4px; height: 28px;
+  margin-inline-start: auto; font-variant-numeric: tabular-nums; background: transparent; color: var(--ov-bot-muted)
+}
+.ov-bot-window-trigger + .ov-bot-native-model { margin-inline-start: 0 }
+.ov-bot-window-trigger b, .ov-bot-window-trigger[data-busy] { color: var(--ov-bot-blue) }
+@media (prefers-reduced-motion: no-preference) {
+  .ov-bot-window-trigger[data-busy] svg { animation: ov-window-spin 1.1s linear infinite }
+  @keyframes ov-window-spin { to { transform: rotate(360deg) } }
+}
+.ov-bots-window[data-compact] .ov-bot-window-trigger :is(b,span) { display: none }
 .ov-bot-native-model > * { min-width: 0; max-width: 100% }
 .ov-bot-native-model button[aria-haspopup] { max-width: 100%; min-width: 0 }
 .ov-bot-follow { display: flex; width: 100%; justify-content: space-between; align-items: center; padding: 8px 12px; font: inherit }
@@ -3874,13 +3885,18 @@ div.ov-bot-use-row > span:last-child { padding-inline-end: 24px; font-weight: 45
 .ov-bot-automations .ov-bot-tools { flex-wrap: wrap; justify-content: flex-end; margin-top: 14px }
 .ov-bot-automations .ov-bot-tools button { gap: 5px }
 .ov-bot-auto-form { padding: 18px 2px 20px; user-select: text }
-.ov-bot-auto-form fieldset { padding: 0; margin: 0; display: grid; gap: 14px; border: 0 }
-.ov-bot-auto-form label { display: grid; font-size: 13px; font-weight: 500; gap: 5px }
+.ov-bot-auto-form fieldset { min-width: 0; padding: 0; margin: 0; display: grid; grid-template-columns: minmax(0,1fr); gap: 14px; border: 0 }
+.ov-bot-auto-form label { min-width: 0; display: grid; grid-template-columns: minmax(0,1fr); font-size: 13px; font-weight: 500; gap: 5px }
 .ov-bot-auto-form :is(input,select,textarea) {
   width: 100%; background: var(--ov-bot-paper); color: var(--ov-bot-text); padding: 7px 10px;
   border: 1px solid var(--ov-bot-line); border-radius: 8px; font-size: 14px; font-weight: 400
 }
-.ov-bot-auto-form textarea { resize: vertical; min-height: 82px }
+.ov-bot-auto-form textarea { resize: vertical; min-height: 110px; line-height: 1.5 }
+.ov-bot-auto-remove { padding: 20px 0; overflow-wrap: anywhere }
+.ov-bot-auto-remove p, .ov-bot-auto-form p { color: var(--ov-bot-muted); margin: 8px 0; line-height: 1.6; overflow-wrap: anywhere }
+.ov-bot-auto-panel .ov-bot-room-bar { flex: none }
+.ov-bot-auto-panel .ov-bot-room-bar h2 { min-width: 0 }
+html[data-ov-skin] .ov-bot .ov-bot-auto-panel { border-radius: 0; box-shadow: none }
 .ov-bot-auto-form small { margin-top: -8px }
 .ov-bot-auto-form .ov-bot-tools { margin-top: 20px }
 .ov-bot-auto-form [role=alert] { margin-top: 12px }
@@ -3917,24 +3933,11 @@ div.ov-bot-use-row > span:last-child { padding-inline-end: 24px; font-weight: 45
 .ov-bot-auto-inline .ov-bot-auto-detail { margin: 3px 0; padding: 8px 10px; font-size: 12.5px }
 .ov-bot-auto-inline .ov-bot-auto-detail small:first-child { margin: 0 0 3px }
 .ov-bot-auto-inline .ov-bot-auto-detail ol { max-height: 140px; overflow-y: auto; scrollbar-width: thin }
-.ov-bot .ov-bot-auto-inline [data-memory=auto-new] {
+.ov-bot .ov-bot-auto-inline :is([data-memory=auto-new],[data-memory=auto-restore]) {
   align-self: flex-start; margin: 4px 0 0 -6px; gap: 4px; padding: 3px 5px; min-height: 28px;
   background: transparent; font-size: 12.5px; border-radius: 6px
 }
-.ov-bot .ov-bot-auto-inline [data-memory=auto-new]:hover { background: var(--ov-bot-hover) }
-.ov-bot-auto-inline .ov-bot-auto-form { padding: 3px 0 0 }
-.ov-bot-auto-inline .ov-bot-auto-form fieldset { gap: 8px; margin-top: 7px }
-.ov-bot-auto-inline .ov-bot-auto-form label { gap: 3px; font-size: 12.5px; font-weight: 450 }
-.ov-bot-auto-inline .ov-bot-auto-form :is(input,select,textarea) {
-  min-height: 33px; font-size: 13px; padding: 6px 8px; border-radius: 6px; line-height: 1.5
-}
-.ov-bot-auto-inline .ov-bot-auto-form textarea { min-height: 81px }
-.ov-bot-auto-inline .ov-bot-auto-form small { margin-top: -4px; font-size: 12px }
-.ov-bot-auto-inline .ov-bot-auto-pair { grid-template-columns: repeat(auto-fit,minmax(min(110px,100%),1fr)); gap: 8px }
-.ov-bot-auto-inline .ov-bot-auto-pair:has([name=at]) label,
-.ov-bot-auto-inline .ov-bot-auto-pair:has([name=day]) label:first-child { grid-column: 1 / -1 }
-.ov-bot-auto-inline .ov-bot-tools { gap: 6px; margin-top: 10px }
-.ov-bot .ov-bot-auto-inline .ov-bot-tools button { min-height: 28px; padding: 3px 10px; border-radius: 7px; font-size: 12.5px }
+.ov-bot .ov-bot-auto-inline :is([data-memory=auto-new],[data-memory=auto-restore]):hover { background: var(--ov-bot-hover) }
 
 
 .ov-bot-home-columns:has(> section:only-child) { grid-template-columns: 1fr }

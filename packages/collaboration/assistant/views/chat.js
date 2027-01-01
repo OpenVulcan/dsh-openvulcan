@@ -1151,7 +1151,7 @@ export function createChat({ ctx, visitSession, React, h, t, date, avatars, Mark
         h(Composer, { name, field, draft, write, disabled, readOnly: data.readOnly, grants: data.cursor?.grants,
           task: draft.taskId && (missing ? t('center.unavailable') : reference.title), missing,
           removeTask: () => { write(draft.text, draft.files, draft.images, null); field.current?.focus() },
-          model: data.cobotModel, onModel: choice => run('configure', { setting: 'cobot', ...choice }),
+          model: data.cobotModel, context: data.context, onModel: choice => run('configure', { setting: 'cobot', ...choice }),
           running: data.running, onSend: send, onStop: () => perform('cancel') }))),
       data?.enabled && activity && h(TaskCenter, { ...taskProps, key: activity.key, target: activity.id, close: () => show(false),
         model: board, overview: overview.data, error: failed || overview.error,

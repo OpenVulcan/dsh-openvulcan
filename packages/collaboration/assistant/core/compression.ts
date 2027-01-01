@@ -1,4 +1,40 @@
-import type { Host } from './host.ts'
+import type { Host, HostEvent, Session } from './host.ts'
+import type { State } from './state.ts'
+import type { CompressionSample } from '../../../core/thresholds.ts'
+
+// Pair the native meter readings around a committed compaction. The summarizer
+// can use a different model, so use the session's routed request for attribution.
+export function nativeFeedback(state: State, measure: (session: Session) => number | undefined) {
+  const key = 'cobotCompression'
+  type Sample = CompressionSample & { session: string }
+  let pending: { session: Session; id: string; before: number; summary: boolean } | undefined
+  return {
+    event(session: Session, event: HostEvent) {
+      const { compactionId, error } = event.data as { compactionId?: string; error?: unknown }
+      if (!compactionId) return
+      if (event.type === 'compaction/start') {
+        const before = measure(session)
+        pending = before && before > 0 ? { session, id: compactionId, before, summary: false } : undefined
+        return
+      }
+      if (pending?.session !== session || pending.id !== compactionId) return
+      if (event.type === 'compaction/summary') pending.summary = true
+      if (event.type !== 'compaction/end') return
+      const { before, summary } = pending
+      pending = undefined
+      if (error !== undefined || !summary) return
+      const route = session.requestContext?.()
+      const after = measure(session)
+      if (route?.contextWindow && after !== undefined && Number.isFinite(after) && after >= 0)
+        state.set(key, { session: session.id, provider: route.provider, model: route.model,
+          window: route.contextWindow, before, after } satisfies Sample)
+    },
+    read(session: string, provider: string, model: string) {
+      const saved = state.get<Sample | undefined>(key, undefined)
+      return saved?.session === session && saved.provider === provider && saved.model === model ? saved : undefined
+    },
+  }
+}
 
 // This experiment is calibrated for a specific window and output reservation.
 // DeepSeek's catalog can replace either under an otherwise identical model id.

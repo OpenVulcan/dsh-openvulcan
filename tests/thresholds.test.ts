@@ -3,7 +3,20 @@ import { installPressure } from '../packages/harness/pressure.ts'
 import { planId } from '../packages/provider-chatgpt/contracts.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { currentThreshold, defaultThreshold, fits, formatNode, nodesFor, parseNode, quickNodes, serviceFor } from '../packages/core/thresholds.ts'
+import { afterCompression, currentThreshold, defaultThreshold, fits, formatNode, hostPressure, nodesFor, parseNode, quickNodes, serviceFor } from '../packages/core/thresholds.ts'
+
+test('automatic feedback reserves headroom for a large surviving tail without ratcheting or carrying a resized window', () => {
+  const window = 500_000
+  const base = hostPressure(window)
+  const strong = { provider: 'a', model: 'm', window, before: base, after: 50_000 }
+  const weak = { ...strong, after: 300_000 }
+  const next = afterCompression(base, window, weak)
+  assert(next < afterCompression(base, window, strong))
+  assert(next > weak.after)
+  assert.equal(afterCompression(base, window, { ...strong, after: base - 1 }), base)
+  assert.equal(afterCompression(base, window, { ...strong, after: NaN }), base)
+  assert.equal(afterCompression(base, window, { ...strong, window: window / 2 }), base)
+})
 
 test('new profiles start at 200K and saved presets stay independent of model limits', () => {
   const defaults = nodesFor({}, 1_000_000)
@@ -63,6 +76,7 @@ test('step pressure uses the preset engine once, retaining the unresolved tool s
     { seq: 19, type: 'tool/result', data: { message: { role: 'tool' } } },
   ]
   const session = {
+    header: { agentPreset: 'ordinary' },
     id: 'chat', requestHeader: () => ({}),
     surface: { nodes: events.map(e => e.seq), replaceGeneration: 0 },
     deriveMessages: () => events.map(e => e.data.message),
@@ -74,7 +88,13 @@ test('step pressure uses the preset engine once, retaining the unresolved tool s
   const regions: number[][] = []
   let threshold = 200000
   let totalTokens = threshold - 1
+  const sample = { provider: 'alias', model: 'model', window: 272000, before: 240000, after: 120000 }
   const context = {
+    get: (key: string) => {
+      assert.equal(key, 'openvulcanBotCompression')
+      assert.equal(session.header.agentPreset, 'openvulcan-assistant')
+      return () => sample
+    },
     inject: (_deps: string[], fn: (child: unknown) => void) => fn(context),
     on: (_event: string, fn: typeof step) => { step = fn },
     openvulcanControl: { thresholdDefaults: { get: () => ({ ['service/model']: threshold, [planId + '/model']: threshold }) },
@@ -109,4 +129,20 @@ test('step pressure uses the preset engine once, retaining the unresolved tool s
   session.surface.replaceGeneration++
   await run('alias')
   assert.deepEqual(regions, [[10, 12]])
+  events.find(e => e.seq === 25)!.seq = 10
+  session.surface.nodes.splice(0, 1, 10)
+  events.find(e => e.seq === 12)!.seq = 13
+  session.surface.nodes.splice(1, 1, 13)
+  session.surface.replaceGeneration++
+  threshold = 0
+  totalTokens = afterCompression(Math.floor(hostPressure(sample.window)), sample.window, sample)
+  await run('alias')
+  session.header.agentPreset = 'openvulcan-assistant'
+  threshold = totalTokens + 1
+  await run('alias')
+  threshold = 0
+  await run(planId)
+  assert.equal(regions.length, 1)
+  await run('alias')
+  assert.deepEqual(regions.at(-1), [10, 13])
 })

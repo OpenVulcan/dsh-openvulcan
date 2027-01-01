@@ -1,4 +1,5 @@
 import { heartbeat } from './bot-prompts.ts'
+import { automationKind, queueAutomationUpdate } from './automation-updates.ts'
 import type { Finding } from './cobot-items.ts'
 import { randomUUID } from 'node:crypto'
 import { check, field, type Dispatch, type Ledger } from './cobot-ledger.ts'
@@ -53,7 +54,7 @@ const previousPrompts = new Set([
 export { heartbeat } from './bot-prompts.ts'
 const defaults = new Set([...previousPrompts, heartbeat.zh.prompt, heartbeat.en.prompt])
 const backgroundInputs = new Set([
-  contextKind, 'cobot-discovery', 'runtime-context', 'compact-checkpoint', 'cobot-withdrawn', 'cobot-revoked', 'ptc-mode',
+  contextKind, automationKind, 'cobot-discovery', 'runtime-context', 'compact-checkpoint', 'cobot-withdrawn', 'cobot-revoked', 'ptc-mode',
 ])
 export const minimumInterval = 60
 const defaultInterval = 3600
@@ -200,7 +201,7 @@ function quietHeartbeatRanges(turn: HostEvent[], nodes: readonly number[]) {
     } else if (type === 'tool/result') {
       const id = data.message?.toolCallId
       if (!id || id !== data.message?.source?.callId || !pending.delete(id)) return
-    } else if (type !== 'user/message' || !['schedule', 'cobot-discovery'].includes(data.source?.kind ?? '')) {
+    } else if (type !== 'user/message' || !['schedule', automationKind, 'cobot-discovery'].includes(data.source?.kind ?? '')) {
       if (surfaceOp) {
         if (pending.size) return
         group = undefined
@@ -234,6 +235,7 @@ export class CoBotSchedules {
   private nextEvent = 0
   private collectUntil = 0
   private sending = false
+  private changingHeartbeat = false
   private pending?: ReturnType<typeof setTimeout>
   private working = Promise.resolve()
   private get ctx(): Host {
@@ -247,6 +249,9 @@ export class CoBotSchedules {
   }
   private get root() {
     return this.state.get('cobotSession', '')
+  }
+  get heartbeatRemoved() {
+    return this.state.get('cobotHeartbeatRemoved', false)
   }
   private get entries() {
     return this.state.get<Bindings>('cobotSchedules', {})
@@ -532,9 +537,26 @@ export class CoBotSchedules {
     if (action === 'create') {
       const { type } = args
       check(writable(), 'read_only')
+      if (type === 'heartbeat') {
+        const timing = automationTiming(args.timing)
+        check(timing.kind === 'every' && timing.every_seconds !== undefined &&
+          args.title === undefined && args.text === undefined, 'invalid_input')
+        check(this.heartbeatRemoved && !this.heartbeatId() && !this.changingHeartbeat, 'schedule_conflict')
+        this.changingHeartbeat = true
+        try {
+          const { title, prompt } = this.routine()
+          const result = await this.create({ type, workspaces: [] }, title, prompt, timing, writable)
+          this.interval = timing.every_seconds
+          this.state.set('cobotHeartbeatRemoved', undefined)
+          queueAutomationUpdate(this.state, 'cobot', { id: result.id, action, type, timing })
+          return { id: result.id }
+        } finally { this.changingHeartbeat = false }
+      }
       check(type === 'reminder' || type === 'briefing', 'invalid_input')
+      const timing = automationTiming(args.timing)
       const { id } = await this.create({ type, workspaces: [], contextBound: true },
-        redact(field(args.title, 120)), redact(field(args.text, 4000)), automationTiming(args.timing), writable)
+        redact(field(args.title, 120)), redact(field(args.text, 4000)), timing, writable)
+      queueAutomationUpdate(this.state, 'cobot', { id, action, type, timing })
       check(writable())
       return { id }
     }
@@ -555,19 +577,30 @@ export class CoBotSchedules {
     check(writable(), 'read_only')
     const expectedUpdatedAt = row.updatedAt ?? null
     check(args.updatedAt === expectedUpdatedAt, 'schedule_conflict')
+    if (action === 'delete' || action === 'update') check(!row.executionActive, 'conflict')
     if (action === 'delete') {
-      check(entry.type !== 'heartbeat', 'invalid_input')
-      await this.remove(id, row)
+      if (entry.type === 'heartbeat') {
+        // Only a confirmed owner deletion opts out of the bootstrap default.
+        // Disabling Bots or resetting its session also removes host schedules.
+        check(!this.changingHeartbeat, 'schedule_conflict')
+        this.changingHeartbeat = true
+        try {
+          await this.remove(id, row)
+          this.state.set('cobotHeartbeatRemoved', true)
+        } finally { this.changingHeartbeat = false }
+      } else await this.remove(id, row)
+      queueAutomationUpdate(this.state, 'cobot', { id, action, type: entry.type })
       check(writable())
       return { id }
     }
     let patch: Args
+    let timing: ReturnType<typeof automationTiming> | undefined
     if (action === 'pause' || action === 'resume') {
       check(row.status === (action === 'pause' ? 'active' : 'paused'), 'schedule_conflict')
       patch = { active: action === 'resume' }
     } else {
       check(action === 'update', 'invalid_input')
-      const timing = args.timing === undefined ? undefined : automationTiming(args.timing)
+      timing = args.timing === undefined ? undefined : automationTiming(args.timing)
       if (entry.type === 'heartbeat') {
         check(timing?.kind === 'every' && args.title === undefined && args.text === undefined, 'invalid_input')
         patch = { timing }
@@ -579,6 +612,7 @@ export class CoBotSchedules {
     check(this.valid(this.binding(id), writable))
     check(result.id === id && this.owns(result), 'schedule_conflict')
     this.observe(result)
+    queueAutomationUpdate(this.state, 'cobot', { id, action, type: entry.type, timing })
     return { id }
   }
 
@@ -611,6 +645,11 @@ export class CoBotSchedules {
 
   private heartbeatId() {
     return Object.keys(this.entries).find((id) => this.binding(id)?.type === 'heartbeat')
+  }
+
+  private routine() {
+    const language = this.state.get('cobotLanguage', '') || Intl.DateTimeFormat().resolvedOptions().locale
+    return language.startsWith('zh') ? heartbeat.zh : heartbeat.en
   }
 
   // A generated title can disclose as much as the body. Only literal owner
@@ -646,9 +685,8 @@ export class CoBotSchedules {
       }
       if (!this.valid(entry)) await this.remove(id)
     }
-    if (!this.open() || !this.root) return
-    const language = this.state.get('cobotLanguage', '') || Intl.DateTimeFormat().resolvedOptions().locale
-    const { title, prompt } = language.startsWith('zh') ? heartbeat.zh : heartbeat.en
+    if (!this.open() || !this.root || this.heartbeatRemoved || this.changingHeartbeat) return
+    const { title, prompt } = this.routine()
     const id = this.heartbeatId()
     const row = id && await this.get(id)
     if (row) {
@@ -661,11 +699,14 @@ export class CoBotSchedules {
         await this.api.edit({ id, action: 'update', expectedUpdatedAt: row.updatedAt ?? null, patch }, this.root)
       return
     }
-    if (!this.heartbeatId())
-      await this.create({ type: 'heartbeat', workspaces: [] }, title, prompt, {
-        kind: 'every',
-        every_seconds: defaultInterval,
-      })
+    if (!this.heartbeatId() && !this.heartbeatRemoved && !this.changingHeartbeat) {
+      this.changingHeartbeat = true
+      try {
+        await this.create({ type: 'heartbeat', workspaces: [] }, title, prompt, {
+          kind: 'every', every_seconds: defaultInterval,
+        })
+      } finally { this.changingHeartbeat = false }
+    }
   }
 
   async manage(args: Args, workspaces: string[], owner: HostEvent | undefined, track?: (path: string) => void) {

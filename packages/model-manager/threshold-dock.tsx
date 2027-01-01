@@ -64,6 +64,43 @@ function confirmSwitch(t: Translate, current: number, target: number, limit: num
   })
 }
 
+// The controlled Bot picker has its own writer. Both pickers use the same confirmation
+// and commit the threshold only after the model writer accepted the selection.
+export async function switchWithThreshold(props: Props, input: Selection, signal: AbortSignal,
+  apply: () => Promise<{ ok: boolean }>) {
+  const currentModel = () => props.modelDirectory.store.getSnapshot().current
+  const previous = currentModel()
+  const route = routeOf(props, input)
+  const config = props.preferences.getSnapshot().value
+  const cancelled = { ok: true, value: undefined }
+  if (signal.aborted) return cancelled
+  if (!previous || routeOf(props, previous) === route || (config &&
+    !config.thresholdSessions?.[props.session] && !config.thresholdDefaults?.[route] &&
+    !config.thresholdDefaults?.[routeOf(props, previous)])) return apply()
+  const stale = () => {
+    const active = currentModel()
+    return signal.aborted || active?.provider !== previous.provider || active.model !== previous.model
+  }
+  try {
+    const view = await settings(props)
+    if (stale()) return cancelled
+    const [from, to] = await Promise.all([previous, input].map(row =>
+      fetchDetails(row.provider, row.model, signal).catch(() => undefined)))
+    if (stale()) return cancelled
+    if (!to?.contextWindow || !view.writable) return apply()
+    const current = currentThreshold(view.config, props.session, routeOf(props, previous), from?.contextWindow)
+    const target = defaultThreshold(view.config, route, to.contextWindow)
+    const selected = current === target ? target
+      : await confirmSwitch(props.translate, current, target, to.contextWindow, signal)
+    if (stale() || selected === undefined) return cancelled
+    const result = await apply()
+    if (result.ok) await choose(props, view, route, selected, selected === target)
+    return result
+  } catch {
+    return { ok: false, error: { code: 'CONTEXT_THRESHOLD', message: props.translate('nodeFailed') } }
+  }
+}
+
 // RC.1 uses the same directory for the composer, account submenu and /model.
 // RC.1 的输入框、账号子菜单和 /model 都通过同一个目录切换模型。
 const guards = new WeakMap<Props['modelDirectory'], { count: number; ready(): Promise<void>; stop(): void }>()
@@ -81,32 +118,7 @@ function guard(props: Props) {
     const { current: previous, groups } = directory.store.getSnapshot()
     const config = props.preferences.getSnapshot().value
     const input = withSwitchLevel(requested, previous, groups, config?.reasoningDefaults, props.catalog.getSnapshot().value?.default)
-    const route = routeOf(props, input)
-    if (!previous || routeOf(props, previous) === route || (config &&
-      !config.thresholdSessions?.[props.session] && !config.thresholdDefaults?.[route] &&
-      !config.thresholdDefaults?.[routeOf(props, previous)])) return original.call(directory, input)
-    const cancelled = { ok: true, value: undefined }
-    try {
-      const signal = abort.signal
-      const view = await settings(props)
-      if (signal.aborted) return cancelled
-      const [from, to] = await Promise.all([previous, input].map(row =>
-        fetchDetails(row.provider, row.model, signal).catch(() => undefined)))
-      if (signal.aborted) return cancelled
-      if (!to?.contextWindow || !view.writable) return original.call(directory, input)
-      const current = currentThreshold(view.config, props.session, routeOf(props, previous), from?.contextWindow)
-      const target = defaultThreshold(view.config, route, to.contextWindow)
-      const selected = current === target ? target
-        : await confirmSwitch(props.translate, current, target, to.contextWindow, signal)
-      const active = directory.store.getSnapshot().current
-      if (signal.aborted || selected === undefined || active?.provider !== previous.provider ||
-        active.model !== previous.model) return cancelled
-      const result = await original.call(directory, input)
-      if (result.ok) await choose(props, view, route, selected, selected === target)
-      return result
-    } catch {
-      return { ok: false, error: { code: 'CONTEXT_THRESHOLD', message: props.translate('nodeFailed') } }
-    }
+    return switchWithThreshold(props, input, abort.signal, () => original.call(directory, input))
   }
   const select = (input: Selection) => {
     const task = pending.then(() => abort.signal.aborted ? { ok: true } : change(input))
@@ -123,7 +135,8 @@ function guard(props: Props) {
   return () => { if (!--entry.count) entry.stop() }
 }
 
-function QuickNodes({ props, model }: { props: Props; model: Selection }) {
+export function QuickNodes({ props, model, windowSize, onSaved }: { props: Props; model: Selection
+  windowSize?: number; onSaved?: (config: Thresholds) => void }) {
   const t = props.translate
   const [data, setData] = useState<{ config: Thresholds; limit: number; writable: boolean }>()
   const [editing, setEditing] = useState(false)
@@ -141,7 +154,8 @@ function QuickNodes({ props, model }: { props: Props; model: Selection }) {
         // 宿主会先发布换模事件，再完成会话阈值保存，浮卡要等待两者都生效。
         await guards.get(props.modelDirectory)?.ready()
         if (abort.signal.aborted || id !== generation) return
-        const [view, info] = await Promise.all([settings(props), fetchDetails(model.provider, model.model, abort.signal)])
+        const [view, info] = await Promise.all([settings(props), windowSize ? { contextWindow: windowSize }
+          : fetchDetails(model.provider, model.model, abort.signal)])
         if (abort.signal.aborted || id !== generation) return
         if (!info.contextWindow) throw new Error('No context window.')
         setData({ config: view.config, limit: info.contextWindow, writable: view.writable })
@@ -151,7 +165,7 @@ function QuickNodes({ props, model }: { props: Props; model: Selection }) {
     const off = props.workspace.remote.$on('settings/document-updated', () => void refresh())
     void refresh()
     return () => { abort.abort(); off() }
-  }, [model.provider, model.model, props.session])
+  }, [model.provider, model.model, props.session, windowSize])
   if (!data) return <small>{t(failed ? 'detailsFailed' : 'loading')}</small>
   const base = defaultThreshold(data.config, route, data.limit)
   const active = currentThreshold(data.config, props.session, route, data.limit)
@@ -164,6 +178,7 @@ function QuickNodes({ props, model }: { props: Props; model: Selection }) {
       const current = props.modelDirectory.store.getSnapshot().current
       if (current?.provider !== model.provider || current.model !== model.model) return
       const config = await choose(props, view, route, n, follow)
+      onSaved?.(config)
       setEditing(false)
       setData({ ...data, config })
     } catch { setFailed(true) } finally { setBusy(false) }
@@ -197,6 +212,7 @@ function QuickNodes({ props, model }: { props: Props; model: Selection }) {
     </div>
     {editing && <form onSubmit={event => {
       event.preventDefault()
+      event.stopPropagation()
       if (valid && input && !blocked) void save(input)
     }}>
       <input autoFocus value={text} onChange={e => setText(e.target.value)} aria-label={t('customNode')}

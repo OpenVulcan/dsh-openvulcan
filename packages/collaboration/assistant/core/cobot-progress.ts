@@ -4,7 +4,7 @@ import { messageText, type HostEvent } from './host.ts'
 // Progress labels are always fixed. Private bot chat selects display fields
 // separately in cobot-crew-details, without changing the main chat stream.
 const tools = new Set([
-  'web_search', 'web_fetch', 'ovmemory_search', 'ovbot_conversation_search', 'ovmemory_read', 'ovmemory_note',
+  'web_search', 'web_fetch', 'ovmemory_search', 'ovbot_conversation_search', 'ovbot_conversation_read', 'ovmemory_read', 'ovmemory_note',
   'ovmemory_skill', 'ovbot_sessions', 'ovbot_workspace', 'ovbot_execute', 'ovbot_connector', 'ovbot_task', 'ovbot_schedule', 'ovbot_notify', 'ovbot_crew',
 ])
 export const taskActions = ['list', 'save', 'start', 'delegate', 'integrate', 'results', 'cleanup', 'review', 'accept', 'ignore', 'resolve', 'later', 'follow', 'combine', 'history', 'restore', 'status', 'stop', 'continue', 'pause', 'resume', 'supplement', 'finish', 'cancel', 'plan']
@@ -54,6 +54,7 @@ export function toolActivity(calls: Call[]) {
     case 'ovmemory_search':
     case 'ovmemory_read':
     case 'ovbot_conversation_search': return 'memory'
+    case 'ovbot_conversation_read':
     case 'ovbot_sessions': return 'search'
     case 'ovbot_workspace': return 'file'
     case 'ovbot_connector': return 'connector'

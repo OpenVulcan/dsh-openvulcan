@@ -1,4 +1,5 @@
-import { ThresholdDock } from './threshold-dock.tsx'
+import { switchWithThreshold, ThresholdDock } from './threshold-dock.tsx'
+import { BotContext, type ContextRow } from './bot-context.tsx'
 import { useCallback, useSyncExternalStore, type ComponentType } from 'react'
 import { goSupplementId, accountRouteIds, originalAccountId, unboundAccount, codexId, type AccountDirectory } from '../accounts/contracts.ts'
 import { planId } from '../provider-chatgpt/contracts.ts'
@@ -213,6 +214,9 @@ function UsageLabel(props: Props) {
 // Share the conversation controls without creating a fake DSH session or changing its writer.
 export type PickerExtras = {
   preferences: Preferences
+  switchModel(session: string, directory: ModelDirectory, input: Selection, signal: AbortSignal,
+    apply: () => Promise<{ ok: boolean }>): ReturnType<typeof switchWithThreshold>
+  context(rows: ContextRow[], t: (key: string) => string): React.ReactNode
   render(slot: string, owner: object, modelDirectory: ModelDirectory, id: string): React.ReactNode
 }
 export function installPicker(scope: Scope, translate: Translate, workspace: ModelWorkspace,
@@ -246,6 +250,12 @@ export function installPicker(scope: Scope, translate: Translate, workspace: Mod
   scope.slots.inject(options, () => scope.slots.register<Options>({ name: options, id: key, order: 10, inject }, AccountOption))
   if (share) scope.effect(() => share({
     preferences,
+    switchModel(session, directory, input, signal, apply) {
+      return switchWithThreshold(controls(session, directory), input, signal, apply)
+    },
+    context(rows, t) {
+      return <BotContext rows={rows} controls={controls} t={t} />
+    },
     render(slot, owner, modelDirectory, id) {
       const props = controls(id, modelDirectory)
       if (slot === label) return <PickerModelLabel {...props} {...owner as LabelOwner} />

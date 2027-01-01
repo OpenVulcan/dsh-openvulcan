@@ -2,7 +2,7 @@ import { sessionWatches } from './session-watch.ts'
 import { memberPortrait } from './portrait-ids.ts'
 import { crewPortraits } from './crew-portraits.ts'
 import { currentGuide } from './bundled-skills.ts'
-import { webGuide } from './bot-prompts.ts'
+import { automationUpdatesPrompt, webGuide } from './bot-prompts.ts'
 import { setImmediate } from 'node:timers/promises'
 import { connectors } from './cobot-connectors.ts'
 import { grantKey, toolDetail, toolIdentifier, toolOutput,
@@ -11,6 +11,7 @@ import { crewSkills, crewTools, executionOptions, readCrewSkill } from './cobot-
 import { crewAgentRuntime } from './cobot-agent-runtime.ts'
 import { crewWebTools, webProblem } from './cobot-crew-web.ts'
 import { crewReply, crewTargets } from './cobot-crew-chat.ts'
+import { speakerMeter } from './crew-context.ts'
 import { attachReplyFiles, searchFiles, validateFiles } from './cobot-files.ts'
 import { admitImages, readImages, supportsImages, type ImageBlock } from './cobot-images.ts'
 import type { crewProjects } from './cobot-crew-projects.ts'
@@ -19,6 +20,7 @@ import { digest } from './domain.ts'
 import { allowedModel, memberDefault, dispatchPolicy, setDispatchPolicy, validateDispatchPolicy } from './cobot-dispatch-policy.ts'
 import { resolveExecution } from './cobot-execution.ts'
 import { crewAutomations } from './crew-automations.ts'
+import { pendingAutomationUpdates } from './automation-updates.ts'
 import { crewMemory } from './crew-memory.ts'
 import { crewRemoval } from './crew-removal.ts'
 import { check, connectorOrigin, field } from './cobot-ledger.ts'
@@ -45,6 +47,7 @@ const callIds = new WeakMap<ToolStep, string>()
 const stepLimit = 30
 
 type Run = {
+  compacting?: Set<string>
   key: number
   updates: CoBotUpdates
   valid: () => boolean
@@ -544,7 +547,7 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
       const target = direct && !coordinator ? workspace : undefined
       const webAvailable = !!memory.ctx.get('web')
       if (!target && !webAvailable) return available
-      const respond: Model = async req => {
+      const respond = async (req: Parameters<Model>[0], send: Model) => {
         check(modelAllowed(bot), 'model_unavailable')
         const web = webAvailable ? await crewWebTools(memory.ctx, req.route.provider, signal, validate) : {}
         const access = memory.ctx.get('openvulcanBotAccess')
@@ -563,7 +566,7 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
             return { accepted: true }
           },
         }
-        const reply = await memory.model({ ...req, tools, stopAfterTools: () => execute,
+        const reply = await send({ ...req, tools, stopAfterTools: () => execute,
           system: req.system + (Object.keys(web).length ? webGuide : '') })
         if (!execute || !target || changed) return reply
         available.origins.add(target.path)
@@ -590,8 +593,18 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
     }
     if (!parent || coordinator) errors.delete(room)
     let missing: string[] | undefined
+    // Consultations may only see shared evidence, never the private schedule
+    // of either room. A group sends one snapshot to all participating speakers.
+    const notices = coordinator || options.announceOnly ? undefined : pendingAutomationUpdates(memory.state, room)
     const response = options.announceOnly ? Promise.resolve({ text: '', origins: [] }) : crewReply(store, {
+      ctx: memory.ctx,
+      compressing(id, active) {
+        if (active) (run.compacting ??= new Set()).add(id)
+        else run.compacting?.delete(id)
+        refresh(run)
+      },
       memoryInstalled:memory.memoryInstalled,
+      automationUpdates: notices && automationUpdatesPrompt(notices.changes),
       retryTargets, imageMembers: options.imageMembers, failedMembers: ids => { missing = ids },
       room: destination, usageRun: options.usageRun, members, group, targets, model: memory.model, signal, check: validate, capabilities,
       taskStatus: (id, bot) => projects.tasks(room, [id], bot)[0]?.projects.map(p => p.status).join(', '),
@@ -601,6 +614,7 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
     }, { ...request, files, images })
     const result = response.then(reply => {
       validate()
+      notices?.acknowledge()
       if (coordinator) {
         reply.origins.forEach(coordinator)
         store.append(room, room, reply.text, undefined, reply.origins)
@@ -1052,6 +1066,11 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
       }
       const host = inherited()
       return { ...directory, messages, more, tasks, unreadId: store.unread(room), ...(memory.memoryInstalled && {note: store.note(room), autoMemory: notes.status(room)}), running: !!run,
+        ...(args.before === undefined && { contexts: participants(room).members.flatMap(member => {
+          const route = routeOf(member)
+          return route ? [{ ...speakerMeter(store, room, member.id, route), name: member.name,
+            compacting: !!run?.compacting?.has(member.id) }] : []
+        }) }),
         ...(queued.length && { queued }),
         ...(host && { defaultModel: host }), modelCeiling: dispatchPolicy(memory.state, 'cobot')?.models,
         ...(args.before === undefined && { cursor: cursor(run) }),

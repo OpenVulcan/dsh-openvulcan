@@ -5,7 +5,10 @@ import type { executionModel } from './cobot-execution.ts'
 import type { ImageBlock } from './cobot-images.ts'
 import { tokens } from './material.ts'
 import { crewUsageRun, type CrewBot, type CrewGroup, type CrewMessage, type CrewStore } from './cobot-crew-store.ts'
-import type { Model, ModelProgress, Tool } from './model.ts'
+import type { Model, ModelProgress, Tool, Request } from './model.ts'
+import type { Host } from './host.ts'
+import { withHistory } from './crew-context.ts'
+import { historyPageTokens, searchPageSize } from './context-window.ts'
 import { bounded, redact } from './redact.ts'
 import type { PersonalContext } from './service.ts'
 
@@ -28,7 +31,7 @@ export type ActiveTask = {
 type Capabilities = {
   tools: Record<string, Tool>
   personal?: PersonalContext
-  respond?: Model
+  respond?: (req: Request, send: Model) => ReturnType<Model>
   allowed: string[]
   origins: Set<string>
   skills?: CrewSkill[]
@@ -40,7 +43,10 @@ type Capabilities = {
   linkReply?: (id: number) => void
 }
 type Conversation = {
+  ctx: Host
+  compressing: (bot: string, active: boolean) => void
   memoryInstalled?: boolean
+  automationUpdates?: string
   room: string
   usageRun?: string
   members: CrewBot[]
@@ -75,34 +81,24 @@ function snippet(text: string, limit: number, query?: string) {
   return (start ? '…' : '') + body + (start + body.length < text.length ? '…' : '')
 }
 
-// Bound old turns as a whole, never truncate the current owner request.
-function recent(messages: CrewMessage[], author: (id: string) => string, status: (id: string) => string | undefined,
-  visible: (id: number) => boolean, timed: boolean, refs?: Map<number, string>, query?: string) {
-  let budget = 2400
-  const overhead = timed ? 14 : 8
-  const history = []
+function dialogue(messages: CrewMessage[], author: (id: string) => string, status: (id: string) => string | undefined,
+  timed: boolean, refs?: Map<number, string>) {
   // Follow replies through a quoted turn, without sending persistent IDs to the model.
   const links = new Map(refs)
   if (refs?.size) for (const m of messages) {
     const ref = m.replyTo && links.get(m.replyTo)
     if (ref && !links.has(m.id)) links.set(m.id, ref)
   }
-  for (const m of messages.toReversed()) {
-    if (!visible(m.id)) continue
-    const text = snippet(m.text, Math.min(900, budget - overhead), query)
-    if (text === undefined) break
-    const entry = [m.viaMain ? 'assignment from main assistant' : author(m.sender), text]
+  return messages.map(m => {
+    const entry = [m.viaMain ? 'assignment from main assistant' : author(m.sender), m.text]
     // A dispatch is not an unanswered chat request. Share only the current
     // status from its authorized card, never the project transcript or IDs.
     const ref = links.get(m.id)
     if (ref) entry.push('taskRef=' + ref)
     else if (m.taskId) entry.push('DSH task: ' + (status(m.taskId) ?? 'status unavailable'))
     if (timed) entry.push('time=' + m.at)
-    history.push(entry)
-    budget -= tokens(text) + overhead
-    if (budget <= overhead) break
-  }
-  return history.reverse()
+    return entry
+  })
 }
 
 export async function crewReply(store: CrewStore, turn: Conversation,
@@ -113,7 +109,7 @@ export async function crewReply(store: CrewStore, turn: Conversation,
   const speaker = (id: string) => members.find(b => b.id === id)
   const author = (id: string) => id === 'user' ? 'owner' : id === 'reminder' ? 'scheduled reminder' : speaker(id)?.name ?? (id === 'cobot' ? 'main assistant' : 'former member')
   // A question from the coordinator has no access to a bot's private thread.
-  const messages = room === 'cobot' ? [] : store.messages(room, 24, request.id)
+  const before = request.id ?? (room === 'cobot' ? undefined : (store.messages(room, 1)[0]?.id ?? 0) + 1)
   const notes = room === 'cobot' || turn.memoryInstalled === false ? { text: '' } : store.note(room)
   const excerpt = bounded(notes.text, 900)
   const groupInfo = group && {
@@ -137,26 +133,57 @@ export async function crewReply(store: CrewStore, turn: Conversation,
     const direct = !!request.id && !question && turn.targets.length === 1
     const capabilities = invited ?? turn.capabilities?.(bot, direct)
     const { tools, allowed, origins } = capabilities ?? { tools: {} as Record<string, Tool>, allowed: [], origins: new Set<string>() }
-    const visible = (id: number) => {
-      const sources = store.origins(id).filter(source => !capabilities?.personal?.coveredOrigins.has(source))
-      if (sources.some(source => !allowed.includes(source))) return false
-      for (const source of sources) origins.add(source)
-      return true
-    }
+    const covered = (source: string) => capabilities?.personal?.coveredOrigins.has(source)
+    const permitted = (sources: string[]) => sources.every(source => covered(source) || allowed.includes(source))
+    const track = (sources: string[]) => { for (const source of sources) if (!covered(source)) origins.add(source) }
     const status = (id: string) => {
       const value = turn.taskStatus(id, bot)
       const ref = value === 'complete' && capabilities?.continueRef?.(id)
       return ref ? value + ', continueRef=' + ref : value
     }
     const personalMemory = capabilities?.personal?.input
-    const prior = recent(messages, author, status, visible, !!personalMemory, capabilities?.taskRefs)
-    if (turn.capabilities && room !== 'cobot') tools.ovbot_conversation_search = {
-      fields: ['query'], description: 'Look up earlier messages in this conversation by keyword, including past reports.',
-      run({ query }) {
-        validate()
-        const term = field(query, 256)
-        return recent(store.search(room, term, request.id), author, status, visible, !!personalMemory, undefined, term)
-      },
+    const render = (messages: CrewMessage[]) => dialogue(messages, author, status, !!personalMemory, capabilities?.taskRefs)
+    if (turn.capabilities && room !== 'cobot') {
+      const refs = new Map<string, number>()
+      tools.ovbot_conversation_search = {
+        fields: [], properties: { query: { type: 'string' } }, page: true,
+        description: 'List earlier messages in this chat newest first, optionally by keyword. Use nextOffset for more matches.',
+        run({ query, offset }) {
+          validate()
+          const term = query === undefined ? '' : field(query, 256)
+          const start = Number(offset ?? 0)
+          const page = store.search(room, term, before, start)
+          const matches = []
+          let remaining = historyPageTokens, scanned = 0
+          for (const row of page.reverse()) {
+            if (remaining < 540) break
+            scanned++
+            const sources = store.origins(row.id)
+            if (!permitted(sources)) continue
+            const text = snippet(row.text, 512, term)
+            if (!text) continue
+            track(sources)
+            const ref = 'm' + (refs.size + 1)
+            refs.set(ref, row.id)
+            matches.push({ ref, at: row.at, message: render([{ ...row, text }])[0] })
+            remaining -= tokens(text) + 24
+          }
+          return { matches, ...(scanned < page.length || page.length === searchPageSize ? { nextOffset: start + scanned } : {}) }
+        },
+      }
+      tools.ovbot_conversation_read = {
+        fields: ['ref'], page: true, description: 'Read original text by a ref from this turn’s conversation search. Use nextOffset unchanged for more.',
+        run({ ref, offset }) {
+          validate()
+          const id = refs.get(ref)
+          const row = id && store.messages(room, 1, id + 1)[0]
+          if (!row || row.id !== id || !permitted(store.origins(row.id))) return { error: 'unavailable' }
+          track(store.origins(row.id))
+          const start = Number(offset ?? 0)
+          const text = bounded(row.text.slice(start), historyPageTokens)
+          return { text, ...(start + text.length < row.text.length && { nextOffset: start + text.length }) }
+        },
+      }
     }
     if (excerpt.length < notes.text.length) tools.read_note = {
       fields: [], description: 'Read the complete note for this conversation.', run: () => notes.text,
@@ -190,7 +217,12 @@ export async function crewReply(store: CrewStore, turn: Conversation,
     if (!independent) turn.progress?.(bot.id, {})
     const executionModel = capabilities?.currentModel && await capabilities.currentModel
     validate()
-    const result = await (capabilities?.respond ?? turn.model)({
+    const send: Model = room === 'cobot' ? turn.model : req => withHistory(req, {
+      store, ctx: turn.ctx, room, bot: bot.id, before, allowed: permitted, track, render,
+      compressing: active => turn.compressing(bot.id, active),
+    }, turn.model)
+    const invoke: Model = capabilities?.respond ? req => capabilities.respond!(req, send) : send
+    const result = await invoke({
       kind: 'chat', route, signal, check: validate, tools,
       usageOrigin: { bot: bot.id, room, run: usageRun, ...(request.scheduledAt && { purpose: 'followup' }),
         ...(request.taskId && { task: request.taskId }) },
@@ -213,7 +245,7 @@ export async function crewReply(store: CrewStore, turn: Conversation,
         ...(capabilities?.sourceBusy && { sourceBusy: true }),
         ...(activeTasks?.length && { activeTasks }),
         ...(executionModel && { executionModel }),
-        history: prior.length ? prior : undefined,
+        ...(turn.automationUpdates && { automationUpdates: turn.automationUpdates }),
         ...(personalMemory && { personalMemory }),
         now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         scheduledAt: request.scheduledAt, owner: request.text,

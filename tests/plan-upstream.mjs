@@ -387,7 +387,13 @@ globalThis.fetch = async (input, init) => {
     assert.equal(url, 'https://native-fixture.invalid/v1/chat/completions')
     const chat = body.tools?.length > 0
     log({ endpoint: 'native', who, chat, output: body.max_completion_tokens ?? body.max_tokens, effort: body.reasoning_effort })
-    if (JSON.stringify(body.messages).includes('HOME_MATRIX')) log({endpoint:'home-bot',tools:(body.tools??[]).map(t=>t.function?.name)})
+    if (JSON.stringify(body.messages).includes('HOME_MATRIX')) {
+      const input = body.messages.map(m => typeof m.content === 'string' ? m.content :
+        Array.isArray(m.content) ? m.content.map(c => c.text).join('') : '').join('\n')
+      log({ endpoint:'home-bot', tools:(body.tools??[]).map(t=>t.function?.name),
+        automationChanges: ['create','update','pause','resume','delete'].every(action => input.includes('"action":"' + action + '"')) &&
+          !input.includes('Matrix reminder') && !input.includes('Matrix test') })
+    }
     if (JSON.stringify(body.messages).includes('Review the local fixture and report.')) {
       log({endpoint:'collaboration',tools:(body.tools??[]).map(t=>t.function?.name)})
     }
@@ -397,6 +403,10 @@ globalThis.fetch = async (input, init) => {
     const probe=JSON.stringify(body.messages).includes('Collaboration coordinator probe')
     let teamCall,teamResult
     const messages = JSON.stringify(body.messages)
+    if (messages.includes('Private test') || messages.includes('@Helper Group test')) {
+      log({endpoint:'member-automations', privateRoom:messages.includes('Private test'),
+        updated:messages.includes('automationUpdates'), leaked:messages.includes('Private instruction')})
+    }
     const coordinator = body.tools?.some(t => t.function?.name === 'ovbot_task')
     const step = body.messages.findLast(m => m.role === 'user' && /TEST_(?:ACCESS|SWITCH)_/.test(JSON.stringify(m.content)))
     const probeStep = JSON.stringify(step ?? '').match(/TEST_SWITCH_(START|RETRY|HANDOFF)/)?.[1]
@@ -412,7 +422,9 @@ globalThis.fetch = async (input, init) => {
       log({ endpoint: 'member-worker' })
       teamResult = 'MEMBER_WORKER_COMPLETE'
     }
-    if (coordinator && messages.includes('MEMBER_WORKER_BRIEF') && !body.tools.some(t => t.function?.name === 'ovbot_crew')) {
+    if (coordinator && messages.includes('TEST_CONTEXT_FEEDBACK')) {
+      teamResult = 'Context feedback received'
+    } else if (coordinator && messages.includes('MEMBER_WORKER_BRIEF') && !body.tools.some(t => t.function?.name === 'ovbot_crew')) {
       assert(messages.includes('MEMBER_WORKER_COMPLETE'))
       teamCall = { index: 0, id: 'member_report', type: 'function', function: {
         name: 'ovbot_task', arguments: JSON.stringify({action:'finish',reply:'MEMBER_WORKER_COMPLETE'}) } }

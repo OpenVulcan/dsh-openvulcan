@@ -5,6 +5,37 @@ import { originalAccountId, type AccountDirectory } from '../accounts/contracts.
 const standardNodes = [200_000, 256_000, 272_000, 373_000, 500_000]
 export const million = 1_000_000
 export const initialNodes = [...standardNodes, million]
+
+// DSH compaction-basic's default pressure rule. Keep the fractional value
+// until the provider's extra margin has been applied.
+export function hostPressure(window: number) {
+  return Math.min(window * .9, window - 32_768)
+}
+
+export type CompressionSample = {
+  provider: string; model: string; window: number; before: number; after: number
+}
+
+// Always start from the model baseline, never the last adjusted value. Reserve up
+// to 10% more for a large surviving tail, but leave 5% for new work when possible.
+export function afterCompression(base: number, window: number, sample?: CompressionSample) {
+  if (!sample || sample.window !== window || !Number.isFinite(sample.before) || !Number.isFinite(sample.after)
+    || sample.before <= 0 || sample.after < 0 || base <= 0) return base
+  const retained = Math.min(1, sample.after / sample.before)
+  const earlier = Math.floor(base - window * .1 * retained)
+  return Math.min(base, Math.max(earlier, sample.after + Math.ceil(window * .05)))
+}
+
+export function inlinePressure(window: number, limit = 0, priorInput = 0, summary = false) {
+  const minimum = 1024
+  if (summary) return minimum
+  const pressure = hostPressure(window)
+  const target = Math.floor(pressure - window * .1)
+  const initial = limit > 0 ? Math.min(limit, target) : target
+  // A large user message can survive compaction verbatim. Leave room to grow.
+  const next = priorInput > 0 ? Math.min(pressure - window * .02, priorInput + window * .05) : 0
+  return Math.max(minimum, initial, Math.floor(next))
+}
 export interface SessionNode { route: string; tokens: number }
 export interface Thresholds {
   thresholdNodes?: readonly number[]

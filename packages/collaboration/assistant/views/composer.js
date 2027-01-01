@@ -1,4 +1,4 @@
-import { ModelMenu } from './model-picker.js'
+import { ModelMenu, ContextWindow } from './model-picker.js'
 
 export function createComposerMenus({ React, h, t, icon, useView, crew = false }) {
   const prefix = crew ? 'crew-' : 'chat-'
@@ -172,7 +172,7 @@ export function createComposer({ React, h, t, icon, call, useView, createMention
   const { usePicker, serialize } = createMentions({ React, h, t, icon, call, useView, hasFileMention })
   const { AddMenu, ModelMenu, useImages, MessageImages, QueuedMessage } = createComposerMenus({ React, h, t, icon, useView })
 
-  function Composer({ name, field, draft, write, disabled: locked, readOnly, grants, running, model, onModel, onSend, onStop, task, missing, removeTask }) {
+  function Composer({ name, field, draft, write, disabled: locked, readOnly, grants, running, model, context, onModel, onSend, onStop, task, missing, removeTask }) {
     const picker = usePicker(field, draft, write, readOnly, grants)
     const media = useImages(field, draft, write, locked, picker.close)
     const disabled = locked || media.reading
@@ -222,7 +222,8 @@ export function createComposer({ React, h, t, icon, call, useView, createMention
       h('div', { className: 'ov-bot-compose-bar' },
         media.input, h(AddMenu, { disabled, onFiles: picker.toggle, onImage: media.choose }),
         h('span', { className: 'ov-bot-compose-hint', 'aria-hidden': true }, t('composerNewline')),
-        h(ModelMenu, { field, model, onModel, disabled }),
+        context && model && h(ContextWindow, { rows: [{ ...context, model, name }] }),
+        h(ModelMenu, { field, model, onModel, disabled, session: context?.session }),
         h('div', { className: 'ov-bot-compose-actions' },
           running && h('button', { type: 'button', disabled, 'data-memory': 'chat-stop',
             title: t('stop'), 'aria-label': t('stop'), onClick: onStop }, icon('stopped', 17)),

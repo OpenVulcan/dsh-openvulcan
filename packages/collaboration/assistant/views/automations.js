@@ -35,8 +35,7 @@ export function createAutomations({ React, h, t, icon, useView, useAction, Probl
     return expression || l('custom')
   }
 
-  function timing(form) {
-    const kind = form.get('timing')
+  function timing(form, kind) {
     if (kind === 'keep') return
     if (kind === 'at') {
       const at = new Date(form.get('at'))
@@ -50,19 +49,29 @@ export function createAutomations({ React, h, t, icon, useView, useAction, Probl
     return { kind: 'weekly', weekly: { ...clock, weekdays } }
   }
 
-  function Editor({ owner, group, original, close, disabled, inline }) {
+  function Editor({ owner, group, original, close, disabled, restore, deleting }) {
     const { busy, error, run } = useAction()
-    const [type, setType] = useState(original?.type || 'reminder')
+    const [type, setType] = useState(restore ? 'heartbeat' : original?.type || 'reminder')
     const pulse = type === 'heartbeat'
     const briefing = owner === 'cobot' ? 'briefing' : 'task'
     const action = type === 'briefing' ? briefing : type
     const [kind, setKind] = useState(pulse ? 'every' : original ? 'keep' : 'daily')
     const [invalid, warn] = useState(false)
+    const cancel = button('cancel', { onClick: close, disabled: busy, autoFocus: deleting }, t('cancel'))
+    if (deleting) return h('div', { className: 'ov-bot-auto-remove', 'aria-busy': busy },
+      h('strong', { dir:'auto' }, original.defaultTitle ? l('heartbeat') : original.title),
+      h('p', null, l(pulse ? 'deleteHeartbeat' : 'deleteHint')),
+      fault(error),
+      h('div', { className: 'ov-bot-tools' }, cancel,
+        button('confirm', { className: 'ov-bot-danger', disabled: disabled || busy, onClick: async () => {
+          if (await run('cobot', { op: 'automations', action: 'delete', owner,
+            id: original.id, updatedAt: original.updatedAt })) close()
+        } }, l('confirm'))))
     async function submit(event) {
       event.preventDefault()
       if (busy || disabled) return
       const form = new FormData(event.currentTarget)
-      const next = timing(form)
+      const next = timing(form, kind)
       if (next === null) return warn(true)
       const target = original ? { action: 'update', id: original.id, updatedAt: original.updatedAt } : { action: 'create', type }
       const saved = await run('cobot', { op: 'automations', owner, ...target, timing: next,
@@ -72,28 +81,20 @@ export function createAutomations({ React, h, t, icon, useView, useAction, Probl
     const name = !pulse && field('name', h('input', { name: 'title', required: true, maxLength: 120, dir: 'auto',
       autoFocus: true, defaultValue: original?.title }))
     const prompt = !pulse && h(React.Fragment, null,
-      field(action + 'Text', h('textarea', { name: 'text', required: true, maxLength: 4000, rows: 3,
+      field(action + 'Text', h('textarea', { name: 'text', required: true, maxLength: 4000, rows: 6,
         dir: 'auto', defaultValue: original?.text })), h('small', null, l(action + 'Hint')))
     return h('form', { className: 'ov-bot-auto-form', 'data-memory': 'auto-form', 'aria-busy': busy, onSubmit: submit,
-      onChange: () => warn(false),
-      onKeyDown: inline ? e => {
-        if (e.key === 'Escape' && !e.nativeEvent.isComposing) {
-          e.stopPropagation()
-          if (!busy) close()
-        }
-      } : undefined },
-      inline && h('strong', null, l(original ? 'editPlan' : 'newPlan')),
+      onChange: () => warn(false) },
       h('fieldset', { disabled: busy || disabled },
-        inline && name,
-        pulse ? h('strong', null, original.defaultTitle ? l('heartbeat') : original.title) :
+        pulse ? h('strong', null, !original || original.defaultTitle ? l('heartbeat') : original.title) :
           !group && field('action', h('select', { name: 'type', value: type, disabled: !!original,
             onChange: e => setType(e.target.value) }, option('reminder', l('reminder')), option('briefing', l(briefing)))),
-        !inline && name, !inline && prompt,
+        name,
         h('div', { className: 'ov-bot-auto-pair' },
           !pulse && field('trigger', h('select', { name: 'timing', value: kind, onChange: e => setKind(e.target.value) },
             original && option('keep', l('keep') + ' · ' + trigger(original)),
             ['at', 'every', 'daily', 'weekday', 'weekly'].map(value => option(value, l(value))))),
-          kind === 'every' && field('interval', h('input', { type: 'number', name: 'interval', min: 1,
+          kind === 'every' && field('interval', h('input', { type: 'number', name: 'interval', min: 1, autoFocus: pulse,
             required: true, defaultValue: Math.ceil((original?.everySeconds || 3600) / 60) })),
           kind === 'at' && field('time', h('input', { type: 'datetime-local', name: 'at', required: true })),
           kind === 'weekly' && field('day', h('select', { name: 'day', defaultValue: original?.weekdays?.[0] },
@@ -101,9 +102,9 @@ export function createAutomations({ React, h, t, icon, useView, useAction, Probl
           ['weekly', 'weekday', 'daily'].includes(kind) && field('time', h('input', { type: 'time', name: 'time',
             required: true, defaultValue: original?.time?.slice(0, 5) || '09:00' }))),
         !['keep', 'every'].includes(kind) && h('small', null, zone),
-        inline && prompt),
+        pulse ? h('p', null, original && !original.defaultPrompt ? original.text : l('heartbeatHint')) : prompt),
       invalid ? fault({ code: 'invalid_timing' }) : fault(error),
-      h('div', { className: 'ov-bot-tools' }, button('cancel', { onClick: () => close(), disabled: busy }, t('cancel')),
+      h('div', { className: 'ov-bot-tools' }, cancel,
         button('save', { type: 'submit', className: 'ov-bot-solid', disabled: busy || disabled }, t('save'))))
   }
 
@@ -121,20 +122,17 @@ export function createAutomations({ React, h, t, icon, useView, useAction, Probl
   function Rule({ row, expanded, toggle, readOnly, edit, inline, single }) {
     const { owner, id, status, type, runId, executionActive, updatedAt } = row
     const { busy, error, run } = useAction()
-    const [deleting, confirm] = useState(false)
     const paused = status === 'paused'
     const ended = status === 'ended'
     const running = !!(runId || executionActive)
-    const disposable = type !== 'heartbeat'
     const once = row.kind === 'at' || row.kind === 'after'
     const title = row.defaultTitle ? l('heartbeat') : row.title
     const next = paused ? t('paused') : ended ? l('ended') : l('next') + ' ' + stamp(row.scheduledAt)
     const last = { completed: 'journal.complete', cancelled: 'cancelled', failed: 'failed', skipped: 'auto.skipped' }[row.lastStatus]
     const act = (action, args = { updatedAt }) => run('cobot', { op: 'automations', action, owner, id, ...args })
-    const remove = () => { confirm({ updatedAt }); if (!expanded) toggle() }
     const disabled = readOnly || busy
     const control = (key, glyph, label, onClick, locked = false) =>
-      button(key, { disabled: disabled || locked, onClick, className: key === 'stop' ? 'ov-bot-danger' : undefined,
+      button(key, { disabled: disabled || locked, onClick, className: key === 'stop' || key === 'delete' ? 'ov-bot-danger' : undefined,
         ...(inline && { 'aria-label': label + ' · ' + title, title: label }) }, inline ? icon(glyph, 15) : label)
     const scheduled = status === 'active' && Number.isFinite(Date.parse(row.scheduledAt))
     const schedule = inline ? [
@@ -148,7 +146,7 @@ export function createAutomations({ React, h, t, icon, useView, useAction, Probl
       h('div', { className: 'ov-bot-auto-line' },
         button('expand', { className: 'ov-bot-auto-entry', 'aria-expanded': expanded,
           title: inline ? title + ' · ' + l(type === 'reminder' ? 'history' : 'triggerHistory') : title,
-          onClick: () => { confirm(false); toggle() } },
+          onClick: toggle },
           icon(inline ? 'clock' : 'right', 15),
           h('span', null,
             h('strong', { dir: 'auto' }, title),
@@ -160,12 +158,12 @@ export function createAutomations({ React, h, t, icon, useView, useAction, Probl
                   ' · ' + explain({ code: row.lastError })))),
         h('div', { className: 'ov-bot-auto-actions' },
           !readOnly && h(React.Fragment, null,
-            inline && !ended && control('edit', 'edit', l('editPlan'), () => edit(row), running),
+            !ended && control('edit', 'edit', inline ? l('editPlan') : t('edit'), () => edit({ original: row }), running),
             runId && control('stop', 'stop', l('stop'), () => act('stop', { runId })),
             !ended && (paused
               ? control('resume', 'play', l('resume'), () => act('resume'))
-              : once ? control('delete', 'trash', t('cancel'), remove, running)
-              : control('pause', 'pause', running ? l('pauseNext') : t('center.pause'), () => act('pause')))))),
+              : !once && control('pause', 'pause', running ? l('pauseNext') : t('center.pause'), () => act('pause'))),
+            control('delete', 'trash', l('delete'), () => edit({ original: row, deleting: true }), running)))),
       fault(error),
       expanded && h('div', { className: 'ov-bot-auto-detail' },
         inline && !paused && !ended && h('small', null, next),
@@ -177,15 +175,7 @@ export function createAutomations({ React, h, t, icon, useView, useAction, Probl
               checked: !row.mutedApps?.includes(app), disabled,
               onChange: e => act('checkApp', { app, enabled: e.target.checked }) }))),
           h('small', null, l('appHint'))),
-        h(History, { row }),
-        deleting ? h('div', { className: 'ov-bot-tools' }, l('deleteHint'),
-          button('cancel', { disabled: busy, onClick: () => confirm(false) }, t('cancel')),
-          button('confirm', { className: 'ov-bot-danger', disabled: disabled || running, onClick: () => act('delete', deleting) }, l('confirm'))) :
-          h('div', { className: 'ov-bot-tools' },
-            !inline && !readOnly && !ended && button('edit', { disabled: disabled || running, onClick: () => edit(row) },
-              icon('edit'), t('edit')),
-            disposable && (!once || paused || ended) && !readOnly && button('delete', { className: 'ov-bot-danger', disabled: disabled || running,
-              onClick: remove }, l('delete')))))
+        h(History, { row })))
   }
 
   function shortTime(iso) {
@@ -217,10 +207,11 @@ export function createAutomations({ React, h, t, icon, useView, useAction, Probl
     return l(rows.length ? 'ended' : 'unset')
   }
 
-  // The overview summary and expanded editor share one subscription.
-  // Groups use the same controls in their chat-owned dialog.
+  // Keep the editor outside the disclosure so its width and scroll position
+  // are independent of the profile rail. Groups reuse their existing dialog.
   function Automations({ owner, name, group, close, readOnly: locked, Section }) {
     const surface = useRef()
+    const panel = useRef()
     const inline = !!Section
     const [expanded, setExpanded] = useState(!inline)
     const [selected, expand] = useState()
@@ -233,28 +224,26 @@ export function createAutomations({ React, h, t, icon, useView, useAction, Probl
     const emptyHint = group ? 'emptyRoom' : owner === 'cobot' ? 'emptyMain' : 'emptyBot'
     const original = draft?.original
     const current = original && rows.find(row => row.id === original.id)
-    const editing = !!draft && canCreate && (!original || !!current)
-    const title = l(editing ? original ? 'edit' : 'create' : 'title')
+    const editing = !!draft
+    const showing = !inline || editing
+    const stale = original && (!current || original.updatedAt !== current.updatedAt)
+    const title = l(!editing ? 'title' : draft.deleting ? 'delete' : draft.restore ? 'restore' : original ? 'edit' : 'create')
     useLayoutEffect(() => {
-      if (inline) return
-      const node = surface.current
+      if (!showing) return
+      const node = panel.current
       node.showModal()
       return () => node.close()
-    }, [inline])
-    // The section opens before its content mounts. Reveal the form's actions
-    // once, without disturbing users scrolling through later refreshes.
+    }, [showing])
     useLayoutEffect(() => {
       if (inline && expanded) surface.current?.scrollIntoView({ block: 'nearest' })
-    }, [inline, expanded, editing, !!data])
+    }, [inline, expanded, !!data])
     const dismiss = () => {
       if (!editing) close()
-      else if (!surface.current.querySelector('form[aria-busy=true]')) edit(undefined)
+      else if (!panel.current.querySelector('[aria-busy=true]')) edit(undefined)
     }
     function content() {
       if (!data) return error ? fault(error) : h('small', { role: 'status' }, t('loading'))
       if (!data.enabled || !data.available) return h('p', null, data.enabled ? l('unavailable') : t('prefs.cobotOff'))
-      if (editing) return h(Editor, { owner, group, original, inline, close: () => edit(undefined),
-        disabled: !!current && (current.executionActive || current.runId || current.status === 'ended') })
       return h(React.Fragment, null,
         readOnly && h('small', null, t('error.read_only')),
         !rows.length && (inline ? h('small', { className: 'ov-bot-auto-empty' }, l(canCreate ? emptyHint : 'empty')) :
@@ -262,23 +251,33 @@ export function createAutomations({ React, h, t, icon, useView, useAction, Probl
             canCreate && h('p', null, l(emptyHint)))),
         rows.map(row => h(Rule, { key: row.id, row, inline, single: rows.length === 1, readOnly,
           expanded: selected === row.id, toggle: () => expand(selected === row.id ? undefined : row.id),
-          edit: item => edit({ original: item }) })),
-        inline && canCreate && button('new', { onClick: () => edit({}) }, icon('plus', 15), l('newPlan')))
+          edit })),
+        inline && canCreate && button('new', { onClick: () => edit({}) }, icon('plus', 15), l('newPlan')),
+        canCreate && data.heartbeatRemoved && button('restore', { onClick: () => edit({ restore: true }) },
+          icon('clock', 15), l('restore')))
     }
-    if (inline) return h(Section, { id: 'automations', icon: 'clock', title: l('title'), onExpand: setExpanded,
-      summary: editing ? l('editing') : summary(data, error, rows) },
-      (expanded || editing) && h('div', { className: 'ov-bot-automations ov-bot-auto-inline', ref: surface, 'data-owner': owner,
-        role: 'group', 'aria-label': l('title') + ' · ' + name }, content()))
-    return h('dialog', { className: 'ov-bot-auto-panel', ref: surface, 'aria-label': title + ' · ' + name,
-      onKeyDown: e => e.stopPropagation(),
+    const dialog = showing && h('dialog', { className: 'ov-bot-auto-panel', ref: panel, 'aria-label': title + ' · ' + name,
+      onKeyDown: e => {
+        e.stopPropagation()
+        if (e.key === 'Escape' && e.nativeEvent.isComposing) e.preventDefault()
+      },
       onCancel: e => { e.preventDefault(); dismiss() },
-      onClick: e => { if (!editing && e.target === surface.current) close() } },
+      onClick: e => { if (!editing && e.target === panel.current) close() } },
       h('div', { className: 'ov-bot-automations', 'data-owner': owner },
         h('div', { className: 'ov-bot-room-bar' },
           h('h2', null, title, h('span', { dir: 'auto', title: name }, name)),
           canCreate && !editing && button('new', { className: 'ov-bot-solid', onClick: () => edit({}) }, icon('plus', 15), l('new')),
           button('close', { 'aria-label': t('log.close'), onClick: dismiss }, icon('close', 18))),
-        h('div', { className: 'ov-bot-auto-scroll' }, content())))
+        h('div', { className: 'ov-bot-auto-scroll' }, editing ? h(React.Fragment, null,
+          error ? fault(error) : stale ? fault({ code: 'schedule_conflict' }) : null,
+          h(Editor, { owner, group, ...draft, close: () => edit(undefined),
+            disabled: !canCreate || !!stale || !!(current?.executionActive || current?.runId ||
+              (!draft.deleting && current?.status === 'ended')) })) : content())))
+    if (!inline) return dialog
+    return h(React.Fragment, null, h(Section, { id: 'automations', icon: 'clock', title: l('title'), onExpand: setExpanded,
+      summary: editing ? l('editing') : summary(data, error, rows) },
+      expanded && h('div', { className: 'ov-bot-automations ov-bot-auto-inline', ref: surface, 'data-owner': owner,
+        role: 'group', 'aria-label': l('title') + ' · ' + name }, content())), dialog)
   }
   Automations.Inline = React.memo(Automations)
   return Automations

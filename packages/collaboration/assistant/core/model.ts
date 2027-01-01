@@ -5,6 +5,7 @@ import type { Host, Message } from './host.ts'
 import type { ImageBlock } from './cobot-images.ts'
 import { modelErrorCode, modelErrorCodes } from './model-errors.ts'
 import { redact } from './redact.ts'
+import { chatOutput, fixedInputBytes } from './context-window.ts'
 
 export type ModelRoute = { provider: string; model: string; reasoningEffort?: string }
 type Block = { type: string; text?: string; name?: string; arguments?: string; id?: string }
@@ -13,7 +14,8 @@ export interface Sdk {
   createDeveloperMessage(input: object): Message
   createAssistantMessage(input: object): Message
   createToolResultMessage(input: object): Message
-  BlockAssembler: new () => { push(chunk: unknown): void; blocks(): Block[]; readonly replayState?: unknown; readonly usage?: { inputTokens: number; outputTokens: number } }
+  BlockAssembler: new () => { push(chunk: unknown): void; blocks(): Block[]; readonly replayState?: unknown
+    readonly usage?: { inputTokens: number; outputTokens: number; cacheReadTokens?: number; cacheWriteTokens?: number } }
 }
 export type Tool = {
   description: string
@@ -27,6 +29,11 @@ export type { UsageOrigin } from './crew-usage.ts'
 export const cobotUsageRun = (sessionId: string, seq: number) => 'ovbot:' + sessionId + ':' + seq
 export type Request = {
   kind: RequestKind
+  context?: {
+    maxTokens: number
+    retry?: () => object | undefined
+    measure?: (input: number, output: number) => void
+  }
   draft?: (text: string) => void
   update?: (text: string) => void
   // One chance to complete a missing tool decision within the same turn and budget.
@@ -122,38 +129,38 @@ function invalidToolArguments(error: any) {
   catch { return false }
 }
 
+export function toolDeclarations(tools: Record<string, Tool>) {
+  return Object.entries(tools).map(([name, tool]) => ({
+    name, description: tool.description,
+    parameters: {
+      type: 'object', required: tool.fields, additionalProperties: false,
+      properties: {
+        ...Object.fromEntries(tool.fields.map(f => [f, { type: 'string' }])),
+        ...tool.properties,
+        ...(tool.page && { offset: { type: 'integer', minimum: 0 } }),
+      },
+    },
+  }))
+}
+
 // Each request has its own transcript. Only the supplied tools are visible.
 export type RecordCall = (route: ModelRoute, time: number, usage: { inputTokens: number; outputTokens: number }, finished: boolean, origin?: UsageOrigin, kind?: Request['kind'], timing?: { latency?: number; speed?: number; estimatedContext?: number; estimatedTools?: number }) => void
 export function hostModel(ctx: Host, sdk: Sdk, record?: RecordCall): Model {
-  return async ({ kind, scope, usageOrigin, route, system, input, images = [], tools = {}, signal: caller, check,
+  return async ({ kind, scope, usageOrigin, route, system, input, context, images = [], tools = {}, signal: caller, check,
     draft, update, progress, onPlainReply, stopAfterTools }) => {
     if (caller.aborted) throw Error('model_cancelled')
     const timeout = new AbortController()
     const signal = AbortSignal.any([caller, timeout.signal])
     const interrupted = () => Error(caller.aborted ? 'model_cancelled' : 'model_timeout')
     const adapterError = (error: unknown) => signal.aborted ? interrupted() : Error(modelErrorCode(error))
-    const text = JSON.stringify(input)
-    if (Buffer.byteLength(text) > 128000) throw Error('model_input_limit')
-    const messages: Message[] = [
-      sdk.createUserMessage({
-        source: { kind: 'cobot-' + kind },
-        content: [{ type: 'text', text }, ...images],
-      }),
-    ]
-    const declarations = Object.entries(tools).map(([name, tool]) => ({
-      name,
-      description: tool.description,
-      parameters: {
-        type: 'object',
-        required: tool.fields,
-        additionalProperties: false,
-        properties: {
-          ...Object.fromEntries(tool.fields.map((f) => [f, { type: 'string' }])),
-          ...tool.properties,
-          ...(tool.page && { offset: { type: 'integer', minimum: 0 } }),
-        },
-      },
-    }))
+    let text = JSON.stringify(input)
+    if (!context && Buffer.byteLength(text) > fixedInputBytes) throw Error('model_input_limit')
+    const owner = () => sdk.createUserMessage({
+      source: { kind: 'cobot-' + kind },
+      content: [{ type: 'text', text }, ...images],
+    })
+    const messages: Message[] = [owner()]
+    const declarations = toolDeclarations(tools)
     const llm = ctx.get('llm')
     if (!llm) throw Error('model_unavailable')
     // Calls execute serially. Only an invocation that passed validation can
@@ -178,12 +185,13 @@ export function hostModel(ctx: Host, sdk: Sdk, record?: RecordCall): Model {
       const chat = kind === 'chat'
       let toolBytes = 0
       let correction = false
+      let recovered = false
       for (let step = 0; step < maxSteps; step++) {
         const final = chat && (step === maxSteps - 1 || toolBytes >= toolBudget)
         startStep()
         check()
         if (step) progress?.({})
-        const config = { ...route, maxTokens: 8192 }
+        const config = { ...route, maxTokens: context?.maxTokens ?? chatOutput }
         let prepared
         try {
           prepared = await llm.prepareCall?.(config, signal)
@@ -230,7 +238,7 @@ export function hostModel(ctx: Host, sdk: Sdk, record?: RecordCall): Model {
         } catch (error) {
           // DSH can reject invalid JSON before emitting a finish chunk. Do
           // not replay a partial assistant turn or expose the provider error.
-          if (!chat || signal.aborted || !invalidToolArguments(error)) throw adapterError(error)
+          if (!chat || signal.aborted || (!invalidToolArguments(error) && modelErrorCode(error) !== 'model_input_limit')) throw adapterError(error)
           reason = { kind: 'error', failure: error }
         } finally {
           // Only standalone requests use this path. Native DSH turns are already recorded by LiveUsage.
@@ -247,8 +255,24 @@ export function hostModel(ctx: Host, sdk: Sdk, record?: RecordCall): Model {
         check()
         signal.throwIfAborted()
         const finish = reason?.kind
+        if ((finish === 'stop' || finish === 'tool-calls') && assembler.usage) {
+          const { inputTokens, outputTokens, cacheReadTokens = 0, cacheWriteTokens = 0 } = assembler.usage
+          context?.measure?.(inputTokens + cacheReadTokens + cacheWriteTokens, outputTokens)
+        }
         if (finish === 'error' || finish === 'failure') {
           const failure = reason?.failure ?? reason?.error ?? reason
+          // Retry this model step only. Completed tool calls and their paired results stay in place.
+          if (!recovered && context?.retry && modelErrorCode(failure) === 'model_input_limit') {
+            const reduced = context.retry()
+            if (reduced) {
+              recovered = true
+              text = JSON.stringify(reduced)
+              messages[0] = owner()
+              draft?.('')
+              step--
+              continue
+            }
+          }
           if (!chat || !invalidToolArguments(failure)) throw adapterError(failure)
           if (final) throw Error('model_tool_limit')
           if (correction) throw Error('model_tool_failed')

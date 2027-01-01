@@ -3,8 +3,14 @@ import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import type {} from '@deepseek-ai/dsh-subagent'
 import type { TokenMeter } from '@deepseek-ai/dsh-token-meter'
 import { toolPairingBalancedAfter, toolPairingBalancedBefore } from '@deepseek-ai/dsh-compaction'
-import { currentThreshold } from '../core/thresholds.ts'
+import { afterCompression, currentThreshold, hostPressure, type CompressionSample } from '../core/thresholds.ts'
 import { planId } from '../provider-chatgpt/contracts.ts'
+
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    openvulcanBotCompression: (session: string, provider: string, model: string) => CompressionSample | undefined
+  }
+}
 
 type Session = Parameters<TokenMeter['measure']>[0]
 
@@ -27,11 +33,17 @@ export function installPressure(ctx: Context, service: (provider: string) => str
       const route = base + '/' + model
       const control = child.openvulcanControl
       const saved = control.thresholdSessions.get()[session.id]
-      if (signal.aborted || base === planId || !session.requestHeader() ||
-        (!control.thresholdDefaults.get()[route] && !(saved?.route === route && saved.tokens))) return next()
+      if (signal.aborted || base === planId || !session.requestHeader()) return next()
       try {
+        const sample = session.header?.agentPreset === 'openvulcan-assistant'
+          ? child.get('openvulcanBotCompression')?.(session.id, provider, model) : undefined
+        if (!sample && !control.thresholdDefaults.get()[route] && !(saved?.route === route && saved.tokens)) return next()
         const info = await child.llm.resolveModelInfo(provider, model, signal)
-        const limit = sessionLimit(child, session.id, route, info.context?.contextWindow)
+        const window = info.context?.contextWindow
+        const preset = sessionLimit(child, session.id, route, window)
+        const automatic = window ? Math.floor(hostPressure(window)) : 0
+        const adaptive = window && sample ? afterCompression(automatic, window, sample) : 0
+        const limit = preset || (adaptive < automatic ? adaptive : 0)
         const meter = limit && child.tokenMeter.measure(session)
         if (meter && meter.totalTokens >= limit) {
           const messages = session.deriveMessages()

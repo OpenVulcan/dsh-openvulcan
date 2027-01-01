@@ -10,7 +10,7 @@ interface Observable<T> {
   subscribe(fn: () => void): () => void
 }
 export interface PickerCatalog extends Observable<State> { set?(state: State): void }
-export type Preferences = Observable<{ status: string; value?: Thresholds & { reasoningDefaults?: Readonly<Record<string, string>>; models: Visibility; selectorServices?: Visibility; modelAccounts?: Visibility } }>
+export type Preferences = Observable<{ status: string; value?: Thresholds & { compactThreshold?: number; reasoningDefaults?: Readonly<Record<string, string>>; models: Visibility; selectorServices?: Visibility; modelAccounts?: Visibility } }>
 
 export type PickerAccounts = Observable<AccountDirectory | null | undefined>
 

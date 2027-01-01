@@ -4,6 +4,7 @@ import type {} from '@deepseek-ai/dsh-compaction'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm/types'
 import { planId } from './contracts.ts'
 import { object } from './protocol.ts'
+import { inlinePressure } from '../core/thresholds.ts'
 
 type Session = NonNullable<ReturnType<Context['sessions']['get']>>
 type Window = Record<string, unknown>[]
@@ -11,19 +12,9 @@ const tag = 'openvulcan.chatgpt.compaction.v1:'
 const digest = (value: string) => createHash('sha256').update(value).digest('hex')
 type Messages = GenerateOptions['messages']
 type Message = Messages[number]
-const minimum = 1024
 
 export function management(window: number, purpose?: string, limit = 0, priorInput = 0) {
-  // Leave room before Harness's pressure check. A dedicated summary opts in immediately.
-  // 给宿主预算检查留出余量。专门的压缩请求仍使用最低阈值。
-  const pressure = Math.min(window * 0.9, window - 32768)
-  const target = Math.floor(pressure - window * 0.1)
-  const initial = limit > 0 ? Math.min(limit, target) : target
-  // A large user message can survive compression verbatim. Allow growth before
-  // asking again, without moving the threshold beyond the host's safety margin.
-  // 大段用户输入可能被原样保留。给后续增量留出空间，仍在宿主保护线前触发。
-  const next = priorInput > 0 ? Math.min(pressure - window * 0.02, priorInput + window * 0.05) : 0
-  const threshold = purpose === 'compaction' ? minimum : Math.max(minimum, initial, Math.floor(next))
+  const threshold = inlinePressure(window, limit, priorInput, purpose === 'compaction')
   return [{ type: 'compaction', compact_threshold: threshold }]
 }
 

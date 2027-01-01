@@ -1,5 +1,6 @@
 import { memberPortrait, portraitIds, portraitKey } from './portrait-ids.ts'
 import { randomUUID } from 'node:crypto'
+import { searchPageSize } from './context-window.ts'
 import { lstatSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { setDispatchPolicy } from './cobot-dispatch-policy.ts'
@@ -199,7 +200,7 @@ function fileOperation<T>(work: () => T): T {
 // The original CoBot thread stays in DSH. Only separately created DMs and
 // groups have a room here. Each room owns one independent Markdown note.
 export class CrewStore {
-  private readonly state: State
+  readonly state: State
   private get db() { return this.state.db }
 
   constructor(state: State) {
@@ -311,6 +312,8 @@ export class CrewStore {
       }
       if (values.tags !== undefined) room.tags = tags(values.tags, kind === 'group', old?.tags)
       if (old?.pinned !== undefined) room.pinned = old.pinned
+      if (old && 'members' in old && 'members' in room && old.members.some(member => !room.members.includes(member)))
+        this.invalidateContext(id)
       this.db.prepare('INSERT INTO ovbot_crew_rooms VALUES (?,?,?,?,?) ' +
         'ON CONFLICT(id) DO UPDATE SET nameKey=excluded.nameKey, data=excluded.data')
         .run(id, kind, nameKey, Date.now(), JSON.stringify(room))
@@ -434,6 +437,7 @@ export class CrewStore {
 
   clearSettings(id: string) {
     check(roomId.test(id), 'invalid_input')
+    this.invalidateContext(id)
     this.state.set(portraitKey(id), undefined)
     this.state.set('crewManaged:' + id, undefined)
     this.state.set('crewReceipts:' + id, undefined)
@@ -577,7 +581,28 @@ export class CrewStore {
   detachTask(room: string, task: string, messageId?: number) {
     if (messageId) this.db.prepare('UPDATE ovbot_crew_messages SET taskId=NULL WHERE room=? AND id=? AND taskId=?')
       .run(room, messageId, task)
-    else this.db.prepare('DELETE FROM ovbot_crew_messages WHERE room=? AND taskId=?').run(room, task)
+    else this.state.write(() => {
+      if (this.db.prepare('DELETE FROM ovbot_crew_messages WHERE room=? AND taskId=?').run(room, task).changes)
+        this.invalidateContext(room)
+    })
+  }
+
+  private invalidateContext(room: string) {
+    check(roomId.test(room), 'invalid_input')
+    this.db.prepare("DELETE FROM settings WHERE key GLOB ?").run('crewContext:' + room + ':*')
+    this.state.set('crewRevision:' + room, randomUUID())
+  }
+
+  contextPage(room: string, before = Number.MAX_SAFE_INTEGER, after = 0) {
+    return this.db.prepare(`SELECT m.*, a.message AS viaMain, s.origins, coalesce(r.request,q.request) AS replyTo
+      FROM ovbot_crew_messages m
+      LEFT JOIN ovbot_crew_sources s ON s.message=m.id
+      LEFT JOIN ovbot_crew_assignments a ON a.message=m.id
+      LEFT JOIN ovbot_crew_replies r ON r.message=m.id
+      LEFT JOIN ovbot_crew_references q ON q.message=m.id
+      WHERE m.room=? AND m.id<? AND m.id>? ORDER BY m.id DESC LIMIT 128`)
+      .all(room, before, after).map(row => ({ message: this.visibleMessage(row),
+        sources: row.origins ? JSON.parse(String(row.origins)) as string[] : [] }))
   }
 
   messages(room: string, limit: number, before?: number): CrewMessage[] {
@@ -622,12 +647,12 @@ export class CrewStore {
       })
   }
 
-  search(room: string, query: string, before?: number): CrewMessage[] {
+  search(room: string, query: string, before?: number, offset = 0): CrewMessage[] {
     this.room(room)
     return this.db.prepare(`SELECT m.*, a.message AS viaMain FROM ovbot_crew_messages m
       LEFT JOIN ovbot_crew_assignments a ON a.message=m.id WHERE m.room=? AND m.id<?
-      AND instr(lower(m.text), lower(?)) > 0 ORDER BY m.id DESC LIMIT 24`)
-      .all(room, before ?? Number.MAX_SAFE_INTEGER, query).reverse().map(this.visibleMessage)
+      AND instr(lower(m.text), lower(?)) > 0 ORDER BY m.id DESC LIMIT ? OFFSET ?`)
+      .all(room, before ?? Number.MAX_SAFE_INTEGER, query, searchPageSize, offset).reverse().map(this.visibleMessage)
   }
 
   recent(limit?: number): (CrewMessage & { unread: boolean })[] {
@@ -650,6 +675,7 @@ export class CrewStore {
     this.state.write(() => {
       this.room(room)
       check(this.db.prepare('DELETE FROM ovbot_crew_messages WHERE room=? AND id=?').run(room, positive(id)).changes)
+      this.invalidateContext(room)
     })
   }
 

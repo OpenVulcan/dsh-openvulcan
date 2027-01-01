@@ -1,4 +1,5 @@
 import { consumeEscape } from '../window-state.js'
+import { ContextWindow } from './model-picker.js'
 
 export function createCrew({ ctx, visitSession, visitSkills, React, h, t, date, Markdown, createReplyText, Problem, useView, useAction, useRoomRead, useDraft, discardDraft, call, avatars, createComposerMenus,
   openCrew, openCoBot, openHub, openWorkflows, createCrewForms, crewTargets, createMentions, hasFileMention, explain }) {
@@ -937,6 +938,7 @@ export function createCrew({ ctx, visitSession, visitSkills, React, h, t, date, 
   const { AddMenu, ModelMenu, useImages, MessageImages, QueuedMessage } = createComposerMenus({ React, h, t, icon, useView, crew: true })
   function BotModel({ room, data, disabled, field, run }) {
     return h(ModelMenu, { field, model: room.model, inherited: data.defaultModel, ceiling: data.modelCeiling, bot: true, disabled: disabled || data.running,
+      session: data.contexts?.find(row => row.bot === room.id)?.session,
       onModel: choice => run(() => request('saveBot', { bot: { id: room.id, model: choice || null } })) })
   }
 
@@ -1027,6 +1029,7 @@ export function createCrew({ ctx, visitSession, visitSkills, React, h, t, date, 
         h('div', { className: 'ov-bot-compose-bar' },
           media.input, h(AddMenu, { disabled, group, onFiles: picker.toggle, onImage: media.choose }),
           !group && h('span', { className: 'ov-bot-compose-hint', 'aria-hidden': true }, t('composerNewline')),
+          !announceOnly && h(ContextWindow, { rows: data.contexts, targets }),
           !group && h(BotModel, { room, data, disabled, field, run }),
           group && h('label', { className: 'ov-bot-crew-check', title: label('announcement') },
             h('input', { type: 'checkbox', name: 'announceOnly', disabled, checked: announceOnly,

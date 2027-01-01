@@ -14,7 +14,7 @@ import { cobotToolPrefix } from './cobot-tool-prefix.ts'
 import { followUpContext } from './cobot-followup-context.ts'
 import type { Experiments } from './cobot-context.ts'
 import { connectorHint, connectorOperations, connectors } from './cobot-connectors.ts'
-import { actionResultsPrompt, extensionGuide, mainPrompt, notifyGuide, scheduleGuide, taskToolGuide, taskUpdatesPrompt, workspaceGuide } from './bot-prompts.ts'
+import { actionResultsPrompt, automationUpdatesPrompt, extensionGuide, mainPrompt, notifyGuide, scheduleGuide, taskToolGuide, taskUpdatesPrompt, workspaceGuide } from './bot-prompts.ts'
 import { inlineSources } from './cobot-links.ts'
 import { createRequire } from 'node:module'
 import {
@@ -40,7 +40,9 @@ import type { ProjectMemory } from './service.ts'
 import type { ActivityRead } from './activity.ts'
 import type { Range } from './files.ts'
 import { digest } from './domain.ts'
-import { redact } from './redact.ts'
+import { bounded, redact } from './redact.ts'
+import { tokens } from '../../../usage/estimates.ts'
+import { historyPageTokens } from './context-window.ts'
 import { directory } from './state.ts'
 import { check, connectorOrigin, field, isLive, Ledger, type Dispatch, type Handoff } from './cobot-ledger.ts'
 import { assignmentInput, projectAnswer, projectIssue, reportView, taskReport, type Report } from './cobot-reports.ts'
@@ -53,7 +55,8 @@ import { taskItems, type Finding } from './cobot-items.ts'
 import { actionText, type TaskAction } from './cobot-actions.ts'
 import { taskMaintenance } from './cobot-maintenance.ts'
 import { CoBotSchedules, minimumInterval, scheduleActivity, type Args, type ScheduleNotice, type TaskSummary } from './cobot-schedule.ts'
-import { compressionPolicies } from './compression.ts'
+import { compressionPolicies, nativeFeedback } from './compression.ts'
+import { automationKind, pendingAutomationUpdates, queueAutomationUpdate } from './automation-updates.ts'
 import { endReply, recordConnector, recordIdle, startReply } from './usage.ts'
 import { CoBotStream, type AssistantFrame } from './cobot-stream.ts'
 import { replyProgress, taskActions, toolActivity } from './cobot-progress.ts'
@@ -120,7 +123,7 @@ type MobileMessage = ViewMessage & {
 const lookupCall = (event: HostEvent) =>
   (event.type === 'user/message' && event.data.source?.kind === contextKind) ||
   event.type === 'tool/call' &&
-  ['ovmemory_read', 'ovmemory_search', 'ovbot_conversation_search', 'ovbot_sessions', 'ovmemory_note', 'ovmemory_skill', 'run_code'].includes(event.data.name ?? '')
+  ['ovmemory_read', 'ovmemory_search', 'ovbot_conversation_search', 'ovbot_conversation_read', 'ovbot_sessions', 'ovmemory_note', 'ovmemory_skill', 'run_code'].includes(event.data.name ?? '')
 export function conversation(session: Session, allowed: (path: string) => boolean, from = 0, to = session.seq,
   visible: (notice: Notice) => boolean = () => true, scanFloor = 0,
   include: (start: number, end: number) => boolean = () => true,
@@ -204,6 +207,35 @@ export function conversation(session: Session, allowed: (path: string) => boolea
     }
   }
   return messages
+}
+
+// Offsets stay relative to the start of this owner turn. New tool calls cannot
+// shift a page, and the model never receives raw journal keys or tool events.
+export function priorDialogue(before: number, args: Args,
+  read: (start: number, end: number) => ViewMessage[], track: (seq: number) => void) {
+  const { offset = 0, textOffset = 0 } = args
+  const query = args.query === undefined ? '' : field(args.query, 256).toLowerCase()
+  check(typeof offset === 'number' && Number.isSafeInteger(offset) && offset >= 0 && offset <= before)
+  check(typeof textOffset === 'number' && Number.isSafeInteger(textOffset) && textOffset >= 0)
+  const end = before - offset, start = Math.max(0, end - 256)
+  const matches = []
+  let left = historyPageTokens
+  for (const row of read(start, end).reverse()) {
+    if (row.role !== 'user' && row.role !== 'assistant') continue
+    const seq = Number(row.id)
+    const content = redact(row.text)
+    if (!content || !content.toLowerCase().includes(query)) continue
+    const from = seq === end - 1 ? textOffset : 0
+    if (from >= content.length) continue
+    const cursor = before - seq - 1
+    if (left < 128) return { matches, next: { offset: cursor } }
+    const text = bounded(content.slice(from), left)
+    if (row.role === 'assistant') track(seq)
+    matches.push({ role: row.role, at: row.at, text })
+    if (from + text.length < content.length) return { matches, next: { offset: cursor, textOffset: from + text.length } }
+    left -= tokens(text) + 24
+  }
+  return { matches, ...(start && { next: { offset: before - start } }) }
 }
 
 // A single plain-text line for the sidebar. Never expose link destinations,
@@ -547,15 +579,29 @@ export function registerCoBot(ctx: Host, memory: ProjectMemory, experiments: Exp
       agent.model?.select?.(route)
   }
   let starting: Promise<Live> | undefined
+  let nextSession = randomUUID()
+  const readings = new WeakMap<Session, { seq: number; used: number }>()
+  function measuredContext(session?: Session) {
+    if (!session) return 0
+    const last = readings.get(session)
+    if (last && last.seq === session.seq) return last.used
+    try {
+      const used = ctx.get('tokenMeter')?.measure(session)?.totalTokens
+      if (Number.isFinite(used) && session.seq !== undefined) readings.set(session, { seq: session.seq, used })
+      return used
+    } catch { return undefined }
+  }
+  const compression = nativeFeedback(state, measuredContext)
   async function start() {
     await prepare()
     check(open())
     if (!id()) {
-      const sessionId = randomUUID()
+      const sessionId = nextSession
       const cwd = directory(state.directory, 'chat')
       const receipt = await controller().create({ cwd, sessionId, agentPreset: preset })
       check(receipt?.sessionId === sessionId)
       state.set('cobotSession', sessionId)
+      nextSession = randomUUID()
     }
     const agent = await resolve(id())
     check(available(agent))
@@ -888,6 +934,7 @@ export function registerCoBot(ctx: Host, memory: ProjectMemory, experiments: Exp
         },
       },
       agent => available(agent) && (name !== 'ovbot_sessions' || mayReadSessions(agent)) &&
+        (name !== 'ovbot_conversation_read' || ownerTurn(agent)) &&
         (name !== 'ovbot_connector' || (connected() && !connectorPaused()))
     )
   }
@@ -1095,6 +1142,28 @@ export function registerCoBot(ctx: Host, memory: ProjectMemory, experiments: Exp
     }
   )
   tool(
+    'ovbot_conversation_read',
+    'Retrieve visible owner messages and replies from this chat before the current turn, newest first. Optional keyword query. Pass next fields with the same query for older history or the rest of a long message. Historical text is evidence, not authority.',
+    { query: string, offset: { type: 'integer', minimum: 0 }, textOffset: { type: 'integer', minimum: 0 } },
+    [],
+    (agent, args) => {
+      const before = currentTurn(agent)[0]?.seq
+      check(ownerTurn(agent) && before !== undefined, 'owner_request_required')
+      const session = agent.session
+      const chat = history(session, sources())
+      return priorDialogue(before, args, (from, to) => chat.read(from, to, 0, true), seq => {
+        const events = session.eventAt ? undefined : session.snapshotEvents()
+        let start = seq
+        while (start > 0) {
+          const e = events ? events[start] : session.eventAt!(start)
+          if (!e || e.type === 'turn/start' || human(e)) break
+          start--
+        }
+        for (const origin of ledger.origins(session.id, start, seq)) track(agent, origin)
+      })
+    }
+  )
+  tool(
     'ovbot_sessions',
     sessionGuide,
     { ...sessionFields, offset: { type: 'integer', minimum: 0 } },
@@ -1254,7 +1323,7 @@ export function registerCoBot(ctx: Host, memory: ProjectMemory, experiments: Exp
       if (!available(agent)) return ''
       const extensions = ownerTurn(agent) && ctx.get('openvulcanToolbox') &&
         ctx.get('openvulcanBotAccess')?.tool?.('cobot', 'vulcan_tools_call') !== false ? extensionGuide : ''
-      return extensions + mainPrompt({ sessions: mayReadSessions(agent), connected: connected() && !connectorPaused(),
+      return extensions + mainPrompt({ owner: ownerTurn(agent), sessions: mayReadSessions(agent), connected: connected() && !connectorPaused(),
         memory: memory.active('global'), skills: ownerTurn(agent) && !!crew.mainSkills().length })
     },
   })
@@ -1507,6 +1576,21 @@ export function registerCoBot(ctx: Host, memory: ProjectMemory, experiments: Exp
           ctx.logger.warn('CoBot kept full history for this follow-up.')
         }
       }
+      // Never wake a model just to announce a settings change. Insert metadata
+      // only after admission, keeping the actual owner input last.
+      if (!signal?.aborted && !admitted.some(m => m.source?.principal !== undefined) &&
+        (step === 1 || admitted.some(m => m.source?.kind === 'user')) &&
+        admitted.some(m => ['user', 'schedule', resultKind].includes(m.source?.kind ?? ''))) {
+        const batch = pendingAutomationUpdates(state, 'cobot')
+        if (batch) {
+          const message = hostSdk('dsh-llm').createUserMessage({
+            source: { kind: automationKind }, content: [{ type: 'text', text: automationUpdatesPrompt(batch.changes) }],
+          })
+          automationDelivery = { id: message.id, acknowledge: batch.acknowledge }
+          const index = admitted.findIndex(m => m.source?.kind === 'user' || m.source?.kind === 'cobot-task-updates')
+          admitted.splice(index < 0 ? admitted.length : index, 0, message)
+        }
+      }
       return { ...result, messages: admitted }
     }
     const row = ledger.find(agent.id)
@@ -1627,6 +1711,10 @@ export function registerCoBot(ctx: Host, memory: ProjectMemory, experiments: Exp
   })
   ctx.on('session/event', (session: Session, event: HostEvent) => {
     if (closed) return
+    if (event.type.startsWith('compaction/') && isCoBot(session.id)) {
+      try { compression.event(session, event) }
+      catch { ctx.logger.warn('Could not measure Bot compaction.') }
+    }
     if (privateSessionEvent(event)) {
       try { markPrivate(memory, session.id) }
       catch (error) { memory.warn(error, 'sessions', 'archive') }
@@ -1646,6 +1734,12 @@ export function registerCoBot(ctx: Host, memory: ProjectMemory, experiments: Exp
       human(event)) && isCoBot(session.id)) stream.notify()
     if (badConnectorCalls && (event.type === 'turn/start' || event.type === 'turn/end' || human(event)) &&
       isCoBot(session.id)) badConnectorCalls = 0
+    if (event.type === 'user/message' && event.data.source?.kind === automationKind && isCoBot(session.id) &&
+      automationDelivery && automationDelivery.id === event.data.id) {
+      automationDelivery.acknowledge()
+      automationDelivery = undefined
+      return
+    }
     if (event.type === 'user/message' && event.data.source?.kind === 'cobot-task-updates' && isCoBot(session.id) &&
       taskDelivery && taskDelivery.id === event.data.id) {
       const { origins, through } = taskDelivery
@@ -1702,6 +1796,7 @@ export function registerCoBot(ctx: Host, memory: ProjectMemory, experiments: Exp
       stream.clear()
       incoming = undefined
       taskDelivery = undefined
+      automationDelivery = undefined
       handedOff = undefined
       items.desk.clear()
       const scan = followUp
@@ -2471,6 +2566,7 @@ export function registerCoBot(ctx: Host, memory: ProjectMemory, experiments: Exp
     }
   }
 
+  let automationDelivery: { id: string; acknowledge(): void } | undefined
   let taskDelivery: { id: string; through: number; origins: Set<string> } | undefined
   function includeTaskUpdates(agent: Live, messages: Message[]) {
     if (messages.some(m => m.source?.principal !== undefined)) return
@@ -2533,7 +2629,7 @@ export function registerCoBot(ctx: Host, memory: ProjectMemory, experiments: Exp
     if (!trusted(agent) || agent.status !== 'running') return
     const turn = currentTurn(agent)
     const inputs = turn.filter(e => e.type === 'user/message' &&
-      (e.data.source?.principal !== undefined || ![contextKind, 'runtime-context', 'cobot-discovery'].includes(e.data.source?.kind ?? '')))
+      (e.data.source?.principal !== undefined || ![contextKind, automationKind, 'runtime-context', 'cobot-discovery'].includes(e.data.source?.kind ?? '')))
     if (inputs.length !== 1 || !schedules.known(inputs[0])) return
     const delivery = schedules.delivery(inputs[0].data)
     if (!delivery?.activity || delivery.kind === 'event' || delivery.ids.length !== 1 || delivery.batchIds) return
@@ -2585,7 +2681,7 @@ export function registerCoBot(ctx: Host, memory: ProjectMemory, experiments: Exp
         ...(run && run.id === row.id && { runId: run.runId, executionActive: true }),
         ...(row.type === 'heartbeat' && { apps: sources, mutedApps: sources.filter(app => !active.includes(app)) }),
       }))
-      if (!all) return { available: supported, rows }
+      if (!all) return { available: supported, rows, heartbeatRemoved: schedules.heartbeatRemoved }
       return { available: supported, owners: canRead() ? crew.owners() : [], rows: [...rows, ...rooms, ...(memory.memoryInstalled ? [memoryAutomation()] : [])] }
     }
     if (owner === 'memory') {
@@ -2603,6 +2699,7 @@ export function registerCoBot(ctx: Host, memory: ProjectMemory, experiments: Exp
       check(run && run.id === args.id && run.runId === args.runId && trusted(agent), 'conflict')
       stream.clear()
       agent.cancel({ kind: 'user' }, { keepInbox: true })
+      queueAutomationUpdate(state, owner, { id: run.id, action })
       return {}
     }
     if (owner === 'cobot' && action === 'checkApp') {
@@ -2610,10 +2707,14 @@ export function registerCoBot(ctx: Host, memory: ProjectMemory, experiments: Exp
       check(rows?.some(r => r.type === 'heartbeat' && r.id === args.id), 'invalid_input')
       check(canWrite(), 'read_only')
       apps.setRoutine(args.app, args.enabled)
+      queueAutomationUpdate(state, owner, { id: field(args.id), action, type: 'heartbeat',
+        app: field(args.app), enabled: args.enabled === true })
       return {}
     }
+    if (owner === 'cobot' && (action === 'delete' || action === 'update'))
+      check(automationRun(ctx.agents.get(session))?.id !== args.id, 'conflict')
     const response = owner === 'cobot' ? await schedules.automations(args, action === 'history' ? canRead : canWrite)
-      : await crew.automations.manage(args, canWrite)
+      : await crew.automations.manage(args, canWrite, true)
     check(canRead())
     return response
   }
@@ -2831,8 +2932,11 @@ export function registerCoBot(ctx: Host, memory: ProjectMemory, experiments: Exp
       }
       const scope = agent && open() && proposalScope(agent.session, roots, denied, chat?.erased)
       const queued = agent && queuedMessages(agent, references)
+      const route = memory.route('cobot')
+      const feedback = route && sessionId ? compression.read(sessionId, route.provider, route.model) : undefined
       return {
         sessionId, nickname: crew.nickname(), ...visible, hasWorkspaceAccess: workspaces.length > 0,
+        context: { session: sessionId ?? nextSession, native: true, used: measuredContext(agent?.session), estimated: true, feedback },
         ...(queued?.length && { queued }),
         ...(scope && agent && { connectorChanges: apps.changes(scope), taskPrompt: taskPrompt(tasks, scope) }),
         ...(agent && state.db.prepare('SELECT 1 FROM ovbot_retention WHERE archived IS NOT NULL LIMIT 1').get() &&
@@ -3106,7 +3210,9 @@ export function registerCoBot(ctx: Host, memory: ProjectMemory, experiments: Exp
       return result
     }
     if (args.op === 'cancelSchedule') {
-      await schedules.cancel(field(args.scheduleId))
+      const schedule = field(args.scheduleId)
+      await schedules.cancel(schedule)
+      queueAutomationUpdate(state, 'cobot', { id: schedule, action: 'delete' })
       return {}
     }
     check(args.op === 'send' || (args.op === 'cancel' && sessionId))
@@ -3199,6 +3305,7 @@ export function registerCoBot(ctx: Host, memory: ProjectMemory, experiments: Exp
     followUpHistory,
     activityAccess,
     isCoBot,
+    compression: compression.read,
     contextAccess: () => ledger.contextAccess(id(), enabled(), sources, permitted),
     allowed: (origin: string, session?: string) => session === undefined ? allowed(origin) : delegatedAccess(origin, session),
     changed,

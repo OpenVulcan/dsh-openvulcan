@@ -96,6 +96,7 @@ export interface Session {
   readonly seq?: number
   surface?: { nodes: readonly number[] }
   requestHeader?(): { config: { provider: string; model: string } } | undefined
+  requestContext?(): { provider: string; model: string; contextWindow?: number } | undefined
   eventAt?(seq: number): HostEvent | undefined
   append?(type: 'user/message', message: unknown, intent: Replacement): unknown
   append?(batch: SurfaceEdit[]): unknown
