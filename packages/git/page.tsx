@@ -1,4 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { EnvironmentTotals, ReviewNotice } from './review.tsx'
+import type { Sidebar } from './review.tsx'
 import {
   feature,
   commitLimit,
@@ -10,13 +12,11 @@ import {
   type Preview,
 } from './contracts.ts'
 import { gitLocales, type Text, type TextKey } from './locales.ts'
-import { api, useUpdates } from './updates.ts'
+import { api, bindDesktopUpdates, useUpdates } from './updates.ts'
 import { GitGraph } from './graph.tsx'
 import { Options } from './options.tsx'
 import styles from './git.css'
 
-type Target = { sessionId: string; occurrence?: { commands: { refresh?: () => void } } }
-type Sidebar = { focusedTarget: (node: Element) => Target | undefined; isTargetCurrent: (target: Target) => boolean }
 interface Menus {
   register(item: {
     id: string
@@ -43,18 +43,17 @@ export interface GitClient {
   sidebarRight: Sidebar
   slots: {
     inject(name: string, register: () => unknown): unknown
-    register(row: object, component: typeof GitButton | typeof ReviewShortcut | typeof BranchIcon): unknown
+    register(
+      row: object,
+      component: typeof GitButton | typeof ReviewNotice | typeof ReviewShortcut | typeof BranchIcon,
+    ): unknown
   }
   effect(register: () => () => void): void
   locale: { register(name: string, locales: typeof gitLocales): () => void; bind(name: string): Text }
 }
 type Props = {
-  menus?: Menus
-  sidebar?: Sidebar
   sessionId: string
   t: Text
-  target?: { sessionId: string; source: { kind: string } }
-  form?: string
 }
 type Command = Omit<Query, 'sessionId' | 'repo' | 'version'>
 type Tab = 'changes' | 'history' | 'branches'
@@ -86,8 +85,7 @@ function BranchIcon() {
     </svg>
   )
 }
-function GitButton({ sessionId, target, form, t, sidebar, menus }: Props) {
-  const anchor = useRef<HTMLButtonElement>(null)
+function GitButton({ sessionId: id, t, menus }: Props & { menus: Menus }) {
   const [phase, setPhase] = useState<Phase>('waiting')
   const [open, setOpen] = useState(false)
   useEffect(() => {
@@ -109,10 +107,8 @@ function GitButton({ sessionId, target, form, t, sidebar, menus }: Props) {
       clearTimeout(timer)
     }
   }, [])
-  const id = target?.sessionId ?? sessionId
-  const [limited, setLimited] = useState(false)
   useEffect(() => {
-    if (!menus || !id) return
+    if (!id) return
     // DSH focuses the native ellipsis before resolving its shared directory menu.
     // 分支和普通目录共用菜单，只向分支行的原生更多按钮提供操作。
     return menus.register({
@@ -130,46 +126,11 @@ function GitButton({ sessionId, target, form, t, sidebar, menus }: Props) {
       },
     })
   }, [menus, id, t])
-  useUpdates(
-    id,
-    0,
-    Boolean(menus && id && phase === 'active' && !open),
-    undefined,
-    (next) => setLimited(!!next.limited),
-    'summary',
-  )
-  useUpdates(
-    id,
-    0,
-    Boolean(id && phase === 'active' && target?.source.kind === 'local' && form === 'bar'),
-    undefined,
-    (next, previous) => {
-      if (!anchor.current || !sidebar || (previous?.work === next.revision.work && previous.id === next.revision.id))
-        return
-      const tab = sidebar.focusedTarget(anchor.current)
-      if (tab?.sessionId === id && sidebar.isTargetCurrent(tab)) tab.occurrence?.commands.refresh?.()
-    },
-  )
-  if (!id || (target && target.source.kind !== 'local')) return null
+  if (!id) return null
   return (
     <>
       <style>{styles}</style>
-      {menus && limited && <small className="ovg-limited">{t('limited')}</small>}
-      {!menus && (
-        <button
-          ref={anchor}
-          className="ovg-open"
-          type="button"
-          data-ov-git={phase}
-          onClick={() => setOpen(true)}
-          title={t(phase)}
-          aria-haspopup="dialog"
-        >
-          <BranchIcon />
-          {t('git')}
-          {phase !== 'active' ? ' ·' : ''}
-        </button>
-      )}
+      <EnvironmentTotals key={id} id={id} active={phase === 'active' && !open} t={t} />
       {open && <Panel key={id} phase={phase} sessionId={id} t={t} close={() => setOpen(false)} />}
     </>
   )
@@ -237,12 +198,15 @@ function Panel({ phase, sessionId, t, close }: Props & { phase: Phase; close(): 
         if (cmd.action === 'create') setName('')
       }
       if (!repositories.length) setRepositories(await call<string[]>({ action: 'repositories' }, signal))
-      const current = await call<Status>({ action: 'status', force: cmd.force }, signal)
+      const current = await call<Status>(
+        { action: 'status', force: cmd.force, ...(auto && diff && { path: diff.title, since: status?.revision }) },
+        signal,
+      )
       signal.throwIfAborted()
       setStatus(current)
       setRepositories(current.repositories)
       setTab(view)
-      if (auto && diff) {
+      if (auto && diff && !current.previewUnchanged) {
         const row = current.changes.find((c) => c.path === diff.title)
         if (!row || (diff.index ? row.index : row.work) === '.' || row.work === '?') setDiff(undefined)
         else {
@@ -257,7 +221,10 @@ function Panel({ phase, sessionId, t, close }: Props & { phase: Phase; close(): 
       if (view === 'history' && cmd.force) refreshGraph((value) => value + 1)
       if (
         view === 'branches' &&
-        (!auto || current.revision.id !== status?.revision.id || current.revision.refs !== status?.revision.refs)
+        (!auto ||
+          current.revision.id !== status?.revision.id ||
+          current.revision.refs !== status?.revision.refs ||
+          current.revision.sweep !== status?.revision.sweep)
       ) {
         setBranches([])
         setBranches(await call<string[]>({ action: 'branches' }, signal))
@@ -289,11 +256,20 @@ function Panel({ phase, sessionId, t, close }: Props & { phase: Phase; close(): 
     Boolean(status && phase === 'active' && !busy && !error && !confirm && !preview && !options),
     status?.revision,
     (next, previous) => {
-      if (previous?.work === next.revision.work && previous.id === next.revision.id) {
+      if (
+        previous?.work === next.revision.work &&
+        previous.id === next.revision.id &&
+        previous.sweep === next.revision.sweep
+      ) {
         setStatus((current) => (current ? { ...current, ...next } : current))
         return
       }
-      if (tab !== 'changes' && previous?.id === next.revision.id && previous.head === next.revision.head) {
+      if (
+        tab !== 'changes' &&
+        previous?.id === next.revision.id &&
+        previous.head === next.revision.head &&
+        previous.sweep === next.revision.sweep
+      ) {
         setStatus((current) => (current ? { ...current, ...next } : current))
         return
       }
@@ -540,6 +516,7 @@ export function mountGit(ctx: GitClient) {
   ctx.inject(['sidebarRightTabs', 'contextMenus'], mountEntries)
 }
 function mountEntries(ctx: GitClient) {
+  ctx.effect(bindDesktopUpdates)
   ctx.effect(() => ctx.locale.register(feature, gitLocales))
   const t = ctx.locale.bind(feature)
   ctx.slots.inject('contextMenu.icon', () => ctx.slots.register({ name: 'contextMenu.icon', key: feature }, BranchIcon))
@@ -554,7 +531,7 @@ function mountEntries(ctx: GitClient) {
   ctx.slots.inject(toolbar, function* () {
     yield ctx.slots.register(
       { name: toolbar, id: feature, order: 31, inject: () => ({ t, sidebar: ctx.sidebarRight }) },
-      GitButton,
+      ReviewNotice,
     )
     if (ctx.sidebarRightTabs.get('forge-changes')?.guide?.length) return
     const id = feature + '-review'

@@ -1,10 +1,55 @@
+import { fitsCommand, touches } from './paths.ts'
+import type { ChangeTotals } from './contracts.ts'
 import { lstat, open, realpath } from 'node:fs/promises'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 
 export type LineCount = { path: string; additions: number; deletions: number; binary: boolean }
-export type LineSummary = { local: { base: string; files: LineCount[] }; limited: boolean }
+export type LineSummary = {
+  local: { base: string; files: LineCount[] }
+  limited: boolean
+  untracked?: Untracked
+  baseCommit?: string | null
+  renames?: [string, string][]
+}
+export function lineTotals({ local, untracked, limited }: LineSummary): ChangeTotals {
+  let additions = 0,
+    deletions = 0
+  let count = 0
+  for (const group of [local.files, untracked?.files ?? []])
+    for (const file of group) {
+      additions += file.additions
+      deletions += file.deletions
+      count++
+    }
+  return { base: local.base, count, additions, deletions, limited }
+}
+// Git suppresses rename detection if only one side of a move is selected.
+// Include both endpoints to make scoped numstat agree with a complete read.
+// Git 单独查询重命名的一端会按增删文件统计，增量读取时同时包含两端。
+export function renamePairs(stdout: string) {
+  const rows = stdout.split('\0'),
+    pairs: [string, string][] = []
+  for (let i = 0; i < rows.length; i++) {
+    if (/^(?:-|\d+)\t(?:-|\d+)\t$/.test(rows[i]!) && rows[i + 1] && rows[i + 2]) {
+      pairs.push([rows[i + 1]!, rows[i + 2]!])
+      i += 2
+    }
+  }
+  return pairs
+}
+export function expandRenames(paths: string[], pairs: [string, string][]) {
+  const expanded = new Set(paths)
+  for (const [from, to] of pairs)
+    if (touches(paths, from) || touches(paths, to)) {
+      expanded.add(from)
+      expanded.add(to)
+    }
+  const result = [...expanded]
+  return fitsCommand(result) ? result : undefined
+}
 const newFileLimit = 100
 const newFileBytes = 2 * 1024 * 1024
+type Untracked = { files: LineCount[]; skipped: string[]; overflow: boolean; limited: boolean }
 type Known = { signature: string; count: LineCount }
 
 // The native review reads full patches. For its badge keep only counts and
@@ -12,25 +57,35 @@ type Known = { signature: string; count: LineCount }
 // 原生审查页按需读取补丁。环境行只缓存行数，单批新文件共用读取预算。
 export class NewFileCounts {
   private known = new Map<string, Known>()
-  async read(root: string, listing: string, decode: (bytes: Uint8Array) => string | undefined, signal: AbortSignal) {
+  async read(
+    root: string,
+    listing: string,
+    decode: (bytes: Uint8Array) => string | undefined,
+    signal: AbortSignal,
+    paths?: string[],
+    previous?: Untracked,
+  ): Promise<Untracked> {
     signal.throwIfAborted()
     if (listing) root = await realpath(root)
     const next = new Map<string, Known>()
+    if (paths) for (const [path, value] of this.known) if (!touches(paths, path)) next.set(path, value)
     let remaining = newFileBytes
-    let limited = false
-    const files: LineCount[] = []
-    for (let start = 0, count = 0; start < listing.length;) {
+    const files = paths && previous ? previous.files.filter((file) => !touches(paths, file.path)) : []
+    const skipped = paths && previous ? previous.skipped.filter((path) => !touches(paths, path)) : []
+    let overflow = !!(paths && previous?.overflow)
+    const retained = new Set([...files.map((file) => file.path), ...skipped])
+    for (let start = 0, count = retained.size; start < listing.length;) {
       signal.throwIfAborted()
       const end = listing.indexOf('\0', start)
       if (end < 0) {
-        limited = true
+        overflow = true
         break
       }
       const path = listing.slice(start, end)
       start = end + 1
       if (!path || path.endsWith('/')) continue
       if (++count > newFileLimit) {
-        limited = true
+        overflow = true
         break
       }
       try {
@@ -50,7 +105,7 @@ export class NewFileCounts {
           // Match DSH's oversized-file placeholder without caching a synthetic line count.
           // 超限文件保留在文件数中，下一批可重新统计行数。
           files.push({ path, additions: 0, deletions: 0, binary: false })
-          limited = true
+          skipped.push(path)
           continue
         }
         const bytes = Buffer.alloc(Number(stat.size))
@@ -81,11 +136,12 @@ export class NewFileCounts {
         files.push(result)
       } catch {
         signal.throwIfAborted()
-        limited = true
+        skipped.push(path)
       }
     }
+    while (next.size > newFileLimit) next.delete(next.keys().next().value!)
     this.known = next
-    return { files, limited }
+    return { files, skipped, overflow, limited: overflow || skipped.length > 0 }
   }
 }
 

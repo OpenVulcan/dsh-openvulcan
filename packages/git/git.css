@@ -1,9 +1,4 @@
-.ovg-open {
-  display:inline-flex; align-items:center; gap:7px; border:0; background:transparent; padding:4px 6px;
-  font:var(--dsw-font-xxs-12, 12px/18px sans-serif); color:var(--vk-ink,var(--dsw-alias-label-primary)); cursor:pointer; white-space:nowrap;
-}
 .ovg-limited {margin-inline-start:24px; font:var(--dsw-font-xxs-12, 12px/18px sans-serif); color:var(--vk-ink-2,var(--dsw-alias-label-secondary))}
-.ovg-open:hover {color:var(--vk-signal,var(--dsw-alias-state-business-primary))}
 dialog.ovg {
   --ovg-line:var(--vk-line,var(--dsw-alias-settings-card-stroke));
   --ovg-surface:var(--vk-panel,var(--dsw-alias-bg-layer-2));

@@ -42,10 +42,9 @@ export async function gitHost() {
             args.importer === join(src, 'panel.ts') ? { namespace: 'probe', path: 'badge' } : undefined,
           )
           builder.onLoad({ filter: /^badge$/, namespace: 'probe' }, () => ({
-            // Reinspection (including each tool result) only projects a cached visible-panel measurement.
-            // 工具结果触发的检出检查只投影已有结果，不读取工作树正文。
-            contents:
-              'export function localChanges(ctx, config, session, inspection) { return ctx.openvulcanGit.localChanges(session, inspection.checkout) }',
+            // DSH includes state.local in its patch read key. Keep changing counts on the separate summary channel.
+            // DSH 会把 state.local 当成重读差异的依据，增删行数通过独立的摘要请求显示。
+            contents: 'export function localChanges() { return null }',
           }))
           builder.onLoad({ filter: /[\\/]local-diff\.ts$/ }, async (args) => {
             if (args.path !== join(src, 'local-diff.ts')) return

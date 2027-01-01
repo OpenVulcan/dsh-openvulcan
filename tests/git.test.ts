@@ -6,12 +6,22 @@ import { mkdtemp, writeFile, rm, rename } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { setTimeout as pause } from 'node:timers/promises'
-import { LineSummaries, NewFileCounts } from '../packages/git/summary.ts'
+import { PathJournal, maxPaths, reconcileMs } from '../packages/git/paths.ts'
+import { LineSummaries, NewFileCounts, expandRenames, renamePairs, lineTotals } from '../packages/git/summary.ts'
 import { layoutGraph } from '../packages/git/graph-layout.ts'
 import { Monitor } from '../packages/git/monitor.ts'
 import { GitPreferences } from '../packages/git/preferences.ts'
 import { syncDefaults, pageSize } from '../packages/git/contracts.ts'
-import { fetchUpstream, history, metadata, operate, preview, status, type Git } from '../packages/git/repository.ts'
+import {
+  WorktreeStatus,
+  fetchUpstream,
+  history,
+  metadata,
+  operate,
+  preview,
+  status,
+  type Git,
+} from '../packages/git/repository.ts'
 import { official, type Query } from '../packages/git/contracts.ts'
 import { RefreshGate, CheckoutCache, RecentLookups, type Watch } from '../packages/git/cache.ts'
 import { Ownership } from '../packages/git/ownership.ts'
@@ -646,10 +656,135 @@ test('new file summary counts text lines including the last, caches metadata, an
   assert.equal(changed.files.find((f) => f.path === 'big')?.additions, 0)
   assert.equal(changed.files.find((f) => f.path === 'hello.txt')?.additions, 3)
   assert.equal(reads, 5)
+  const removed = await files.read(root, '', decode, stop.signal, ['big', '../secret', 'binary'], changed)
+  assert(!removed.limited)
+  assert.deepEqual(
+    removed.files.map((f) => f.path),
+    ['hello.txt', '中文.md', 'empty'],
+  )
+  assert.equal(
+    lineTotals({ local: { base: 'HEAD', files: [] }, limited: removed.limited, untracked: removed }).additions,
+    4,
+  )
   const largeListing = await files.read(root, 'hello.txt\0'.repeat(120), decode, stop.signal)
   assert(largeListing.limited)
   assert.equal(largeListing.files.length, 100)
   assert.equal(reads, 5)
   stop.abort()
   await assert.rejects(files.read(root, listing, decode, stop.signal), { name: 'AbortError' })
+})
+
+test('scoped status matches a fresh Git snapshot for edits, moves, untracked and reverted files', async (t) => {
+  const root = await folder(t)
+  const git = repository(root)
+  const calls: string[][] = []
+  const observe: Git = async (name, args, ...rest) => {
+    calls.push(args)
+    return git(name, args, ...rest)
+  }
+  await git('init', ['init', '-b', 'main'])
+  const special = '[a] 空格.md',
+    untouched = 'a 空格.md'
+  for (const path of [special, untouched]) await writeFile(join(root, path), 'initial\n')
+  await git('add', ['add', '.'])
+  await git('commit', ['commit', '-m', 'test'])
+  await writeFile(join(root, untouched), 'changed\n')
+  const cache = new WorktreeStatus()
+  await cache.read(observe)
+  const check = async (...paths: string[]) => {
+    const start = calls.length
+    const result = await cache.read(observe, paths)
+    assert.deepEqual(result, await status(git))
+    assert.equal(calls.length, start + 1)
+    assert.deepEqual(calls.at(-1)!.slice(-paths.length - 1), ['--', ...paths.map((p) => ':(literal)' + p)])
+  }
+  await writeFile(join(root, special), 'edit\n')
+  await check(special)
+  await writeFile(join(root, special), 'initial\n')
+  await check(special)
+  await rename(join(root, special), join(root, 'moved.md'))
+  await check(special, 'moved.md')
+  await rm(join(root, 'moved.md'))
+  await check('moved.md')
+  await git('add', ['add', '-A'])
+  assert.deepEqual(await cache.read(observe), await status(git))
+  assert(!calls.at(-1)!.includes('--'))
+})
+
+test('journal retains missed revisions, limits stale cursors and expands rename pairs literally', () => {
+  const changes = new PathJournal()
+  changes.record(1, 'a')
+  changes.record(2, 'b')
+  changes.record(3, 'a')
+  assert.deepEqual(changes.since(0, 3)?.sort(), ['a', 'b'])
+  assert.deepEqual(changes.since(2, 3), ['a'])
+  changes.record(4, 'docs/.gitignore')
+  changes.record(4, 'ignored')
+  changes.record(5, 'z')
+  assert.equal(changes.since(3, 5), undefined)
+  assert.deepEqual(changes.since(4, 5), ['z'])
+  for (let i = 1; i <= maxPaths; i++) changes.record(i + 5, String(i))
+  assert.equal(changes.since(4, maxPaths + 5), undefined)
+  assert.deepEqual(changes.since(maxPaths + 4, maxPaths + 5), [String(maxPaths)])
+  const moves = renamePairs('2\t1\t\0old/a\0新\t文件\0-\t-\tbinary\0')
+  assert.deepEqual(expandRenames(['新\t文件'], moves), ['新\t文件', 'old/a'])
+  assert.deepEqual(expandRenames(['b'], moves), ['b'])
+  assert.deepEqual(
+    lineTotals({
+      local: { base: 'HEAD', files: [{ path: 'a', additions: 2, deletions: 1, binary: false }] },
+      limited: false,
+    }),
+    { base: 'HEAD', count: 1, additions: 2, deletions: 1, limited: false },
+  )
+})
+
+test('worktree coalesces directory timestamps, isolates pending paths and reconciles without a review event', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const info = {
+    root: 'test',
+    gitDir: 'test/.git',
+    commonDir: 'test/.git',
+    branch: 'main',
+    head: 'a'.repeat(40),
+    remote: '',
+    upstream: null,
+  }
+  const calls: string[][] = []
+  const runner: Git = async (_, args) => {
+    calls.push(args)
+    return { exitCode: 0, stderr: '', stdout: '# branch.oid ' + info.head + '\0# branch.head main\0' }
+  }
+  const monitor = new Monitor(
+    info,
+    () => syncDefaults,
+    () => runner,
+    async () => {},
+    () => {},
+    () => () => {},
+  )
+  t.after(() => monitor.dispose())
+  await monitor.during(async () => {
+    const start = monitor.update.revision
+    await monitor.status()
+    monitor.change('files', 'nested')
+    monitor.written('files', 'nested/file')
+    monitor.change('files', 'later')
+    await monitor.status()
+    assert.deepEqual(calls.at(-1)?.slice(-2), ['--', ':(literal)nested/file'])
+    assert(monitor.unaffected(start, 'other'))
+    assert(!monitor.unaffected(start, 'nested/file'))
+    monitor.written('files', 'later')
+    await monitor.status()
+    assert.deepEqual(calls.at(-1)?.slice(-2), ['--', ':(literal)later'])
+    const before = monitor.update.revision
+    t.mock.timers.tick(reconcileMs)
+    assert.equal(monitor.update.revision.work, before.work)
+    assert.equal(monitor.update.revision.sweep, before.sweep + 1)
+    assert.equal(calls.length, 3)
+    await monitor.status()
+    assert(!calls.at(-1)?.includes('--'))
+    monitor.written('index')
+    await monitor.status()
+    assert(!calls.at(-1)?.includes('--'))
+  })
 })

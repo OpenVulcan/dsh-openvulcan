@@ -12,6 +12,7 @@ export type Status = Update & {
   behind: number
   changes: Change[]
   repositories: string[]
+  previewUnchanged?: boolean
   model?: string
   version: string
 }
@@ -79,5 +80,6 @@ export interface SyncOptions {
 export const syncDefaults: SyncOptions = { refreshSeconds: 5, autoFetch: true, fetchMinutes: 5 }
 export const refreshRange = { min: 1, max: 300 }
 export const fetchRange = { min: 1, max: 1440 }
-export type Revision = { id: string; work: number; refs: number; head: number; warning: number }
-export type Update = { limited?: boolean; revision: Revision; partial: boolean; fetchFailed: boolean }
+export type Revision = { id: string; work: number; refs: number; head: number; warning: number; sweep: number }
+export type ChangeTotals = { count: number; additions: number; deletions: number; base: string; limited: boolean }
+export type Update = { totals?: ChangeTotals; revision: Revision; partial: boolean; fetchFailed: boolean }

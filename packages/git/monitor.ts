@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { LineSummaries, type LineSummary, type NewFileCounts } from './summary.ts'
+import { PathJournal, maxPaths, reconcileMs, touches } from './paths.ts'
 import { RefreshGate } from './cache.ts'
-import { branches, history, status, type Git, type Metadata } from './repository.ts'
+import { branches, history, status, WorktreeStatus, type Git, type Metadata } from './repository.ts'
 import type { Revision, SyncOptions, Update } from './contracts.ts'
 import { watchCheckout, type Kind } from './watch.ts'
 
@@ -15,11 +16,17 @@ type Snapshot = Awaited<ReturnType<typeof status>>
 export class Monitor {
   private gate: RefreshGate
   private pending = new Set<Kind>()
+  private journal = new PathJournal()
+  private batch = new Map<string, boolean>()
+  private rows = new WorktreeStatus()
+  private rowsAt?: Revision
+  private sweepTimer?: NodeJS.Timeout
+  private lastSummary?: { context: string; at: Revision; summary: LineSummary }
   private subscribers = new Set<() => void>()
   private fetchUsers = 0
   private stopWatching: () => void
   private lifetime = new AbortController()
-  private revision: Revision = { id: randomUUID(), work: 0, refs: 0, head: 0, warning: 0 }
+  private revision: Revision = { id: randomUUID(), work: 0, refs: 0, head: 0, warning: 0, sweep: 0 }
   private partial = false
   private fetchFailed = false
   private idle?: NodeJS.Timeout
@@ -48,7 +55,7 @@ export class Monitor {
     )
     this.stopWatching = observe(
       info,
-      (kind) => this.change(kind),
+      (kind, path, renamed) => this.change(kind, path, renamed),
       () => {
         if (!this.partial) {
           this.partial = true
@@ -56,7 +63,23 @@ export class Monitor {
         }
       },
     )
+    this.sweepTimer = setInterval(() => this.reconcile(), reconcileMs)
+    this.sweepTimer.unref()
     this.touch()
+  }
+  private reconcile() {
+    if (!this.users && !this.subscribers.size) return
+    // A periodic reconciliation is not proof of a change. Wake only the lightweight projections.
+    // 周期校对只使摘要和状态缓存失效，本身不构成变更通知。
+    this.revision = { ...this.revision, sweep: this.revision.sweep + 1 }
+    this.snapshot = undefined
+    this.log.clear()
+    this.localBranches = undefined
+    this.wake()
+  }
+  private paths(from: Revision | undefined, to: Revision) {
+    if (!from || this.partial || from.sweep !== to.sweep || from.id !== to.id) return
+    return this.journal.since(from.work, to.work)
   }
   get update(): Update {
     return { revision: this.revision, partial: this.partial, fetchFailed: this.fetchFailed }
@@ -77,19 +100,38 @@ export class Monitor {
       refs: this.revision.refs + Number(refs),
       head: this.revision.head + Number(refs || changes.has('upstream') || changes.has('index')),
     }
+    if (changes.size === 1 && changes.has('files') && this.batch.size <= maxPaths) {
+      // Windows also reports a parent directory timestamp for each child creation.
+      // Keep real directory moves, but do not let timestamps widen a scoped read.
+      // Windows 创建文件时还会上报父目录时间戳。保留真实的目录改名，避免扩大全量读取范围。
+      const paths = [...this.batch.keys()]
+      for (const [path, renamed] of this.batch) {
+        if (!renamed && paths.some((p) => p.startsWith(path + '/'))) continue
+        this.journal.record(this.revision.work, path)
+      }
+    } else this.journal.invalidate(this.revision.work)
+    this.batch.clear()
     this.snapshot = undefined
     if (refs) this.localBranches = undefined
     if (refs || changes.has('upstream')) this.log.clear()
     changes.clear()
     this.wake()
   }
-  change(kind: Kind) {
+  private queue(kind: Kind, path = '', renamed = false) {
+    if (kind === 'files' && this.batch.size <= maxPaths) this.batch.set(path, renamed || !!this.batch.get(path))
     this.pending.add(kind)
+  }
+  change(kind: Kind, path?: string, renamed?: boolean) {
+    this.queue(kind, path, renamed)
     this.gate.schedule()
   }
-  written(kind: Kind) {
-    this.pending.add(kind)
+  written(kind: Kind, path?: string) {
+    this.queue(kind, path)
     this.gate.now()
+  }
+  unaffected(from: Revision | undefined, path: string) {
+    const paths = this.paths(from, this.revision)
+    return !!paths && !touches(paths, path)
   }
   async during<T>(request: () => Promise<T>) {
     this.users++
@@ -114,6 +156,7 @@ export class Monitor {
   async status(force = false) {
     if (force) {
       this.snapshot = undefined
+      this.rowsAt = undefined
       this.localBranches = undefined
       this.log.clear()
     }
@@ -122,7 +165,14 @@ export class Monitor {
     while (!this.snapshot && this.reading) await this.reading.catch(() => {})
     this.lifetime.signal.throwIfAborted()
     if (this.snapshot) return this.snapshot
-    const result = (this.reading = this.snapshot = status(this.git))
+    const at = this.revision
+    const result =
+      (this.reading =
+      this.snapshot =
+        this.rows.read(this.git, force ? undefined : this.paths(this.rowsAt, at)).then((rows) => {
+          this.rowsAt = at
+          return rows
+        }))
     try {
       return await result
     } catch (e) {
@@ -132,8 +182,28 @@ export class Monitor {
       this.reading = undefined
     }
   }
-  summary(key: string, load: (git: Git, files: NewFileCounts, signal: AbortSignal) => Promise<LineSummary>) {
-    return this.summaries.read(key, (files) => load(this.git, files, this.lifetime.signal))
+  summary(
+    context: string,
+    at: Revision,
+    load: (
+      git: Git,
+      files: NewFileCounts,
+      signal: AbortSignal,
+      prior?: { paths: string[]; summary: LineSummary },
+    ) => Promise<LineSummary>,
+  ) {
+    return this.summaries.read(JSON.stringify([context, at.work, at.sweep]), async (files) => {
+      const old = this.lastSummary
+      const paths = old?.context === context && this.paths(old.at, at)
+      const summary = await load(
+        this.git,
+        files,
+        this.lifetime.signal,
+        old && paths ? { paths, summary: old.summary } : undefined,
+      )
+      this.lastSummary = { at, context, summary }
+      return summary
+    })
   }
   async branches() {
     const result = (this.localBranches ??= branches(this.git))
@@ -217,6 +287,7 @@ export class Monitor {
       !since ||
       since.id !== this.revision.id ||
       since.work !== this.revision.work ||
+      since.sweep !== this.revision.sweep ||
       since.warning !== this.revision.warning
     )
       return this.update
@@ -243,6 +314,7 @@ export class Monitor {
     this.lifetime.abort()
     this.fetching?.abort()
     this.gate.cancel()
+    clearInterval(this.sweepTimer)
     clearTimeout(this.idle)
     clearTimeout(this.fetchTimer)
     this.stopWatching()

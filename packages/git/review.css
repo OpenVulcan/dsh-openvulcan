@@ -1,0 +1,17 @@
+.ovg-counts {
+  display:inline-flex; flex:none; gap:8px; font-feature-settings:'case'; font-variant-numeric:tabular-nums;
+}
+.ovg-counts > :first-child {color:var(--dsw-alias-state-success-primary)}
+.ovg-counts > :last-child {color:var(--dsw-alias-state-error-primary)}
+.ovg-review-notice {
+  display:flex; flex:none; align-items:center; justify-content:space-between; gap:8px; padding:5px 12px;
+  font:var(--dsw-font-xxs-12,12px/18px sans-serif); color:var(--vk-ink,var(--dsw-alias-label-primary));
+  border-block-start:1px solid var(--vk-line,var(--dsw-alias-border-l3));
+  background:var(--vk-panel,var(--dsw-alias-bg-layer-2));
+}
+.ovg-review-notice button {
+  padding:3px 10px; flex:none; cursor:pointer; font:inherit; color:var(--vk-signal,var(--dsw-alias-state-business-primary));
+  background:transparent; border:1px solid var(--vk-line,var(--dsw-alias-border-l3)); border-radius:var(--dsw-radius-sm);
+}
+.ovg-review-notice button:hover {background:var(--dsw-alias-interactive-bg-hover)}
+html[data-ov-skin] .ovg-review-notice button {border-radius:0}
