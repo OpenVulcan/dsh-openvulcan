@@ -23,7 +23,13 @@ export async function imageAPI(request, log) {
   assert.equal(request.headers.get('authorization'), 'Bearer ' + fixtureKey)
   const body = await request.json()
   const edit = request.url.endsWith('/edits')
+  const portrait = !edit && body.prompt?.includes('Fixture geometry')
   const wanted = { model, output_format: 'png', prompt: edit ? 'Fixture edit' : 'Fixture', n: 1 }
+  if (portrait) {
+    assert.match(body.prompt, /Matrix Bot|Helper/)
+    assert(!body.prompt.includes('ORDINARY_HISTORY_PROBE'))
+    Object.assign(wanted, {prompt:body.prompt, size:'1024x1024'})
+  }
   if (edit) {
     const [file] = body.images
     assert.match(file.image_url, /^data:image\/(?:webp|png);base64,/)

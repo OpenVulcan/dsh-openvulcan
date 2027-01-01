@@ -4,6 +4,7 @@ import { stepSpeechUnits } from '../packages/media/stepfun.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { Context } from '@deepseek-ai/cordis'
+import { PortraitOutput } from '../packages/media/access.ts'
 import { meter, measurements } from '../packages/media/meter.ts'
 import { mediaRecorder } from '../packages/usage/media.ts'
 import { mediaEstimate, indexMedia, type MediaDetail } from '../packages/usage/media-price.ts'
@@ -236,4 +237,30 @@ test('a failed download can add its missing pixel count once, without changing t
   assert.equal(rows[0]?.time,1000)
   assert.equal(rows[0]?.media?.pixels,1024*1024)
   assert.equal(rows[0]?.cost,.18/7)
+})
+
+test('Bot portrait usage keeps media pricing and owner identity through polling and wire transfer', async t => {
+  const ledger = new UsageLedger()
+  t.after(() => ledger.close())
+  const record = mediaRecorder(ledger, () => assert.fail())
+  const ctx = { get: () => record } as unknown as Context
+  for (const kind of ['botMain', 'botAgent', undefined] as const) {
+    const output = kind && new PortraitOutput(new AbortController().signal, kind)
+    const begin = () => meter(ctx, 'openai', 'alias', 'gpt-image-2.6-sunburst', 'image_gen', undefined, output)
+    const task = 'fixture-' + kind
+    begin()(undefined, { task, status: 'submitted', amounts: {images: 1} })
+    meter(ctx, 'openai', 'alias', 'gpt-image-2.6-sunburst', 'image_gen')({
+      usage: {input_tokens: 2, input_tokens_details: {text_tokens: 2, image_tokens: 0}, output_tokens: 5, total_tokens: 7},
+    }, { task, resume: true, pixels: 1024 ** 2 })
+  }
+  const page = packPage({ cursor: 'abc', blocks: [...ledger.snapshot(new Map()).blocks.values()], failed: 0 })
+  const data = (await receivePages(JSON.parse(JSON.stringify(page)), async () => assert.fail()))()
+  const { rows } = createRater(pricing, undefined, 7)(data.values())
+  assert.equal(rows.length, 3)
+  assert(rows.every(row => row.media?.amounts.images === 1 && row.total === 7 && row.cost))
+  const portraits = rows.filter(row => row.source === 'collaboration')
+  assert.deepEqual(portraits.map(r => r.botKind).sort(), ['botAgent', 'botMain'])
+  assert.equal(new Set(portraits.map(r => r.botRef)).size, 2)
+  assert(portraits.every(r => r.botRef && !r.botRef.includes('fixture')))
+  assert(rows.some(row => row.source === 'media' && !row.botKind && !row.botRef))
 })

@@ -2,7 +2,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Visibility } from '../core/catalog.ts'
 import type { Catalog } from '../model-catalog/runtime.ts'
 import type { Extension } from '../toolbox/index.ts'
-import { mediaAccountChoice, mediaAccountEnabled, mediaDefaults } from './access.ts'
+import { type MediaExecution, mediaAccountChoice, mediaAccountEnabled, mediaDefaults } from './access.ts'
 import { aiSelected } from './selection.ts'
 import { actionFilter } from './list.ts'
 import { applyManifest, localInfo, localRoutes } from './local.ts'
@@ -18,20 +18,37 @@ import { dispatch } from './dispatch.ts'
 import { example, operations, fileTypes, parseManifest } from './manifest.ts'
 
 type Params = Record<string, unknown>
-export function mediaSkills(ctx: Context, catalog: Pick<Catalog, 'info'>, flags: () => Visibility): Extension[] {
-  const enabled = async () => {
-    const routes = await localRoutes(ctx, catalog)
-    const visible = flags()
+export async function enabledMediaRoutes(ctx: Context, catalog: Pick<Catalog, 'info'>, flags: () => Visibility) {
+  const routes = await localRoutes(ctx, catalog)
+  const visible = flags()
+  const control = ctx.get?.('openvulcanControl')
+  const excluded = control?.mediaExcluded.get()
+  const defaults = control?.mediaPreferences.get()
+  return [...routes.filter(r => r.account && aiSelected(r.key, r.rule.action, excluded, defaults)),
+    ...await stepRoutes(ctx, catalog, visible), ...await qwenRoutes(ctx, catalog, visible),
+    ...await rhythmRoutes(ctx, catalog, visible), ...await designRoutes(ctx, catalog, visible)].filter(route => {
+    const choice = mediaAccountChoice(ctx, route.key)
+    return !choice || route.account?.account === choice
+  })
+}
+
+export function runMediaRoute(ctx: Context, flags: () => Visibility, selected: Awaited<ReturnType<typeof enabledMediaRoutes>>[number],
+  params: Params, exec: MediaExecution, check: () => void) {
+  const { key, rule } = selected
+  const choice = mediaAccountChoice(ctx, key)
+  return dispatch(ctx, selected, params, exec, () => {
+    check()
     const control = ctx.get?.('openvulcanControl')
-    const excluded = control?.mediaExcluded.get()
-    const defaults = control?.mediaPreferences.get()
-    return [...routes.filter(r => r.account && aiSelected(r.key, r.rule.action, excluded, defaults)),
-      ...await stepRoutes(ctx, catalog, visible), ...await qwenRoutes(ctx, catalog, visible),
-      ...await rhythmRoutes(ctx, catalog, visible), ...await designRoutes(ctx, catalog, visible)].filter(route => {
-      const choice = mediaAccountChoice(ctx, route.key)
-      return !choice || route.account?.account === choice
-    })
-  }
+    const allowed = key.startsWith('local-media/')
+      ? aiSelected(key, rule.action, control?.mediaExcluded.get(), control?.mediaPreferences.get())
+      : flags()[key] === true
+    if (!allowed || !mediaAccountEnabled(ctx, rule.account) || choice !== mediaAccountChoice(ctx, key) ||
+      (choice && choice !== rule.account)) throw new Error('Media model or account selection changed.')
+  })
+}
+
+export function mediaSkills(ctx: Context, catalog: Pick<Catalog, 'info'>, flags: () => Visibility): Extension[] {
+  const enabled = () => enabledMediaRoutes(ctx, catalog, flags)
   // AI only upserts the requested rows. Deleting a route requires the settings editor.
   // AI 只增改本次指定的条目，删除必须经设置页的清单编辑器。
   async function change(params: Params, save?: () => void) {
@@ -119,17 +136,7 @@ export function mediaSkills(ctx: Context, catalog: Pick<Catalog, 'info'>, flags:
     async run(params, exec, check) {
       const selected = (await enabled()).find(r => r.rule.id === params.id)
       if (!selected) throw new Error('Media route unavailable or disabled.')
-      const { key, rule } = selected
-      const choice = mediaAccountChoice(ctx, key)
-      return dispatch(ctx, selected, params, exec, () => {
-        check()
-        const control = ctx.get?.('openvulcanControl')
-        const allowed = key.startsWith('local-media/')
-          ? aiSelected(key, rule.action, control?.mediaExcluded.get(), control?.mediaPreferences.get())
-          : flags()[key] === true
-        if (!allowed || !mediaAccountEnabled(ctx, rule.account) || choice !== mediaAccountChoice(ctx, key) ||
-          (choice && choice !== rule.account)) throw new Error('Media model or account selection changed.')
-      })
+      return runMediaRoute(ctx, flags, selected, params, exec, check)
     },
   }]
 }

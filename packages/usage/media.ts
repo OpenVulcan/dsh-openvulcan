@@ -1,9 +1,10 @@
+import { botReference } from './bot-reference.ts'
 import type { MediaEvent } from '../media/meter.ts'
 import { digest, type UsageLedger } from './ledger.ts'
 import type { Sample } from './prices.ts'
 
 export function mediaRecorder(ledger: UsageLedger, onFailure: () => void) {
-  return ({ provider, model, time, id, detail, resume }: MediaEvent) => {
+  return ({ provider, model, time, id, detail, resume, botKind }: MediaEvent) => {
     try {
       // Polling, downloading and resuming share the submission. A cleared row stays cleared.
       // 提交、轮询、恢复和下载只计一笔，清除过的记录不因再次轮询恢复。
@@ -24,7 +25,9 @@ export function mediaRecorder(ledger: UsageLedger, onFailure: () => void) {
       const media = { ...detail, ...old?.media, status:detail.status, amounts,
         pixels:detail.pixels ?? old?.media?.pixels, totalTokens:detail.totalTokens ?? old?.media?.totalTokens }
       const { input=0, output=0, read=0 } = amounts
-      const sample: Sample = { source:'media', provider, model, media, time:old?.time ?? time,
+      const owner = old ? old.botKind : botKind
+      const sample: Sample = { source:owner ? 'collaboration' : 'media',
+        ...(owner && { botKind:owner, botRef:old?.botRef ?? botReference(key) }), provider, model, media, time:old?.time ?? time,
         input, output, read, write:0, total:media.totalTokens ?? input+output+read, attempt:media.status !== 'completed' }
       ledger.replace([{ key, previous:previous?.token, revision:digest(JSON.stringify(sample)), records:[sample] }])
     } catch { onFailure() }

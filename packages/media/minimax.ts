@@ -12,10 +12,9 @@ import { sources } from '../accounts/native.ts'
 import { accountRecords, isolated } from '../accounts/store.ts'
 import type { Visibility } from '../core/catalog.ts'
 import type { Catalog, MediaEntry, Provider } from '../model-catalog/runtime.ts'
-import type { Extension } from '../toolbox/index.ts'
 import { object } from '../provider-chatgpt/protocol.ts'
 import { inputLimit } from './input.ts'
-import { imageFiles, mediaAccountChoice, mediaAccountEnabled, preferredMedia } from './access.ts'
+import { type ImageExtension, imageFiles, mediaAccountChoice, mediaAccountEnabled, preferredMedia } from './access.ts'
 
 export type MiniMaxProvider = keyof typeof origins
 export type MiniMaxAction = 'image_gen' | 'video_gen' | 'speech' | 'vision' | 'search' | 'transcribe'
@@ -491,7 +490,7 @@ export function miniMaxExtension(
   catalog: MediaCatalog,
   flags: () => Visibility,
   action: keyof typeof miniMaxTools
-): Extension {
+): ImageExtension {
   const name = miniMaxTools[action]
   const offers = async () => {
     const enabled = flags()
@@ -600,7 +599,7 @@ export function miniMaxExtension(
         select(catalog, flags(), params, action)
         approved()
         exec.signal.throwIfAborted()
-        const record = meter(ctx,provider,result.account,model,action)
+        const record = meter(ctx,provider,result.account,model,action,undefined,exec)
         capture = (raw,info) => record(raw,{ billing:result.billing, ...info })
         return result
       }

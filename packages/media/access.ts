@@ -9,6 +9,7 @@ import type {} from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-plan-mode'
 import type {} from '@deepseek-ai/dsh-sandbox-policy'
 import type {} from '@deepseek-ai/dsh-settings'
+import type { Extension } from '../toolbox/index.ts'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-working-directory'
 
@@ -109,7 +110,30 @@ function components(path: string) {
   return parts
 }
 
-export async function imageFiles(ctx: Context, exec: ToolRunContext, output?: string) {
+// Only the explicit portrait action can construct this sink. No filesystem or reference inputs.
+// 头像设计使用独立内存输出，不能读写会话文件或接收参考图。
+export class PortraitOutput {
+  private data?: Uint8Array
+  constructor(readonly signal: AbortSignal, readonly botKind: 'botMain' | 'botAgent') {}
+  async read(): Promise<never> { throw new Error('Portraits cannot read files.') }
+  async write(bytes: Uint8Array) {
+    this.signal.throwIfAborted()
+    if (this.data) throw new Error('Expected one portrait.')
+    this.data = bytes
+  }
+  bytes() {
+    if (!this.data) throw new Error('Missing portrait.')
+    return this.data
+  }
+}
+
+export type MediaExecution = ToolRunContext | PortraitOutput
+export type ImageExtension = Omit<Extension, 'run'> & {
+  run(params: Record<string, unknown>, exec: MediaExecution, check: () => void): Promise<unknown>
+}
+
+export async function imageFiles(ctx: Context, exec: MediaExecution, output?: string) {
+  if (exec instanceof PortraitOutput) return { read: (_path: string, _limit: number) => exec.read(), write: (data: Uint8Array) => exec.write(data) }
   const { agent, host, signal } = exec
   if (!agent || host !== undefined) throw new Error('Media operations require a local agent session.')
   const { session } = agent

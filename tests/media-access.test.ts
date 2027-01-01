@@ -13,7 +13,9 @@ import { nativeMediaDefaults } from '../packages/media/selection.ts'
 import { seedCatalog } from './seed-catalog.ts'
 import { imageExtension } from '../packages/media/index.ts'
 import type { ImageModel, Provider } from '../packages/model-catalog/runtime.ts'
-import { hasOpenAIKey, imageFiles, openAIKey } from '../packages/media/access.ts'
+import { section } from '../packages/core/catalog.ts'
+import { portraitService } from '../packages/media/portraits.ts'
+import { PortraitOutput, hasOpenAIKey, imageFiles, openAIKey } from '../packages/media/access.ts'
 import { openAIAccountKey, openAIAccounts } from '../packages/media/openai.ts'
 import { sources } from '../packages/accounts/native.ts'
 import { add } from '../packages/accounts/store.ts'
@@ -328,4 +330,60 @@ test('sandbox, cancellation, planning and host selection guard image operations'
   state.active = false
   controller.abort()
   await assert.rejects(run())
+})
+
+test('portrait design honors enabled generators, pinned accounts and metering without a session filesystem', async t => {
+  const { ctx, reads } = native({})
+  const entries = ctx.settings.describe({ redactSecrets: true })
+  Object.assign(ctx.settings, { describe: () => [...entries, { ns: section, value: {} }] })
+  const catalog = seedCatalog()
+  const excluded: Record<string, boolean> = {}
+  const choices: Record<string, string> = {}
+  const control = {
+    modelAccounts: { get: () => ({}) }, additionalModels: { get: () => ({}) },
+    mediaAccountChoices: { get: () => choices }, mediaPreferences: { get: () => ({}) }, mediaExcluded: { get: () => excluded },
+  }
+  const usage: unknown[] = []
+  Object.assign(ctx, { openvulcanControl: control, get: (key: string) => key === 'openvulcanControl' ? control :
+    key === 'openvulcanMediaUsage' ? (event: unknown) => usage.push(event) : undefined })
+  const providers = () => mediaProviders(ctx, catalog)
+  const flags = () => catalogMedia(catalog, excluded)
+  const service = portraitService(ctx, catalog, flags, providers, imageExtension(ctx, catalog, flags))
+  const models = (await providers()).flatMap(row => row.models)
+  const image = models.find(m => m.actions.includes('generate') && m.formats.includes('png'))!
+  const voice = models.find(m => m.operation === 'transcribe')!
+  excluded[voice.key] = false
+  assert.deepEqual(await service.list(), [])
+  excluded[image.key] = false
+  const targets = await service.list()
+  assert.equal(targets.length, 1)
+  assert.deepEqual(reads, [])
+  const run = () => service.generate(targets[0]!.id, 'probe', new AbortController().signal, () => {}, 'botAgent')
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({
+    data: [{ b64_json: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=' }],
+    usage: { input_tokens: 4, output_tokens: 1, total_tokens: 5 },
+  }))
+  choices[image.key] = 'removed-account'
+  await assert.rejects(run, /unavailable/)
+  delete choices[image.key]
+  excluded[image.key] = true
+  await assert.rejects(run, /unavailable/)
+  assert.equal(fetch.mock.callCount(), 0)
+  excluded[image.key] = false
+  assert.match(await run(), /^data:image\/(png|webp|jpeg);base64,/)
+  assert.equal(fetch.mock.callCount(), 1)
+  assert.equal(usage.length, 1)
+  assert.equal((usage[0] as { botKind: string }).botKind, 'botAgent')
+})
+
+test('in-memory portrait sink rejects reference files, duplicate writes and untrusted tool contexts', async () => {
+  const { ctx } = native({})
+  const signal = new AbortController().signal
+  const sink = new PortraitOutput(signal, 'botMain')
+  const files = await imageFiles(ctx, sink, 'portrait.png')
+  await assert.rejects(files.read('ordinary-file', 50))
+  await files.write(Uint8Array.of(1))
+  await assert.rejects(files.write(Uint8Array.of(2)))
+  assert.deepEqual(sink.bytes(), Uint8Array.of(1))
+  await assert.rejects(imageFiles(ctx, { signal, write: () => {} } as unknown as ToolRunContext), /local agent/)
 })

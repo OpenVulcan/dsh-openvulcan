@@ -33,6 +33,16 @@ async function prepare(data: Uint8Array, format: Format, keepDimensions = false)
   return prepareImageFile({ data, mediaType: 'image/' + format as 'image/png' | 'image/jpeg' | 'image/webp' }, limits, policy)
 }
 
+export async function portraitThumbnail(data: Uint8Array) {
+  const mediaType = data[0] === 0xff ? 'image/jpeg' : data[0] === 0x89 ? 'image/png' : 'image/webp'
+  const size = 256
+  const policy = { maxDimension: size, maxPixels: size * size, maxBytes: 96 * 1024 }
+  const image = await prepareImageFile({ data, mediaType }, limits, policy)
+  if (image.data.byteLength > policy.maxBytes || Math.max(image.ref.width, image.ref.height) > size)
+    throw new Error('Portrait exceeds thumbnail limits.')
+  return 'data:' + image.ref.mediaType + ';base64,' + Buffer.from(image.data).toString('base64')
+}
+
 export async function imagePixels(data:Uint8Array, format:string) {
   if (format !== 'png' && format !== 'jpg' && format !== 'webp') return
   const { ref } = await prepare(data,format==='jpg'?'jpeg':format,true)

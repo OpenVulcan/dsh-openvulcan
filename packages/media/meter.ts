@@ -1,10 +1,11 @@
+import { PortraitOutput, type MediaExecution } from './access.ts'
 import { tokenPlanRegion } from '../model-catalog/runtime.ts'
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import type { MediaAmounts } from '../model-catalog/pricing.ts'
 import type { MediaDetail } from '../usage/media-price.ts'
 
-type Event = { provider: string; model: string; time: number; id: string; detail: MediaDetail; resume?: boolean }
+type Event = { provider: string; model: string; time: number; id: string; detail: MediaDetail; resume?: boolean; botKind?: PortraitOutput['botKind'] }
 declare module '@deepseek-ai/cordis' {
   interface Context { openvulcanMediaUsage: (event: Event) => void }
 }
@@ -95,15 +96,16 @@ export function measurements(raw: unknown, action: string, supplied: MediaAmount
   return { amounts:a, totalTokens:total ?? (input !== undefined && output !== undefined ? input+output : undefined) }
 }
 
-export function meter(ctx: Context, service: string, provider: string, model: string, action: string, time = Date.now()): Capture {
+export function meter(ctx: Context, service: string, provider: string, model: string, action: string, time = Date.now(), exec?: MediaExecution): Capture {
   const id = randomUUID()
+  const botKind = exec instanceof PortraitOutput ? exec.botKind : undefined
   return (raw, measure = {}) => {
     try {
       const record = ctx.get?.('openvulcanMediaUsage')
       if (!record) return
       const { task, resume, status = 'completed', amounts, ...options } = measure
       if (service.startsWith('stepfun-plan-') || tokenPlanRegion(service)) options.billing = 'plan'
-      record({ provider, model, time, id:task ?? id, resume,
+      record({ provider, model, time, id:task ?? id, resume, ...(botKind && { botKind }),
         detail:{ service, action, status, ...options, ...measurements(raw,action,amounts,model) } })
     } catch { /* Accounting must not invalidate a paid result. 统计异常不影响已付费结果。 */ }
   }

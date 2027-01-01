@@ -11,11 +11,10 @@ import { imageRule, referenceLimit, uploadReference } from './design-images.ts'
 import { rhythmVideoReady } from './tokenrhythm.ts'
 import { extname } from 'node:path'
 import { matchesAudio, matchesMp4 } from './input.ts'
-import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { object } from '../provider-chatgpt/protocol.ts'
 import { fileTypes, type FileType, type Rule } from './manifest.ts'
 import { boundedBody, downloadMedia, inputLimit, jsonLimit, resourceLimit } from './minimax.ts'
-import { imageFiles } from './access.ts'
+import { imageFiles, PortraitOutput, type MediaExecution } from './access.ts'
 import { stepCharacters, stepSpeechUnits, asrPath, transcript } from './stepfun.ts'
 import { apiKey, type Resolved } from './local.ts'
 import { qwenCharacters, qwenBase } from './qwen.ts'
@@ -78,10 +77,12 @@ function variables(rule: Rule, params: Params, acceptsReference = false) {
   return vars
 }
 
-export async function dispatch(ctx: Context, resolved: Resolved, params: Params, exec: ToolRunContext,
+export async function dispatch(ctx: Context, resolved: Resolved, params: Params, exec: MediaExecution,
   check: () => void) {
   const { account, designImage, designAudio, designVideo: video } = resolved
-  if (!account || !exec.agent || exec.host !== undefined) throw new Error('Select an active local media account.')
+  if (!account || (exec instanceof PortraitOutput
+    ? resolved.rule.action !== 'image_gen' || resolved.rule.file || params.file !== undefined || params.task_id !== undefined
+    : !exec.agent || exec.host !== undefined)) throw new Error('Select an active local media account.')
   const edit = !!designImage && params.file !== undefined
   const firstFrame = allowsFirstFrame(resolved.design, video) && params.file !== undefined
   if (firstFrame && object(params.options) && params.options.ratio !== undefined) {
@@ -182,7 +183,7 @@ export async function dispatch(ctx: Context, resolved: Resolved, params: Params,
     }
     return request(rule.path, body)
   }
-  const capture = meter(ctx,account.provider,account.account,rule.model,rule.action)
+  const capture = meter(ctx,account.provider,account.account,rule.model,rule.action,undefined,exec)
   const resolution = vars.get('$option.resolution')
   const duration = vars.get('$option.duration')
   const size = vars.get('$option.size')

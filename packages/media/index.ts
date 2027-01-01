@@ -2,8 +2,7 @@ import { imagePrices, imageRate } from './cost.ts'
 import { meter } from './meter.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Catalog } from '../model-catalog/runtime.ts'
-import type { Extension } from '../toolbox/index.ts'
-import { imageFiles, mediaAccountChoice, preferredMedia } from './access.ts'
+import { type ImageExtension, imageFiles, mediaAccountChoice, preferredMedia } from './access.ts'
 import { imageAccounts, openAIAccounts, openAIAccountKey } from './openai.ts'
 import { fileLimits, requestImage } from './images.ts'
 import { imageModels } from './catalog.ts'
@@ -17,7 +16,7 @@ function imageRequest({ provider, account, ...params }: Record<string, unknown>)
   return { account, params }
 }
 
-export function imageExtension(ctx: Context, catalog: Pick<Catalog, 'provider'>, flags: () => Visibility): Extension {
+export function imageExtension(ctx: Context, catalog: Pick<Catalog, 'provider'>, flags: () => Visibility): ImageExtension {
   const miniMax = miniMaxExtension(ctx, catalog, flags, 'image_gen')
   const provider = () => catalog.provider('openai')
   const models = () => imageModels(provider(), flags())
@@ -78,7 +77,7 @@ export function imageExtension(ctx: Context, catalog: Pick<Catalog, 'provider'>,
           throw new Error('The image model availability changed. Check image_gen help again.')
         }
         return key
-      }, exec.signal, meter(ctx,'openai',account,offer.id,options.action === 'generate' ? 'image_gen' : 'image_edit', prices.time), prices)
+      }, exec.signal, meter(ctx,'openai',account,offer.id,options.action === 'generate' ? 'image_gen' : 'image_edit', prices.time, exec), prices)
     },
   }
 }
