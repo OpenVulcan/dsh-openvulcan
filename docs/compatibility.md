@@ -19,6 +19,33 @@ node scripts/matrix.mjs 0.4.1-alpha.1 --archive
 node scripts/matrix.mjs 0.4.1-alpha.1 --notifications
 ```
 
+## 已审查至 dsh-v0.4.1-alpha.2（361c7c02f1）
+
+从 [alpha.1 到 alpha.2](https://github.com/deepseek-ai/deepseek-harness/compare/dsh-v0.4.1-alpha.1...dsh-v0.4.1-alpha.2) 共 380 个提交。最低支持版本仍为 `0.4.0-rc.1`。按运行时能力选择实现，不根据当前开发依赖猜测宿主版本。
+
+### 会话生命周期
+
+| 操作 | 范围和约束 |
+| --- | --- |
+| 归档与恢复 | 沿用 DSH 的活动检查和停止流程。停止事件不能证明会话已删除。 |
+| 归档管理中的永久删除 | 预览列出侧边对话、子代理及固定投递任务数量。回退分支保留。保存用量后再确认会话版本、归档状态、任务绑定和实际锁定的成员。JSONL 会话目录中的历史压缩备份会一起移除。 |
+| 会话优化 | 压缩和恢复只借用写锁，不能触发删除。共享历史及已加载的会话不可改写。空会话清理仅允许独立空记录，跳过固定投递目标、活动会话及有子项的会话，任务清单读取失败时停止清理。 |
+| Bots | 自动清理保留定时投递目标。仅在确认永久删除后撤掉相应监听记录、取消待处理的自动跟进，保留项目监听和历史用量。 |
+
+新版 `workspaceRegistry.canDeleteSessions` 与锁内 `precondition` 一同引入。由宿主控制器释放写入器并广播移除，OpenVulcan 不再补发。宿主的锁内回调不提供实际成员列表，仍需对照每个写锁校验预览范围。原生右键删除保留 DSH 自身的确认流程。启用用量统计时，原生入口也会在删除前补采用量。
+
+旧版已支持 `workspaceRegistry.deleteSession` 级联删除，缺的是部分后续清理。主控只监听 `workspace/session-deleted` 已确认消失的 ID，在旧版 Schedule 队列中按固定目标清理，忽略创建者、参与者和历史投递记录。每次新建会话的任务只清除指向已删会话的预约。旧版的 `serialize`、`getDomain`、`removeRows` 和 `emitChanged` 是内部接口，见 [兼容实现](../packages/archive/session-deletion.ts)。升级时须复核这些接口。此兼容层不扫描升级前已孤立的任务。
+
+### 搜索及其他变化
+
+- [官方搜索升级说明](https://github.com/deepseek-ai/deepseek-harness/blob/361c7c02f1/docs/upgrade-guide/v0.4.1-alpha.1/web-search-default-search-api/guide.zh.md)说明自动选择优先 DeepSeek Search API。自定义网关要支持 `/v1/tools/search`，或在宿主设置中明确选择其他提供方。保留已有设置。Search API 调用不能靠旧的 LLM 请求事件推算 token。
+- Bot 与高级编排共用搜索适配。旧宿主按会话提供方选路，新宿主走 `web.search` 或 `web.searchImages`。允许文字或公开图片网址，保留安全的图片和缩略图地址。所选提供方不支持时明确返回，不转发到其他账号。普通会话使用宿主原生工具和附件权限。
+- 宿主文件编辑、长草稿、输入法、MCP 和窗口激活沿用原生实现。独立 Bot 输入框需单独验证。同步的 `session/before-append` 可以拒绝追加，不能改写日志或替代输出流脱敏。未引入全局写入拦截。
+
+### 回归范围
+
+目标 SDK 类型检查与 150 项定向测试通过。本地全量测试 552 项通过。隔离 Web 检查覆盖 rc.1、alpha.1 和 alpha.2 的批量归档、跨窗口移除通知、定时任务、用量保留及新版原生删除。另在 rc.1 和 alpha.2 检查历史压缩、回放与恢复。搜索使用模拟提供方。未使用真实账号计费，未实测原生桌面窗口、输入法或移动键盘。
+
 ## 已审查至 dsh-v0.4.1-alpha.1（c66d095128）
 
 - 从 `dsh-v0.4.0-rc.1` 累计检查，包含 `dsh-v0.4.0-rc.2`。rc.2 的窗口、侧栏和文本文件权限变化未要求单独适配。最低支持版本仍为 rc.1。

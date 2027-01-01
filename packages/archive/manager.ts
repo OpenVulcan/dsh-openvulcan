@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { guardDeletion } from '../usage/deletion.ts'
+import { deleteChecked, nativeDeletion, scheduledBindings } from './session-deletion.ts'
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SessionId, SessionHeader } from '@deepseek-ai/dsh-session'
@@ -25,6 +26,7 @@ type Plan = {
   groups: Map<SessionId, SessionId[]>
   revisions: Map<SessionId, SessionPersistenceSnapshot['revision']>
   archived: Set<SessionId>
+  bindings: Map<string, SessionId>
 }
 
 // Match the host's deletion set. A rewind also names its parent, but survives.
@@ -157,6 +159,16 @@ export class ArchiveManager {
     } catch { throw new ArchiveError('saveFailed') }
   }
 
+  private async bindingsFor(revisions: Snapshot, plan?: Plan) {
+    const bindings = await scheduledBindings(this.ctx)
+    if (!bindings) throw new ArchiveError('scheduleUnavailable')
+    for (const [id, target] of bindings) {
+      if (!revisions.has(target)) bindings.delete(id)
+      else if (plan && plan.bindings.get(id) !== target) throw new ArchiveError('changed')
+    }
+    return bindings
+  }
+
   private async preview(ids: SessionId[]): Promise<DeletionPreview> {
     const {groups, revisions} = await this.inspect(ids)
     const archived = new Set(this.ctx.workspaceRegistry.archivedSessionIds.filter(id => revisions.has(id)))
@@ -165,10 +177,11 @@ export class ArchiveManager {
     const selected = new Set(ids)
     const related: ArchivedRow[] = []
     for (const [id, entry] of revisions) if (!selected.has(id)) related.push(await this.row(id, entry))
+    const bindings = await this.bindingsFor(revisions)
     const ticket = randomUUID()
     this.validate(ids)
-    this.plan = { ticket, groups, archived, expires: Date.now()+120000, revisions: versions }
-    return { ticket, related, selected: ids.length, ...totals }
+    this.plan = { ticket, groups, archived, bindings, expires: Date.now()+120000, revisions: versions }
+    return { ticket, related, selected: ids.length, schedules: bindings.size, ...totals }
   }
 
   // DSH collects the actual subtree inside its queue, then acquires every lock
@@ -179,6 +192,11 @@ export class ArchiveManager {
     if (typeof sessionPersistence.reserveDeletion !== 'function') throw new ArchiveError('unsupported')
     const scope = new AsyncLocalStorage<boolean>()
     const held = new Set<SessionId>()
+    const verify = () => {
+      const archived = new Set(workspaceRegistry.archivedSessionIds)
+      if (held.size !== revisions.size || [...held].some(key => archived.has(key) !== plan.archived.has(key)))
+        throw new ArchiveError('changed')
+    }
     let verified = false
     const off = guardDeletion(sessionPersistence, async id => {
       if (!scope.getStore()) return
@@ -186,16 +204,15 @@ export class ArchiveManager {
       if (!expected || held.has(id) || (await sessionPersistence.stat(id))?.revision !== plan.revisions.get(id))
         throw new ArchiveError('changed')
       held.add(id)
+      if (held.size === revisions.size) await this.bindingsFor(revisions, plan)
       return () => {
         if (verified) return
-        const archived = new Set(workspaceRegistry.archivedSessionIds)
-        if (held.size !== revisions.size || [...held].some(key => archived.has(key) !== plan.archived.has(key)))
-          throw new ArchiveError('changed')
+        verify()
         verified = true
       }
     })
     try {
-      return await scope.run(true, () => workspaceRegistry.deleteSession(root))
+      return await scope.run(true, () => deleteChecked(workspaceRegistry, root, verify))
     } finally { off(); scope.disable() }
   }
 
@@ -214,13 +231,18 @@ export class ArchiveManager {
         }
         const archived = new Set(registry.archivedSessionIds)
         if (members.some(id => archived.has(id) !== plan.archived.has(id))) throw new ArchiveError('changed')
+        await this.bindingsFor(revisions, plan)
         // Release only idle archived writers after confirmation and usage capture.
         // DSH still acquires all locks and rechecks revisions before deleting anything.
         // 仅确认且保存用量后才释放空闲归档会话。删除前仍由宿主获取全部锁并核对版本。
         for (const id of members) {
           if (!archived.has(id) || revisions.get(id)?.header.origin === 'subagent') continue
           const live = this.ctx.get('sessions')?.get(id)
-          if (live && (!await this.release?.(id, live) || this.ctx.get('sessions')?.get(id)))
+          if (!live) continue
+          if (nativeDeletion(registry)) {
+            const agent = this.ctx.get('agents')?.get(id)
+            if (agent?.session !== live || agent.status !== 'idle') throw new ArchiveError('unreleased')
+          } else if (!await this.release?.(id, live) || this.ctx.get('sessions')?.get(id))
             throw new ArchiveError('unreleased')
         }
         completed.push(...await this.deleteConfirmed(root, revisions, plan))

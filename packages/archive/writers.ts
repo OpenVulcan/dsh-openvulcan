@@ -1,5 +1,6 @@
 import { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session'
+import { nativeDeletion } from './session-deletion.ts'
 
 type Registry = Pick<Context['agents'], 'create' | 'resume' | 'get'>
 type Handle = Awaited<ReturnType<Registry['create']>>
@@ -88,6 +89,7 @@ export function controllerLifecycle(ctx: Context, id: SessionId) {
 }
 
 export function archiveWriters(ctx: Context) {
+  if (nativeDeletion(ctx.workspaceRegistry)) return
   let current: ReturnType<typeof trackWriters> | undefined
   ctx.inject(['agents', 'sessionController'], scope => {
     const registry = scope.get('agents')

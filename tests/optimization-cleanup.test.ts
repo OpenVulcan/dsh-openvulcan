@@ -70,6 +70,27 @@ async function fixture(t: TestContext, compression: 'none'|'zstd'='none') {
   return {root,list,add,path,service,live,registry,deleted,released,storage,services}
 }
 
+test('empty cleanup excludes scheduled sessions and checks new bindings again while locked',async t=>{
+  const {list,add,services,service,storage,deleted}=await fixture(t)
+  await add('paused')
+  await add('late')
+  const tasks=[{id:'paused',target:{kind:'session',sessionId:'paused'}}]
+  services.schedule={catalog:async()=>tasks}
+  const rows=await list()
+  assert.equal(rows.find(row=>row.id==='paused')?.removable,false)
+  const candidate=rows.find(row=>row.id==='late')!
+  assert(candidate.removable)
+  const reserve=storage.reserveDeletion.bind(storage)
+  storage.reserveDeletion=async id=>{
+    tasks.push({id:'new',target:{kind:'new_once',sessionId:id}})
+    return reserve(id)
+  }
+  assert.deepEqual(await service.request('removeEmpty',[candidate.key]),{removed:[]})
+  assert.deepEqual(deleted,[])
+  services.schedule={catalog:async()=>{throw Error('unavailable')}}
+  assert((await list()).every(row=>!row.removable))
+})
+
 for (const mode of ['none','zstd'] as const) test('only complete setup-only roots qualify for cleanup · '+mode,async t=>{
   const {root,list,add,path,live,registry} = await fixture(t,mode)
   for (const id of ['header','parent','linked','live','pin','sidecar','old']) await add(id,[])

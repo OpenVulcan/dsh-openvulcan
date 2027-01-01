@@ -54,6 +54,24 @@ export function sessionWatches(memory: ProjectMemory, open: () => boolean, botFo
         w.path === job.entry.path && w.rows.some(r => r.sessionId === id && r.seq === job.seq))) job.abort.abort()
     }
   }
+  function forget(ids: readonly string[]) {
+    const gone = new Set(ids)
+    for (const id of gone) pending.get(id)?.abort.abort()
+    if (!gone.size || !memory.writable()) return
+    state.write(() => {
+      const all = load()
+      let changed = false
+      for (const w of all) {
+        const rows = w.rows.filter(r => !gone.has(r.sessionId))
+        const excluded = w.excluded.filter(id => !gone.has(id))
+        if (rows.length === w.rows.length && excluded.length === w.excluded.length) continue
+        w.rows = rows
+        w.excluded = excluded
+        changed = true
+      }
+      if (changed) save(all)
+    })
+  }
   function prune(removed?: string) {
     if (!open() && !removed) return
     state.write(() => {
@@ -217,5 +235,5 @@ export function sessionWatches(memory: ProjectMemory, open: () => boolean, botFo
     })
     if (action) void maintain(action.w, session, action.row).catch(e => memory.warn(e, 'sessions', 'archive'))
   }
-  return { configure, event, prune, stop() { for (const job of pending.values()) job.abort.abort() } }
+  return { configure, event, prune, forget, stop() { for (const job of pending.values()) job.abort.abort() } }
 }

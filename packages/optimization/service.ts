@@ -55,7 +55,7 @@ export class AnalysisService {
     const archived = new Set(workspaceRegistry.archivedSessionIds)
     const cache = this.ctx.get('sessionProjections') as Titles | undefined
     const sources = new Map<string,Source>()
-    const empty = eligible(this.ctx,items,skippedProjects,live)
+    const empty = await eligible(this.ctx,items,skippedProjects,live)
     const candidates = new Map<string,Candidate>()
     const protectedLog=protectedHistory(this.ctx,items,skippedProjects)
     const rows = Array.from(items.values(),({id,header,created,source,setupCount,disk,backup,partialDisk,currentDisk,unavailable}): SessionRow => {

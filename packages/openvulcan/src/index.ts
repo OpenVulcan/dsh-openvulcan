@@ -3,6 +3,7 @@ import type {} from '@deepseek-ai/cordis-plugin-loader'
 import type { Context } from '@deepseek-ai/cordis'
 import { createRuntime } from '../../collaboration/assistant/index.js'
 import { installToolbox } from '../../toolbox/index.ts'
+import { installDeletionBridge } from '../../archive/session-deletion.ts'
 import { initialNodes, type SessionNode } from '../../core/thresholds.ts'
 import z from '@deepseek-ai/schemastery'
 import { serviceLevels, type ServiceLimit } from '../../accounts/contracts.ts'
@@ -92,6 +93,7 @@ declare module '@deepseek-ai/cordis' {
 }
 
 export function apply(ctx: Context, config: Control) {
+  ctx.inject(['workspaceRegistry','sessionPersistence'], installDeletionBridge)
   ctx.inject(['settings'], child => {
     child.effect(() => child.settings.configure({ auto: false }, ctx.fiber))
   })

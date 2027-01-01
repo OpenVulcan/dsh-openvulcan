@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readFile, readdir } from 'node:fs/promises'
+import { readFile, readdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { TokenMeter } from '@deepseek-ai/dsh-token-meter'
@@ -68,6 +68,14 @@ export async function checkHistory({home,host,web,browser,open}) {
     const writer=await ctx.sessionPersistence.create(header)
     await writer.append(events)
     await writer.close()
+    // Rewriting holds a deletion reservation. It must not consume the schedule or its binding.
+    // 压缩与恢复借用删除锁，不能触发清理或改写定时任务。
+    const {createAfterScheduleRecord}=await load('dsh-schedule')
+    const schedule=path.join(home,'storages','schedule.json')
+    const record=createAfterScheduleRecord('history','history',3600,Date.now(),'history')
+    const target={kind:'session',sessionId:id}
+    const task={record,target,status:'paused',involvedSessionIds:['keep',id]}
+    await writeFile(schedule,JSON.stringify({unit:{name:'schedule',version:3},global:{},tables:{tasks:{history:task}}}))
     const file=path.join(root,(await readdir(root,{recursive:true})).find(f=>
       path.basename(path.dirname(f))===id && f.endsWith('.jsonl.zstd')))
     const original=await readFile(file)
@@ -153,6 +161,10 @@ export async function checkHistory({home,host,web,browser,open}) {
       assert.deepEqual(await readFile(file),Buffer.concat([original,tail]))
       assert.deepEqual(await read(),[...events,next])
     })
-    console.log('DSH history preview, compression, replay and byte-exact restore passed.')
+    const remaining=JSON.parse(await readFile(schedule,'utf8')).tables.tasks.history
+    assert.deepEqual(remaining.target,target)
+    assert.equal(remaining.status,'paused')
+    assert.deepEqual(remaining.involvedSessionIds,task.involvedSessionIds)
+    console.log('DSH history preview, compression, replay, byte-exact restore and schedule retention passed.')
   } finally {await ctx.fiber.dispose()}
 }

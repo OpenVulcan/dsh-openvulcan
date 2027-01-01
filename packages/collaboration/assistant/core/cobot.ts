@@ -1621,6 +1621,10 @@ export function registerCoBot(ctx: Host, memory: ProjectMemory, experiments: Exp
     stream.notify()
     void reportChanges()
   }
+  ctx.on('workspace/session-deleted', ({sessionIds}: {sessionIds: readonly string[]}) => {
+    if (closed) return
+    try { crew.watches.forget(sessionIds) } catch (error) { memory.warn(error, 'sessions', 'archive') }
+  })
   ctx.on('session/event', (session: Session, event: HostEvent) => {
     if (closed) return
     if (privateSessionEvent(event)) {

@@ -199,6 +199,17 @@ test('independent windows keep their own preview tickets and a replay cannot ove
   assert.deepEqual(await request('restoreSlim'),{done:true})
 })
 
+test('compression rejects a newly attached side session before swapping files',async t=>{
+  let attach
+  const {request,path,live,id,original}=await fixture(t,'zstd',historySample('a'.repeat(2000)),async work=>{
+    if (work.target) attach()
+  })
+  attach=()=>live.push({header:{id:'late-side',origin:'side',parentSession:id}})
+  const {ticket}=await request('previewSlim')
+  assert.equal((await request('applySlim',ticket)).issue,'protectedLog')
+  assert.deepEqual(await readFile(path),original)
+})
+
 test('rewrite holds the native lock without running full deletion indexing or granting delete',async t=>{
   const {ctx,id,request,refresh,released}=await fixture(t,'zstd',historySample('a'.repeat(2000)))
   const store=ctx.sessionPersistence

@@ -7,6 +7,7 @@ import { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { ArchiveManager } from '../packages/archive/manager.ts'
 import { trackWriters } from '../packages/archive/writers.ts'
+import { installDeletionBridge } from '../packages/archive/session-deletion.ts'
 import { UsageLedger, HistoryChanged, digest } from '../packages/usage/ledger.ts'
 import { historyReader } from '../packages/usage/history.ts'
 
@@ -82,6 +83,62 @@ function fixture(t: TestContext, directory?: string, release?: ReturnType<typeof
   }
   return {ctx,manager,archived,saved,flags,deletions,preview,add,ledger}
 }
+
+test('archive counts fixed targets and refuses new bindings or unavailable schedules', async t => {
+  const {ctx,preview,manager,deletions} = fixture(t)
+  const target = {kind:'session',sessionId:'branch'}
+  const schedule = {catalog: async()=>[
+    {id:'child',target:{kind:'session',sessionId:'child'}},
+    {id:'shared',target,involvedSessionIds:['one']},
+    {id:'fresh',target:{kind:'new'}},
+  ]}
+  Object.assign(ctx,{get:(name:string)=>name==='schedule'?schedule:undefined})
+  const plan = await preview()
+  assert.equal(plan.schedules,1)
+  target.sessionId='one'
+  assert.deepEqual(await manager.run('delete',null,plan.ticket),{completed:[],issue:'changed'})
+  assert.deepEqual(deletions,[])
+  schedule.catalog=async()=>{throw Error('offline')}
+  await assert.rejects(preview(),{issue:'scheduleUnavailable'})
+})
+
+test('native deletion owns notifications even with a read-only backend', () => {
+  for (const canDeleteSessions of [true,false]) installDeletionBridge({
+    workspaceRegistry:{canDeleteSessions},on:()=>assert.fail('duplicate listener'),
+  } as unknown as Context)
+})
+
+test('legacy partial deletion retries without removing surviving or retargeted tasks', async () => {
+  const removed:string[]=[]
+  const messages:string[]=[]
+  let attempts=0
+  const moved={kind:'session',sessionId:'child'}
+  const entries=new Map([
+    ['fixed',{record:{id:'fixed'},target:{kind:'session',sessionId:'child'}}],
+    ['survivor',{record:{id:'survivor'},target:{kind:'session',sessionId:'one'}}],
+    ['moved',{record:{id:'moved'},target:moved}],
+  ])
+  const schedule={
+    serialize:async(work:()=>Promise<void>)=>work(),
+    getDomain:async()=>({table:()=>entries}),
+    emitChanged:()=>{},
+    async removeRows(ids:string[]) {
+      if (!attempts++) { moved.sessionId='one'; throw Error('temporary') }
+      removed.push(...ids)
+    },
+  }
+  const handlers=new Map<string,(body:{sessionIds:string[]})=>Promise<void>>()
+  installDeletionBridge({
+    workspaceRegistry:{},get:(name:string)=>name==='schedule'?schedule:undefined,
+    sessionPersistence:{stat:async()=>undefined},fiber:{signal:new AbortController().signal},logger:{warn:()=>{}},
+    on:handlers.set.bind(handlers),emit:(_:unknown,id:string)=>messages.push(id),
+  } as unknown as Context)
+  assert.deepEqual([...handlers.keys()],['workspace/session-deleted'])
+  await handlers.get('workspace/session-deleted')!({sessionIds:['child','child']})
+  assert.deepEqual(messages,['child'])
+  assert.deepEqual(removed,['fixed'])
+  assert.equal(attempts,2)
+})
 
 test('archive skips unowned writers, deletes other roots and preserves usage for both', async t => {
   const { ctx, manager, preview, saved, archived, ledger, deletions } = fixture(t)

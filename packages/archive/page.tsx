@@ -156,6 +156,7 @@ export function ArchivePage({ t, sessions }: ArchiveProps) {
     </section>}
     {plan && <Dialog title={t('remove')} close={()=>{if (!busy) confirm(undefined)}}>
       <strong>{t('warning')}</strong>
+      {plan.schedules > 0 && <div data-archive-schedules={plan.schedules}>{t('schedules')} · {plan.schedules}</div>}
       <div>{t('selected')} · {plan.selected}</div>
       <ul>{plan.rows.map(row=><li key={row.id}>{title(row)} · {row.project || row.id}</li>)}</ul>
       {!!plan.related.length && <><strong>{t('related')} · {plan.related.length}</strong>

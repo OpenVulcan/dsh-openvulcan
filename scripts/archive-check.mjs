@@ -57,6 +57,24 @@ export async function seed(home, host, {emptySessions = false} = {}) {
       }
     }
     await writeFile(file,JSON.stringify(state))
+    if (!emptySessions) {
+      const { createAfterScheduleRecord } = await load('dsh-schedule')
+      const tasks = {}
+      for (const [id,target,pending,status='paused'] of [
+        ['direct',{kind:'session',sessionId:'root'}],
+        ['ended',{kind:'session',sessionId:'side'},undefined,'ended'],
+        ['once',{kind:'new_once',sessionId:'restore',create:{}}],
+        ['shared',{kind:'session',sessionId:'keep'}],
+        ['fresh',{kind:'new',create:{}},'side'],
+        ['elsewhere',{kind:'new',create:{}},'keep'],
+      ]) tasks[id] = {
+        record:createAfterScheduleRecord(id,id,3600,Date.now(),id), status, target,
+        involvedSessionIds:['root','keep'], ...(pending && {pendingDelivery:{targetSessionId:pending}}),
+      }
+      await writeFile(path.join(home,'storages','schedule.json'),JSON.stringify({
+        unit:{name:'schedule',version:3},global:{},tables:{tasks},
+      }))
+    }
   } finally { await ctx.fiber.dispose() }
 }
 
@@ -72,6 +90,7 @@ export async function checkArchive({home,host,web,browser,button,settings}) {
     await page.locator('[data-ov-archive-page] .ou-empty').waitFor()
   })
   await seed(home,host)
+  const tasks = async()=>JSON.parse(await readFile(path.join(home,'storages','schedule.json'),'utf8')).tables.tasks
   const usage = page=>page.evaluate(async()=>{
     const r = await fetch('/api/openvulcan/statistics',{method:'POST',headers:{'X-OpenVulcan':'1'},body:JSON.stringify({action:'list'})})
     const {records,failed} = await r.json()
@@ -81,6 +100,14 @@ export async function checkArchive({home,host,web,browser,button,settings}) {
   await web(browser,async page=>{
     await open(page)
     await button(page,'Archive management').click()
+    const observer = await page.context().newPage()
+    const removed = []
+    observer.on('websocket', socket => socket.on('framereceived', ({payload}) => {
+      for (const match of String(payload).matchAll(/"api-session\/removed","args":\["([^"]+)"\]/g))
+        removed.push(match[1])
+    }))
+    await observer.goto(page.url())
+    await button(observer,'Account menu').waitFor({timeout:35000})
     const view = page.locator('[data-ov-archive-page]')
     const rows = view.locator('tbody tr')
     await rows.nth(2).waitFor()
@@ -143,9 +170,11 @@ export async function checkArchive({home,host,web,browser,button,settings}) {
     const dialog = view.locator('dialog')
     await dialog.waitFor()
     assert.match(await dialog.innerText(),/450 Token/)
+    await dialog.locator('[data-archive-schedules="3"]').waitFor()
     await page.screenshot({path:path.join(home,'archive-preview.png')})
     await button(dialog,'Cancel').click()
     assert.equal(await rows.count(),3)
+    assert.equal(Object.keys(await tasks()).length,6)
     await button(view.locator('.ou-selection'),'Delete permanently').click()
     await button(dialog,'Delete permanently').click()
     await result.waitFor()
@@ -159,6 +188,9 @@ export async function checkArchive({home,host,web,browser,button,settings}) {
     await rows.nth(1).waitFor({state:'detached'})
     assert.equal(await rows.count(),1)
     assert.equal(await usage(page),600)
+    for (const id of ['root','side']) assert.equal(removed.filter(key=>key===id).length,1,
+      'Expected one removal notification for cold session '+id)
+    await observer.close()
     await button(page,'Back to chat').click()
     await button(page,'Account menu').waitFor()
     assert.equal(await page.getByText(/^(Prototype review|Related discussion|Release notes)$/).count(),0)
@@ -166,6 +198,12 @@ export async function checkArchive({home,host,web,browser,button,settings}) {
   await web(browser,async page=>{
     await open(page)
     assert.equal(await usage(page),600)
+    const remaining = await tasks()
+    assert.deepEqual(Object.keys(remaining).sort(),['elsewhere','fresh','shared'])
+    assert.equal(remaining.fresh.pendingDelivery,undefined)
+    assert.equal(remaining.elsewhere.pendingDelivery.targetSessionId,'keep')
+    assert.equal(remaining.shared.target.sessionId,'keep')
+    console.log('Schedule targets, shared participants and fresh delivery reservations verified')
     await button(page.locator('[data-ov-settings]'),'Usage statistics').click()
     const view = page.locator('[data-ov-usage-page]')
     await view.locator('[data-view=manage]').click()
@@ -194,7 +232,30 @@ export async function checkArchive({home,host,web,browser,button,settings}) {
     await open(page)
     assert.equal(await usage(page),150)
     await button(page.locator('[data-ov-settings]'),'Archive management').click()
-    await page.locator('[data-ov-archive-page] tbody tr').filter({hasText:'Current notes'}).waitFor()
+    const keep = page.locator('[data-ov-archive-page] tbody tr').filter({hasText:'Current notes'})
+    await keep.waitFor()
+    const {WorkspaceRegistry} = await import(pathToFileURL(path.join(host,'node_modules/@deepseek-ai/dsh-workspace/lib/index.js')).href)
+    if ('canDeleteSessions' in WorkspaceRegistry.prototype) {
+      await button(keep,'Restore').click()
+      await keep.waitFor({state:'detached'})
+      await button(page,'Back to chat').click()
+      const session = page.getByText(/^(Untitled|Current notes)$/).first()
+      await session.click()
+      await page.getByText('Test',{exact:true}).first().waitFor()
+      await session.click({button:'right'})
+      await page.getByText('Delete',{exact:true}).last().click()
+      await page.getByText('Delete this session?',{exact:true}).waitFor()
+      await button(page,'Delete').last().click()
+      await page.getByText('Deleted',{exact:true}).first().waitFor()
+      await session.waitFor({state:'hidden'})
+      assert.equal(await usage(page),150)
+      const until = Date.now()+5000
+      while ((await tasks()).shared && Date.now()<until) await new Promise(resolve=>setTimeout(resolve,50))
+      const remaining = await tasks()
+      assert.deepEqual(Object.keys(remaining).sort(),['elsewhere','fresh'])
+      assert.equal(remaining.elsewhere.pendingDelivery,undefined)
+      console.log('Native active session deletion and retained usage verified')
+    }
   })
   console.log('JSONL archive preview, restore, cascade, retained usage and cutoff across restarts passed.')
 }

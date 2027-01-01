@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module'
+import { unboundSession } from '../../../archive/session-deletion.ts'
 import { workspaceRegistry, type Agent, type Message, type Session } from './host.ts'
 import type { Live } from './cobot-projects.ts'
 import type { ProjectMemory } from './service.ts'
@@ -170,7 +171,7 @@ export function crewSessions(memory: ProjectMemory) {
       (session.seq ?? session.snapshotEvents().length) !== expected.cursor + 1 || !allowed()) return 'retained'
     if (direct && (session.header.cwd !== direct.path || !privateHistory(session))) return 'retained'
     const activity = await (ctx as Activity).waterfall?.('workspace/session-activity', { sessionId: id }, async () => [])
-    if (!Array.isArray(activity) || activity.length || !allowed()) return 'retained'
+    if (!Array.isArray(activity) || activity.length || !await unboundSession(ctx,id) || !allowed()) return 'retained'
     const records: { header: Header }[] = await ctx.get('sessionQuery').listSessions(signal)
     if (records.some(r => r.header.parentSession === id) ||
       !records.some(({ header }) => header.id === id && header.createdAt === expected.created &&

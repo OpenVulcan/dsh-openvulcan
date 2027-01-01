@@ -41,7 +41,7 @@ function fixture(t, decide) {
   const grants = [space]
   const watch = sessionWatches(memory,()=>true, id=>({id}), ()=>grants,
     ()=>({source:{kind:'openvulcan-watch'},content:[{type:'text',text:'continue'}]}))
-  t.after(()=>{watch.stop();memory.state.close();rmSync(path,{recursive:true,force:true})})
+  t.after(()=>{watch.stop();memory.state.close();rmSync(path,{recursive:true,force:true,maxRetries:4})})
   const config = (action, args={}) => watch.configure({room:'cobot', workspace:space.id, path, action, ...args}).projects[0]
   const emit = (type,data={}) => {
     const e = {type,data,seq:events.length}
@@ -113,7 +113,7 @@ test('completed turn may be continued, but a stopped, remote, private or archive
   assert.equal(f.calls.length,1)
 })
 
-for (const action of ['revoke','disable','remove','new-turn','policy','pending']) {
+for (const action of ['revoke','disable','remove','deleted','new-turn','policy','pending']) {
   test('automatic maintenance rechecks before submission after '+action,async t=>{
     let finish
     const f = fixture(t,()=>new Promise(r=>{finish=r}))
@@ -124,6 +124,13 @@ for (const action of ['revoke','disable','remove','new-turn','policy','pending']
     if(action==='revoke') {f.grants.length=0;f.watch.prune();f.grants.push(f.space);assert.equal(f.view().enabled,false)}
     if(action==='disable') f.config('watchAuto',{enabled:false})
     if(action==='remove') f.config('unwatchSession',{sessionId:'local'})
+    if(action==='deleted') {
+      f.watch.forget(['other'])
+      assert.equal(f.view().rows.length,1)
+      f.watch.forget(['local'])
+      assert.deepEqual(f.view().rows,[])
+      assert(f.view().enabled)
+    }
     if(action==='new-turn') f.start()
     if(action==='policy') setDispatchPolicy(f.memory.state,'cobot',{mode:'fixed',models:[primary],preference:'balanced'})
     if(action==='pending') f.agent.inbox.nextTurn.push({})

@@ -2,6 +2,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { check, field, object, type Input } from './board.ts'
 import { cliHelp, cliRead, cliStatus } from './cobot/cobot-cli.ts'
 import { crewWebTools } from './cobot/cobot-crew-web.ts'
+import { searchQueryLimit } from './web-search.ts'
 import { documentNode } from './cobot/cobot-feishu.ts'
 import { redactJson, bounded } from './cobot/redact.ts'
 import type { ImageBlock } from '@deepseek-ai/dsh-llm'
@@ -23,7 +24,7 @@ export interface Channels {
   skills?(names: string[], signal: AbortSignal): Promise<{ name: string; body: string }[]>
 }
 export const instructions =
-  'read_source(channel,operation,params) reads authorized sources only. Cite sources. Never expose private data to another service. web: web_search {query}, web_fetch {url,offset?}. ' +
+  'read_source(channel,operation,params) reads authorized sources only. Cite sources. Never expose private data to another service. web: web_search {query} or, if supported, {type:"image",query?,imageUrl?} with text or a public image URL. web_fetch {url,offset?}. ' +
   cliHelp
 export function channels(ctx: Context): Channels {
   const webRequests = new WeakMap<AbortSignal, ReturnType<typeof crewWebTools>>()
@@ -87,7 +88,9 @@ export function channels(ctx: Context): Channels {
         check(tool, 'unsupported')
         data = await tool.run({
           url: field(params.url, 2048, operation !== 'web_fetch'),
-          query: field(params.query, 512, operation !== 'web_search'),
+          query: field(params.query, searchQueryLimit, operation !== 'web_search' || params.type === 'image'),
+          ...params.type !== undefined && {type:field(params.type, 16)},
+          ...params.imageUrl !== undefined && {imageUrl:field(params.imageUrl, 2048)},
           offset: params.offset as number | undefined,
         })
       } else {
