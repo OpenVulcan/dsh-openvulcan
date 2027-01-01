@@ -1,0 +1,17 @@
+[data-ov-memory].ov-bot-hub { height:max(360px,calc(100dvh - 130px)); min-height:360px; padding:0; background:transparent; box-sizing:border-box }
+.ov-memory-manager.ov-bot-shelf { flex-direction:column; gap:14px; background:transparent }
+.ov-memory-manager > :is(.ov-bot-bookcase,.ov-bot-prefs-scroll,.ov-bot-skills,.ov-md-wrap) { min-height:0; flex:1; overflow:auto; border:1px solid var(--ov-bot-line); background:var(--ov-bot-paper) }
+.ov-memory-manager > [hidden], .ov-md input[hidden] { display:none!important }
+.ov-md { display:flex; flex-direction:column; padding:18px; gap:12px; box-sizing:border-box; height:100%; min-height:280px }
+.ov-md-tools { display:flex; align-items:center; flex-wrap:wrap; gap:8px }
+.ov-md-tools > :first-child { margin-right:auto; max-width:100%; min-width:0 }
+.ov-md-tools :is(button, select) { height:30px; border:1px solid var(--ov-bot-line); padding:0 10px; border-radius:6px }
+.ov-md textarea { flex:1; resize:none; background:transparent; color:inherit; border:1px solid var(--ov-bot-line); padding:14px; font:13px/1.65 ui-monospace,monospace }
+.ov-md small { color:var(--ov-bot-muted) }
+.ov-md :focus-visible { outline:1px solid var(--ov-bot-accent) }
+@container manager (max-width:580px) { .ov-md { padding:10px } }
+
+html[data-ov-skin] [data-ov-memory].ov-bot-hub { height:max(360px,calc(100dvh - 110px)) }
+html[data-ov-skin] .ov-md-tools :is(button,select) { border-radius:0; background:var(--vk-panel); color:var(--vk-ink) }
+html[data-ov-skin] .ov-md-tools button.ov-bot-solid { background:var(--vk-ink); color:var(--vk-panel) }
+.ov-memory-manager .ov-md-tools :disabled { opacity:.5 }

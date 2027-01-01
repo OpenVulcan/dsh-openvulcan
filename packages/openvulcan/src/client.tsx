@@ -33,7 +33,13 @@ import noticeLogo from '../icons/notifications.png'
 import { notifications, type NoticeHost } from '../../notifications/client.ts'
 import { noticeLocales, type NoticeText } from '../../notifications/locales.ts'
 import { NotificationsPage, type NoticeProps } from '../../notifications/page.tsx'
-import { EnvironmentIcon, SkillsIcon, UsageIcon } from '../../settings/page.tsx'
+import { installAssistant, installMemory } from '../../collaboration/assistant/client.js'
+import { CollaborationPage, DueNotice, Workflows } from '../../collaboration/page.tsx'
+import { collaborationSlot, memorySlot } from '../../settings/navigation.ts'
+import { collabLocales, type CollabText } from '../../collaboration/locales.ts'
+import memoryLogo from '../icons/memory.svg'
+import collaborationLogo from '../icons/collaboration.svg'
+import { CollaborationIcon, EnvironmentIcon, SkillsIcon, UsageIcon } from '../../settings/page.tsx'
 import { installFeedback } from '../../settings/feedback.ts'
 import environmentLogo from '../icons/environment.png'
 import skillsLogo from '../icons/skills.png'
@@ -53,7 +59,7 @@ import statusStyles from './status.css'
 type Navigation = ConstructorParameters<typeof ModelWorkspace>[0]
 interface Client extends Navigation {
   inject(names: ['slots', 'locale', 'sessions'], setup: (scope: Client & ArchiveHost & Pick<OptimizationProps,'sessions'>) => void): Feature
-  inject(names: ['slots', 'locale', 'sessions', 'uiWorkspace', 'layout', 'remote'], setup: (scope: Client & NoticeHost) => void): Feature
+  inject(names: ['slots', 'locale', 'sessions', 'uiWorkspace', 'layout', 'remote'] | ['slots', 'locale', 'sessions', 'uiWorkspace', 'layout', 'remote', 'connection', 'modelDirectories'], setup: (scope: Client & NoticeHost) => void): Feature
   inject(names: ['pluginNavigation', 'remoteAccess'], setup: (scope: UpdateContext) => void): Feature
   inject(names: ['slots', 'locale', 'workspaces', 'contextMenus'], setup: (scope: Client & ProjectServices) => void): Feature
   inject(names: ['slots', 'settingsNavigation'], setup: (scope: Pick<Client, 'slots'> & { settingsNavigation: NonNullable<ReturnType<Navigation['get']>> }) => void): Feature
@@ -65,7 +71,7 @@ interface Client extends Navigation {
   inject(names: ['slots', 'modelDirectories', 'configForms'], setup: (scope: Parameters<typeof installPicker>[0]) => void): void
   inject(names: string[], setup: (scope: Client) => void): Feature
   remote: ModelRemote
-  modelDirectories: { catalogState: PickerCatalog }
+  modelDirectories: { catalogState: PickerCatalog; readCatalog(): Promise<unknown> }
   settingsSchema: SettingsSchema
   effect(setup: () => () => void, label: string): void
   locale: {
@@ -73,6 +79,8 @@ interface Client extends Navigation {
     bind(namespace: typeof detectionId): DetectionText
     register(namespace: 'openvulcan-optimization', locales: typeof optimizationLocales): () => void
     bind(namespace: 'openvulcan-optimization'): OptimizationText
+    register(namespace: 'openvulcan-collaboration', locales: typeof collabLocales): () => void
+    bind(namespace: 'openvulcan-collaboration'): CollabText
     register(namespace: 'openvulcan-archive', locales: typeof archiveLocales): () => void
     bind(namespace: 'openvulcan-archive'): ArchiveText
     register(namespace: 'openvulcan-notifications', locales: typeof noticeLocales): () => void
@@ -125,6 +133,7 @@ function shortcut(scope: Client, id: string, order: number, label: () => string,
 }
 
 export function apply(ctx: Client & SettingsContext) {
+  let alerts: ReturnType<typeof notifications> | undefined
   ctx.effect(() => ctx.locale.register(section, languages), 'OpenVulcan locales')
   // A running DSH host can keep the previous package's icon exports after an upgrade.
   // 热更新后宿主可能仍按旧路径返回主包图标。只修正本包组件行，不影响导航或其他插件。
@@ -138,6 +147,8 @@ export function apply(ctx: Client & SettingsContext) {
       ['openvulcan-usage', usageLogo],
       ['openvulcan-optimization', optimizationLogo],
       ['openvulcan-archive', archiveLogo],
+      ['openvulcan-memory', memoryLogo.replaceAll('"', '%22')],
+      ['openvulcan-collaboration', collaborationLogo.replaceAll('"', '%22')],
       ['openvulcan-notifications', noticeLogo],
     ].map(([id, logo]) => `[data-plugin-row$=":${id}"] span[aria-hidden="true"] > img[alt=""] { content: url("${logo}"); }`).join('\n')
     document.head.appendChild(sheet)
@@ -200,13 +211,68 @@ export function apply(ctx: Client & SettingsContext) {
       name: skillsSlot, id, order: 12, label: () => text('title'), inject: () => ({ t: text }),
     }, SkillsPage))
   }))
+  const pickerListeners = new Set<() => void>()
+  let extras: import('../../model-manager/account-picker.tsx').PickerExtras | undefined
+  const picker = {
+    get: () => extras,
+    subscribe(fn: () => void) { pickerListeners.add(fn); return () => { pickerListeners.delete(fn) } },
+    share(value: NonNullable<typeof extras>) {
+      extras = value
+      for (const fn of pickerListeners) fn()
+      return () => {
+        if (extras !== value) return
+        extras = undefined
+        for (const fn of pickerListeners) fn()
+      }
+    },
+  }
+  const botListeners = new Set<() => void>()
+  let enabledServices = { bots:false, memory:false }
+  const bots = {
+    get: () => enabledServices,
+    subscribe(fn: () => void) { botListeners.add(fn); return () => { botListeners.delete(fn) } },
+    mount(role: keyof typeof enabledServices) {
+      const apply = (enabled:boolean) => {
+        enabledServices = { ...enabledServices, [role]:enabled }
+        for (const fn of botListeners) fn()
+      }
+      apply(true)
+      return () => apply(false)
+    },
+  }
+  feature('openvulcan-memory', () => ctx.inject(['slots','locale','sessions','uiWorkspace','layout','remote','connection','modelDirectories'], scope => {
+    const memory = installMemory(scope, memoryLogo, picker)
+    scope.effect(() => bots.mount('memory'), 'OpenVulcan memory')
+    scope.slots.inject(memorySlot, () => scope.slots.register({
+      name:memorySlot, id:'openvulcan-memory', order:11.6, label:memory.title, inject:()=>({}),
+    }, memory.Page))
+  }))
+  feature('openvulcan-collaboration', () => ctx.inject(['slots', 'locale', 'sessions', 'uiWorkspace', 'layout', 'remote', 'connection', 'modelDirectories'], scope => {
+    const id = 'openvulcan-collaboration'
+    scope.effect(() => scope.locale.register(id, collabLocales), 'OpenVulcan collaboration locales')
+    const text = scope.locale.bind(id)
+    const assistant = installAssistant(scope, collaborationLogo, picker, (kind, body, open) => alerts?.assistant(kind, body, open),
+      back => <Workflows assistant={assistant} directory={scope.modelDirectories} sessions={scope.sessions}
+        t={text} form={scope.configForms.get(section)} back={back}
+        open={id => scope.uiWorkspace.openSession(id)} />)
+    scope.effect(() => bots.mount('bots'), 'OpenVulcan Bots')
+    scope.slots.inject(collaborationSlot, () => scope.slots.register({
+      name: collaborationSlot, id, order: 11.5, label: () => text('title'),
+      inject: () => ({ assistant, directory: scope.modelDirectories, t: text, sessions: scope.sessions, form: scope.configForms.get(section),
+        open: (session: string) => scope.uiWorkspace.openSession(session) }),
+    }, CollaborationPage))
+    scope.inject(['slots', 'settingsNavigation'], ({slots,settingsNavigation}) => {
+      slots.inject('shell.overlay', () => slots.register({name:'shell.overlay', id, order:14,
+        inject: () => ({ t:text, open:assistant.openWorkflows })}, DueNotice))
+    })
+  }))
   feature('openvulcan-usage', () => ctx.inject(['slots', 'locale'], scope => {
     const id = 'openvulcan-usage'
     scope.effect(() => scope.locale.register(id, usageLocales), 'OpenVulcan usage locales')
     const text = scope.locale.bind(id)
     shortcut(scope, id, 32, () => text('title'), UsageIcon)
     scope.slots.inject(usageSlot, () => scope.slots.register({
-      name: usageSlot, id, order: 14, label: () => text('title'), inject: () => ({ t: text }),
+      name: usageSlot, id, order: 14, label: () => text('title'), inject: () => ({ t: text, bots }),
     }, UsagePage))
   }))
   feature('openvulcan-optimization', () => ctx.inject(['slots', 'locale', 'sessions'], scope => {
@@ -232,7 +298,13 @@ export function apply(ctx: Client & SettingsContext) {
     scope.effect(() => scope.locale.register(id, noticeLocales), 'OpenVulcan notification locales')
     const text = scope.locale.bind(id)
     const store = notifications(scope, text)
-    scope.effect(() => store.dispose, 'OpenVulcan system notifications')
+    scope.effect(() => {
+      alerts = store
+      return () => {
+        if (alerts === store) alerts = undefined
+        store.dispose()
+      }
+    }, 'OpenVulcan system notifications')
     scope.slots.inject(notificationsSlot, () => scope.slots.register<NoticeProps>({
       name: notificationsSlot, id, order: 15, label: () => text('title'), inject: () => ({ store, t: text }),
     }, NotificationsPage))
@@ -275,15 +347,15 @@ export function apply(ctx: Client & SettingsContext) {
   feature('openvulcan-theme', () => ctx.inject(['theme', 'configForms'], scope => installAppearance(scope, t, settingsPage)))
   feature('openvulcan-model-manager', () => ctx.inject(
     ['remote', 'remote.settings', 'remote.models', 'remote.llm', 'remote.credentials', 'settingsSchema'],
-    scope => installModels(scope, t, detection)))
+    scope => installModels(scope, t, detection, picker.share)))
 }
 
-function installModels(ctx: Client, t: Translate, detection: DetectionLink) {
+function installModels(ctx: Client, t: Translate, detection: DetectionLink, share: Parameters<typeof installPicker>[3]) {
   const workspace = new ModelWorkspace(ctx, ctx.remote)
   ctx.effect(() => workspace.listing.attach(ctx.remote), 'OpenVulcan model directory')
   ctx.effect(() => workspace.media.attach(ctx.remote), 'OpenVulcan media directory')
   ctx.effect(() => workspace.usage.attach(ctx.remote), 'OpenVulcan usage')
-  ctx.inject(['slots', 'modelDirectories', 'configForms'], scope => installPicker(scope, t, workspace))
+  ctx.inject(['slots', 'modelDirectories', 'configForms'], scope => installPicker(scope, t, workspace, share))
   const lifetime = new AbortController()
   ctx.effect(() => () => lifetime.abort(), 'OpenVulcan model page lifetime')
   type Page = Parameters<typeof ModelPage>[0]

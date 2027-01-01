@@ -188,7 +188,7 @@ html[data-ov-skin] {
     --ov-rail-bottom: var(--ov-rail-controls);
     --ov-brand-start: max(calc(var(--ov-rail-size) + 12px), var(--ov-mac-leading, 0px));
     --ov-title-start: calc(max(var(--ov-rail-size), var(--ov-sidebar-width, 0px)) + 8px);
-    --ov-title-end: calc(var(--ov-bar-controls) + 2 * var(--ov-command-size) + 20px);
+    --ov-title-end: calc(var(--ov-bar-controls) + 2 * var(--ov-command-size) + 20px + var(--ov-bots-offset,0px));
     /* The wordmark belongs to the title strip, independent of DSH mounting its
        clickable sidebar logo. The rail already supplies the mark on Windows.
        标题栏独立于宿主侧栏的可点击标识。Windows 直接复用左侧功能栏的图标。 */
@@ -313,7 +313,7 @@ html[data-ov-skin] {
       }
       div:has(> div > nav [data-slot-factory="sidebar.panel.icon"]) { container-type: normal; }
       div:has(> [data-slot="sidebar.session.action"]) { margin-top: 0; }
-      [data-slot="sidebar.session.action"] > button {
+      [data-slot="sidebar.session.action"] > button, [data-slot="sidebar.session.action"] .ov-native-new button {
         > span:has(kbd) { display: none; }
         > span:first-child { mask-image: none; overflow: visible; }
         height: 32px;
@@ -416,8 +416,8 @@ html[data-ov-skin] {
       &:has([data-sidebar-workspace-header] > div > :first-child + button) { --ov-tool-count: 2; }
       > div:has(> [data-slot="sidebar.session.action"]) {
         margin: 2px var(--ov-tool-inset) var(--ov-row-gap);
-        padding-right: calc((var(--ov-tool-size) + var(--ov-tool-gap)) * var(--ov-tool-count));
-        [data-slot="sidebar.session.action"] > button {
+        &:not(:has(.ov-bot-launch)), .ov-native-new { box-sizing: border-box; padding-right: calc((var(--ov-tool-size) + var(--ov-tool-gap)) * var(--ov-tool-count)); }
+        [data-slot="sidebar.session.action"] > button, [data-slot="sidebar.session.action"] .ov-native-new button {
           height: var(--ov-tool-size);
           padding: 0 4px;
           border: 0;
@@ -504,7 +504,7 @@ html[data-ov-skin] {
       &:has([data-slot="sidebar.session.action"]) [data-sidebar-workspace-header] > div:has(> div > input) + div {
         position: absolute;
         right: 0;
-        bottom: calc(100% + var(--ov-row-gap));
+        bottom: calc(100% + var(--ov-row-gap) + var(--ov-bot-section-height, 0px));
       }
     }
     :is([data-ov-rail] button, nav:has([data-slot-factory="sidebar.panel.icon"]) > :is(div,span) > button:first-child, [data-slot="settings.launcher"] button[data-signed-out]) {
@@ -539,7 +539,7 @@ html[data-ov-skin] {
     &[data-sidebar-collapsed] {
       [data-slot="sidebar"] > div { padding-left: 0; }
       [data-slot="sidebar"] div:has(> div > [data-slot="sidebar.settings"]) { display: flex; animation: none; }
-      [data-slot="sidebar.session.action"] > button {
+      [data-slot="sidebar.session.action"] > button, [data-slot="sidebar.session.action"] .ov-native-new button {
         position: fixed;
         top: calc((var(--ov-bar-height) - 28px) / 2);
         left: calc(var(--ov-title-start) + 34px);

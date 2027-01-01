@@ -210,7 +210,13 @@ function UsageLabel(props: Props) {
     name={name} label={label} service={service} source={source} t={t} openModels={() => workspace.open(service, current)} />
 }
 
-export function installPicker(scope: Scope, translate: Translate, workspace: ModelWorkspace) {
+// Share the conversation controls without creating a fake DSH session or changing its writer.
+export type PickerExtras = {
+  preferences: Preferences
+  render(slot: string, owner: object, modelDirectory: ModelDirectory, id: string): React.ReactNode
+}
+export function installPicker(scope: Scope, translate: Translate, workspace: ModelWorkspace,
+  share?: (extras: PickerExtras) => () => void) {
   const preferences = scope.configForms.get(section)
   const directory = pickerAccounts(workspace, scope.modelDirectories.catalogState)
   const inputs = pickerInputs(scope.modelDirectories.catalogState)
@@ -226,9 +232,10 @@ export function installPicker(scope: Scope, translate: Translate, workspace: Mod
     document.head.appendChild(sheet)
     return () => sheet.remove()
   }, 'OpenVulcan model picker styles')
-  const inject = (session: string) => ({
-    session, inputs, catalog: scope.modelDirectories.catalogState, modelDirectory: scope.modelDirectories.directoryFor(session), translate, workspace, preferences, directory,
+  const controls = (session: string, modelDirectory: ModelDirectory) => ({
+    session, inputs, catalog: scope.modelDirectories.catalogState, modelDirectory, translate, workspace, preferences, directory,
   })
+  const inject = (session: string) => controls(session, scope.modelDirectories.directoryFor(session))
   for (const name of ['conversation.composer.dock', 'conversation.hero.options']) {
     scope.slots.inject(name, () => scope.slots.register({ name, id: 'openvulcan-usage', order: -1, inject }, UsageDock))
   }
@@ -237,5 +244,15 @@ export function installPicker(scope: Scope, translate: Translate, workspace: Mod
   const options = 'conversation.input.model.options'
   const pane = 'conversation.input.model.pane'
   scope.slots.inject(options, () => scope.slots.register<Options>({ name: options, id: key, order: 10, inject }, AccountOption))
+  if (share) scope.effect(() => share({
+    preferences,
+    render(slot, owner, modelDirectory, id) {
+      const props = controls(id, modelDirectory)
+      if (slot === label) return <PickerModelLabel {...props} {...owner as LabelOwner} />
+      if (slot === options) return <AccountOption {...props} {...owner as Options} />
+      if (slot === pane) return <AccountPane {...props} {...owner as Controls} />
+      return null
+    },
+  }), 'OpenVulcan independent composer model controls')
   scope.slots.inject(pane, () => scope.slots.register<Controls>({ name: pane, key, inject }, AccountPane))
 }

@@ -128,3 +128,6 @@ html:not([data-ov-skin]) .ov-reasoning {
 .ov-reasoning .vk-mr-label:last-child { transform: translateX(calc(-100% + 6px)); }
 .ov-reasoning .vk-mr-labels { margin-inline: 8px; }
 .ov-reasoning [aria-disabled=true] { pointer-events: none; opacity: .55; }
+
+/* Filtered lists must keep the same text and checkmark alignment. */
+[data-model-menu] .scrollable[role=menu] { scrollbar-gutter: stable }

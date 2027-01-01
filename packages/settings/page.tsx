@@ -20,6 +20,8 @@ interface Props {
 const paths: Record<string, string> = {
   'openvulcan-detection': 'M3 10a9 9 0 0 1 18 1m-18 3c2-1 1-8 8-9m3 .3c5 1.5 6 7.7 4 13M6 17c.8-1.6 1-7.7 5-8.5s6 4 3.5 12M9 20c-1.4-2.7 1.8-5 2-8m.6 5-.6 4',
   'openvulcan-optimization': 'M9 17H7l-4 4V4h18v6M11 20v-4m5 4v-7m5 7v-9',
+  'openvulcan-memory': 'M5 3h14v18H5q-2 0-2-2V5q0-2 2-2ZM7 3v18m4-9h4m-4 4h3M13 3v5l2-1 2 1V3',
+  'openvulcan-collaboration': 'M3 3h6v6H3zM15 15h6v6h-6zM6 9v6q0 3 3 3h6M9 6h6q3 0 3 3v1m-3-1 3 3 3-3',
   'openvulcan-archive': 'M3 4h18v4H3zM5 8v12h14V8m-9 4h4',
   'openvulcan-notifications': 'M9 18H3.5c2-2 2.5-4 2.5-8a6 6 0 0 1 12 0c0 4 .5 6 2.5 8H9Zm3-16v2m-2 17q2 2 4 0',
   'openvulcan-usage': 'M3 3v18h18M8 16v-5m5 5V5m5 11V8',
@@ -33,6 +35,10 @@ const paths: Record<string, string> = {
   'agent-presets': 'm5 16 6-11a1.2 1.2 0 0 1 2 0l6 11M7 18h10M7 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Zm15 0a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z',
   'remote-connection': 'M3 4h18v12H3zM12 16v4m-5 0h10M6 8l2.5 2L6 12m5 0h4',
   general: 'M3 6h5m4 0h9M3 12h11m4 0h3M3 18h4m4 0h10M12 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm6 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm-7 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z',
+}
+
+export function CollaborationIcon({ size }: { size: number }) {
+  return <Icon name="openvulcan-collaboration" size={size} />
 }
 
 export function UsageIcon({ size }: { size: number }) {

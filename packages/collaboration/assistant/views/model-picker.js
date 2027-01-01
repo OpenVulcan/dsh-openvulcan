@@ -1,0 +1,81 @@
+import * as React from 'react'
+import { withSwitchLevel } from '../../../model-manager/levels.ts'
+
+export const ModelRuntime = React.createContext(null)
+const h = React.createElement
+const slot = 'conversation.input.model'
+const noop = () => () => {}
+const noTeam = () => false
+
+// Both policy editors read the live, already filtered composer catalog.
+function useCatalog() {
+  const { ctx } = React.useContext(ModelRuntime)
+  const store = ctx.modelDirectories.catalogState
+  React.useEffect(() => {
+    if (!store.getSnapshot().value) void ctx.modelDirectories.readCatalog()
+  }, [store, ctx])
+  return React.useSyncExternalStore(fn => store.subscribe(fn), () => store.getSnapshot())
+}
+
+export function useBotModels() {
+  const { value, error } = useCatalog()
+  return React.useMemo(() => ({
+    data: value?.groups.flatMap(group => group.models.map(item => ({
+      provider: group.id, providerName: group.name, model: item.id, name: item.name,
+    }))), error,
+  }), [value, error])
+}
+
+export function ModelMenu({ model, onModel, disabled, inherited, bot }) {
+  const { ctx, picker, t, useMobile, useDocumentPortal } = React.useContext(ModelRuntime)
+  const catalog = useCatalog()
+  const extras = React.useSyncExternalStore(picker.subscribe, picker.get)
+  const entry = React.useSyncExternalStore(fn => ctx.slots.subscribe(slot, fn), () => ctx.slots.entriesOfSlot(slot)[0])
+  const [pending, setPending] = React.useState(null)
+  const saving = React.useRef(false)
+  const id = React.useId()
+  const following = !model || model.isDefault
+  const current = (following ? inherited ?? model ?? catalog.value?.default : model) ?? null
+  const groups = catalog.value?.groups ?? []
+  const state = { current, groups, status: catalog.status, failures: catalog.value?.failures ?? [],
+    pending, error: catalog.error ?? null }
+  async function save(input) {
+    if (disabled || saving.current) return { ok: false, error: { message: t('error.conflict') } }
+    const live = ctx.modelDirectories.catalogState.getSnapshot().value
+    const target = input && live?.groups.find(g => g.id === input.provider)?.models.find(m => m.id === input.model)
+    if (input && (!target || (input.reasoningEffort && !target.reasoning?.efforts.some(e => e.id === input.reasoningEffort))))
+      return { ok: false, error: { message: t('error.model_unavailable') } }
+    saving.current = true
+    setPending(input ?? current)
+    try {
+      const selected = input && withSwitchLevel(input, current, live.groups,
+        extras?.preferences.getSnapshot().value?.reasoningDefaults, live.default)
+      const ok = await onModel(selected)
+      return ok ? { ok: true } : { ok: false, error: { message: t('error.model_unavailable') } }
+    } finally {
+      saving.current = false
+      setPending(null)
+    }
+  }
+  // Reuse DSH's live ModelSelect and document portal. Its normal inject(session)
+  // owns the ordinary session writer, so supply a controlled Bot directory instead.
+  const modelDirectory = { store: { getSnapshot: () => state, subscribe: noop }, select: save }
+  function renderSlot(key, owner, options) {
+    const body = extras?.render(key, owner, modelDirectory, id) ?? options?.fallback
+    if (key !== slot + '.options') return body
+    return h(React.Fragment, null, body, h('button', {
+      className: 'ov-picker-row ov-bot-follow', type: 'button', role: 'menuitemradio',
+      'aria-checked': following, disabled: owner.locked, 'data-memory': 'bot-follow-default',
+      onClick: async () => {
+        if (following || (await save())?.ok) owner.dismiss()
+      },
+    }, h('span', null, t('hostDefault')), following && h('span', { 'aria-hidden': true }, '✓')))
+  }
+  return h('div', { className: 'ov-bot-native-model', 'data-memory': bot ? 'crew-model' : 'cobotModel' },
+    entry ? h(entry.component, {
+      locked: disabled, available: true, directory: modelDirectory.store,
+      load: () => ctx.modelDirectories.readCatalog(), select: save,
+      resolveText: text => ctx.locale.resolveText(text), t: ctx.locale.bind(entry.locale),
+      useProjection: noTeam, useMobile, useDocumentPortal, renderSlot,
+    }) : h('small', { role: 'status' }, t('noModels')))
+}

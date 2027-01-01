@@ -22,7 +22,7 @@ const sdk = new URL(import.meta.resolve('@deepseek-ai/dsh-llm-pi-ai/src/config.t
 const license = await readFile(new URL('../LICENSE', sdk), 'utf8')
 
 await build({
-  entryPoints: ['index', 'models', 'detection', 'theme', 'environment', 'project-groups', 'usage', 'optimization', 'optimization-worker', 'archive', 'notifications'].map(file => root + '/src/' + file + '.ts').concat(root + '/src/skills.js'),
+  entryPoints: ['index', 'models', 'detection', 'theme', 'environment', 'project-groups', 'usage', 'optimization', 'optimization-worker', 'archive', 'memory', 'collaboration', 'notifications'].map(file => root + '/src/' + file + '.ts').concat(root + '/src/skills.js'),
   outdir: root + '/lib',
   define: { __OPENVULCAN_PRICING_KEY__: JSON.stringify(pricingKey) },
   target: 'node24', bundle: true, platform: 'node', format: 'esm', packages: 'external',
@@ -75,7 +75,7 @@ await build({
   entryPoints: [root + '/src/client.tsx'],
   outfile: root + '/lib/client.js',
   target: 'es2022', bundle: true, platform: 'browser', format: 'cjs',
-  jsx: 'automatic', external: hostModules, plugins: [statPill], loader: { '.css': 'text', '.svg': 'dataurl', '.png': 'dataurl' },
+  jsx: 'automatic', external: hostModules, plugins: [statPill], loader: { '.css': 'text', '.svg': 'dataurl', '.png': 'dataurl', '.webp': 'dataurl' },
   banner: { js: '/*! @deepseek-ai/dsh-client-ui-chat stat pills\n' + chatLicense + '\n*/\nwindow.__ModuleLoader__.load({id:' + JSON.stringify(name) +
     ',factory(require){ const module={exports:{}};const exports=module.exports;' },
   footer: { js: 'return module.exports; }});' },

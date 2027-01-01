@@ -1,0 +1,225 @@
+.ov-assistant-home {
+  width:100%; height:100%; display:flex; min-width:0; min-height:0; overflow:hidden;
+  background:var(--vk-panel, var(--dsw-alias-bg-layer-2));
+}
+.ov-bot-launch .ov-native-new {width:100%}
+.ov-bot-launch .ov-native-new > * {width:100%;flex:1}
+.ov-bot-launch .ov-bot-launch-label button[data-memory=open-hub] {margin-inline-start:auto}
+.ov-bot-launch .ov-bot-launch-label button[data-memory=crew-list] {margin-inline-start:0}
+.ov-bot-launch .ov-bot-launch-label {padding-inline:0}
+.ov-bot-launch .ov-bot-launch-room {min-width:0}
+.ov-bot-launch .ov-bot-launch-room:has([aria-current=page]) { background:var(--vk-panel,var(--dsw-alias-interactive-bg-hover)) }
+html[data-ov-skin] .ov-bot-launch {
+  .ov-bot-launch-room:has([aria-current=page]) {box-shadow:inset 2px 0 var(--vk-ember)}
+  .ov-bot-launch-room button {border-radius:0}
+  .ov-bot-launch-label {border-top:1px solid var(--vk-line);margin-top:10px;padding-top:6px}
+  --ov-bot-text:var(--vk-ink);--ov-bot-muted:var(--vk-ink-2);--ov-bot-accent:var(--vk-signal);
+  --ov-bot-line:var(--vk-line);--ov-bot-paper:var(--vk-panel);
+}
+.ov-assistant-home :is(.ov-bot,.ov-bot-launch) {
+  --ov-bot-paper:var(--vk-panel,var(--dsw-alias-bg-layer-2));
+  --ov-bot-text:var(--vk-ink,var(--dsw-alias-label-primary));
+  --ov-bot-muted:var(--vk-ink-2,var(--dsw-alias-label-secondary));
+  --ov-bot-accent:var(--vk-signal,var(--dsw-alias-state-business-primary));
+  --ov-bot-line:var(--vk-line,var(--dsw-alias-settings-card-stroke));
+}
+.ov-assistant-home .ov-bot-launch { gap:4px; min-width:0 }
+.ov-assistant-home .ov-bot-chat-main header { min-height:42px; -webkit-app-region:no-drag; border-color:var(--ov-bot-line) }
+.ov-assistant-home .ov-bot-chat-main header > img { display:none }
+.ov-assistant-home .ov-bot-chat-actions { grid-column:3; margin-right:12px }
+.ov-assistant-home .ov-bot-chat-title h2 { font-size:14px }
+.ov-assistant-home .ov-bot-welcome { max-width:680px; gap:12px; padding:24px; }
+.ov-assistant-home .ov-bot-welcome h2 { font-size:22px; letter-spacing:0 }
+.ov-assistant-home .ov-bot-hero-mark::before { display:none }
+.ov-assistant-home .ov-bot-hero-mark img { width:46px;height:46px }
+.ov-assistant-home .ov-bot-welcome .ov-bot-features { display:flex; flex-flow:column; width:min(100%,470px); gap:0; margin:8px 0 }
+.ov-assistant-home .ov-bot-welcome .ov-bot-feature {
+  display:grid; grid-template-columns:22px auto 1fr; gap:12px; align-items:center; width:100%;
+  padding:11px 14px; text-align:start; background:transparent; color:inherit; border:none;
+  border-block-start:1px solid var(--ov-bot-line); border-radius:0; box-shadow:none; min-height:0;
+}
+.ov-assistant-home .ov-bot-welcome .ov-bot-feature:hover { background:var(--ov-bot-tint) }
+.ov-assistant-home .ov-bot-welcome .ov-bot-feature > svg { justify-self:end }
+.ov-assistant-home .ov-bot-chat-main :is(.ov-bot-log, footer) { width:min(100% - 32px,900px) }
+html[data-ov-skin] .ov-assistant-home {
+  border-radius:0;
+  :is(button, input, select, textarea,.ov-bot-composer,.ov-bot-pref-group,.ov-bot-notice,.ov-bot-hub,.ov-bot-feature,.ov-bot-workspace,.ov-bot-overview) { border-radius:0; box-shadow:none }
+  .ov-bot-launch-room:has([aria-current=page]) { box-shadow:inset 2px 0 var(--vk-ember); background:var(--vk-panel) }
+  .ov-bot-composer { border:1px solid var(--vk-line-strong); background:var(--vk-panel) }
+  .ov-bot-composer:focus-within { border-color:var(--vk-signal) }
+  .ov-bot-hub-title { background:var(--vk-ground-2);border-color:var(--vk-line) }
+  .ov-bot-hub-modes button[aria-current=page] {
+    background:var(--vk-panel);color:var(--vk-ink);box-shadow:inset 2px 0 var(--vk-ember);
+  }
+  .ov-bot-hub-modes button[aria-current=page] svg {color:var(--vk-ember)}
+  .ov-bot-prefs-scroll {background:var(--vk-ground)}
+  :is(.ov-bot-pref-box,.ov-bot-pref-assistants) {
+    background:var(--vk-panel);border:1px solid var(--vk-line);border-radius:0;
+  }
+  .ov-bot-skill-tabs button[aria-pressed=true] {border-bottom-color:var(--vk-ember)}
+  .ov-bot-pref-sections button[aria-pressed=true]::after,
+  .ov-bot-center-tabs [aria-pressed=true]::after,
+  .ov-bot-settings-tabs button[aria-selected=true]::after {background:var(--vk-ember);border-radius:0}
+  input[role=switch] {background:var(--vk-line-strong)}
+  input[role=switch]::after {border-radius:0;box-shadow:none}
+  input[role=switch]:checked, [role=switch][aria-checked=true] {background:var(--vk-signal)}
+  input[role=switch]:checked::after {background:var(--vk-ink-inverse)}
+}
+
+@media (max-width: 660px) {
+  .ov-assistant-home .ov-bot-welcome {padding:12px}
+  .ov-assistant-home .ov-bot-welcome h2 {font-size:18px}
+}
+
+.ov-assistant-home .ov-bot-hub-brand {padding:14px 0; gap:6px}
+.ov-assistant-home .ov-bot-hub-brand h1 {font-size:15px; letter-spacing:0}
+.ov-assistant-home .ov-bot-hub-title [data-memory=about] span {overflow:hidden;text-overflow:ellipsis}
+
+.ov-bot-customize { font-size:13px; color:var(--ov-bot-muted) }
+.ov-bot-customize summary { padding-block:4px }
+.ov-bot-customize .ov-bot-crew-field { margin-block:12px }
+.ov-bot-launch[data-wide=true] { min-width:0;container-type:inline-size }
+@container (max-width: 240px) {
+  .ov-bot-launch [data-memory=cobot-launch] time {display:none}
+  .ov-bot-launch .ov-bot-launch-label > button[data-memory] {width:24px;padding-inline:3px}
+  .ov-bot-launch .ov-bot-launch-label > button:first-child {gap:3px}
+  .ov-bot-launch .ov-bot-launch-label > button:first-child span + span {display:none}
+}
+html[data-ov-skin] :is(.ov-bot-launch, .ov-assistant-home) {
+  .ov-bot-main-badge {background:var(--vk-hover);color:var(--vk-signal);border-radius:0}
+  :is(.ov-bot-crew-dialog,.ov-bot-crew-modal,.ov-bot-command, dialog) :is(button, input, textarea, select) {border-radius:0}
+}
+
+/* Reserve gutters on the scroll owner. Keep the thread centered on the composer. */
+.ov-assistant-home .ov-bot-thread { scrollbar-gutter: stable both-edges }
+.ov-bot-launch .ov-bot-launch-rooms { scrollbar-gutter: stable }
+.ov-assistant-home :is(
+  .ov-bot-prefs-scroll,.ov-bot-usage-scroll,.ov-bot-journal-scroll,.ov-bot-reports-scroll,
+  .ov-bot-folders,.ov-bot-paper,.ov-bot-hub-modes,.ov-bot-overview,.ov-bot-crew-body,
+  .ov-bot-profile-body,.ov-bot-crew-modal,.ov-bot-room-list,.ov-bot-dispatch-body,
+  .ov-bot-dispatch-models,.ov-bot-center-skills,.ov-bot-center-workspaces,
+  .ov-bot-overview-body,.ov-bot-center-menu,.ov-bot-center-index,.ov-bot-skills,
+  .ov-bot-auto-scroll,.ov-bot-room-access-body,.ov-bot-main-grants,.ov-bot-access-options,
+  .ov-bot-crew-fields,.ov-bot-crew-grants,.ov-bot-crew-tag-options,.ov-bot-crew-preview,
+  .ov-bot-use-drawer,.ov-bot-journal-drawer,.ov-bot-composer textarea,[data-scroll],[role=listbox]
+) { scrollbar-gutter: stable }
+.ov-assistant-home :is(.ov-bot-line,.ov-bot-crew-field,.ov-bot-dispatch-select) { min-width: 0 }
+.ov-assistant-home select {
+  min-width: 0; max-width: 100%; box-sizing: border-box; text-overflow: ellipsis;
+  color: var(--ov-bot-text); background-color: var(--ov-bot-paper);
+}
+.ov-assistant-home select option { background: var(--ov-bot-paper); color: var(--ov-bot-text) }
+html[data-ov-skin] .ov-assistant-home {
+  select:not(.ov-bot-diff-tools *) {
+    background-color:var(--vk-panel); color:var(--vk-ink); border:1px solid var(--vk-line-strong);
+    border-radius:0; min-height:28px;
+  }
+  select:enabled:hover { border-color:var(--vk-signal) }
+  select:focus-visible { outline:1px solid var(--vk-signal); outline-offset:1px }
+  :is(.ov-bot-chat-main,.ov-bot-thread) { background: var(--vk-ground) }
+  .ov-bot-chat-main > header { background: var(--vk-panel) }
+  .ov-bot-chat-main header { border-color:var(--vk-line) }
+}
+
+.ov-bot-nickname {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; margin: 4px 0 6px;
+}
+.ov-bot .ov-bot-nickname input {
+  box-sizing: border-box; min-width: 0; width: 100%; height: 32px; margin: 0; padding: 0 9px;
+  appearance: none; border: 1px solid var(--vk-line-strong, var(--ov-bot-line)); border-radius: 8px;
+  color: var(--ov-bot-text); background: var(--ov-bot-paper); font: inherit; font-size: 13px; font-weight: 400;
+}
+.ov-bot-nickname input::placeholder { color: var(--ov-bot-muted) }
+.ov-bot .ov-bot-nickname input:focus { border-color: var(--vk-signal, var(--ov-bot-accent)); outline: none }
+.ov-bot .ov-bot-nickname button { min-height: 32px; margin: 0; padding-inline: 12px; border-radius: 8px }
+.ov-bot .ov-bot-nickname button:disabled { background: var(--ov-bot-tint); color: var(--ov-bot-muted); opacity: .7 }
+html[data-ov-skin] .ov-bot-nickname :is(input,button) { border-radius: 0 }
+.ov-bot-folded-unread { inline-size: 6px; block-size: 6px; background: var(--vk-accent, currentColor); border-radius: 50%; }
+
+.ov-bot-crew-face, .ov-bot-cobot-mark { object-fit: cover; border-radius: 22% }
+.ov-bot-portrait { display: grid; min-width: 0; grid-template-columns: minmax(0,1fr); gap: 8px; padding-block: 2px 4px }
+.ov-bot-portrait-list { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); gap: 4px; max-width: 324px }
+.ov-bot .ov-bot-portrait-list button {
+  display: block; aspect-ratio: 1; padding: 2px; min-width: 0; min-height: 0; background: none;
+  border: 1px solid transparent; border-radius: 9px; margin: 0; height: auto
+}
+.ov-bot .ov-bot-portrait-list button:is(:hover,[aria-pressed=true]) {
+  border-color: var(--vk-signal,var(--ov-bot-accent)); background: var(--ov-bot-tint)
+}
+.ov-bot-portrait-list img { display: block }
+.ov-bot .ov-bot-portrait :is(input,select) {
+  box-sizing: border-box; width: 100%; min-width: 0; height: 32px; padding-inline: 8px; font: inherit;
+  background: var(--ov-bot-paper); color: var(--ov-bot-text); border: 1px solid var(--ov-bot-line);
+  border-radius: 7px; text-overflow: ellipsis
+}
+.ov-bot .ov-bot-portrait :is(input,select):focus { border-color: var(--vk-signal,var(--ov-bot-accent)); outline: none }
+.ov-bot-portrait small { line-height: 1.5; color: var(--ov-bot-muted) }
+.ov-bot-portrait progress { width: 100%; height: 5px; accent-color: var(--vk-signal,var(--ov-bot-accent)) }
+.ov-bot-portrait-preview { display: grid; justify-items: center; gap: 10px }
+.ov-bot-portrait-preview img { object-fit: cover; border-radius: 20% }
+.ov-bot-portrait-preview > div { display: flex; gap: 6px }
+html[data-ov-skin] :is(.ov-bot-crew-face,.ov-bot-cobot-mark,.ov-bot-portrait img,.ov-bot-portrait :is(select,input,button),.ov-bot-crew-portraits button) { border-radius: 0 }
+
+.ov-bots-window,.ov-bots-launcher,.ov-bots-chip {
+  --bf:var(--vk-panel,var(--dsw-alias-bg-layer-2));--bl:var(--vk-line-strong,var(--dsw-alias-settings-card-stroke));
+  --bt:var(--vk-ink,var(--dsw-alias-label-primary));--bm:var(--vk-ink-2,var(--dsw-alias-label-secondary));
+  --bh:var(--vk-hover,var(--dsw-alias-interactive-bg-hover));--ba:var(--vk-signal,var(--dsw-alias-state-business-primary));
+  color:var(--bt);pointer-events:auto;box-sizing:border-box;-webkit-app-region:no-drag;font-size:13px
+}
+.ov-bots-window,.ov-bots-chip {
+  position:fixed;z-index:250;display:flex;background:var(--bf);border:1px solid var(--bl);border-radius:12px;
+  box-shadow:0 14px 50px rgba(0,0,0,.18),0 2px 6px rgba(0,0,0,.08);overflow:hidden
+}
+.ov-bots-window {flex-direction:column;outline:none}
+.ov-bots-window[data-max] {border-radius:0;border:0}
+.ov-bots-window[inert],.ov-bots-chip[inert] {pointer-events:none}
+.ov-bots-chip[aria-hidden=true] {visibility:hidden}
+.ov-bots-bar,.ov-bots-chip,.ov-bots-place {display:flex;align-items:center;gap:4px;user-select:none}
+.ov-bots-bar {height:38px;flex:none;padding:0 6px;border-bottom:1px solid var(--bl);touch-action:none;cursor:move}
+.ov-bots-bar strong {flex:1;font-size:13px;white-space:nowrap}
+.ov-bots-place {font-size:12px;margin-inline-end:6px;color:var(--bm)}
+.ov-bots-place select {font:inherit;color:var(--bt);background:var(--bf);border:1px solid var(--bl);border-radius:5px;padding:3px 5px}
+.ov-bots-launcher,.ov-bots-bar button,.ov-bots-chip button {
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;background:transparent;border:none;
+  padding:0 6px;height:28px;font:inherit;cursor:pointer;color:var(--bm);border-radius:6px;
+}
+:is(.ov-bots-bar,.ov-bots-chip) button:hover,.ov-bots-launcher:is(:hover,[aria-expanded=true]) {background:var(--bh);color:var(--bt)}
+:is(.ov-bots-bar,.ov-bots-chip) button:focus-visible,.ov-bots-launcher:focus-visible {outline:1px solid var(--ba);outline-offset:-1px}
+.ov-bots-nav {width:226px;height:100%;display:flex;flex:none;padding-inline:10px;box-sizing:border-box;overflow-y:auto;
+  background:var(--vk-ground,var(--dsw-specific-sidebar-fill,var(--bf)));border-inline-end:1px solid var(--bl);scrollbar-gutter:stable}
+.ov-bots-nav .ov-bot-launch {min-width:0}
+.ov-bots-nav .ov-bot-launch-label {border-top:none!important;margin:4px 0!important;padding:0!important}
+.ov-bots-body {display:flex;min-height:0;flex:1;position:relative}
+.ov-bots-body .ov-assistant-home {flex:1}
+.ov-bots-body [data-ov-collaboration] {overflow:auto;flex:1;padding:12px}
+.ov-bots-window[data-compact] .ov-bots-nav {position:absolute;inset:0 auto 0 0;z-index:12;width:min(88%,262px)}
+.ov-bots-shade {position:absolute;inset:0;z-index:11;background:rgba(0,0,0,.18);border:0}
+.ov-bots-window [data-grip] {position:absolute;z-index:13;touch-action:none}
+.ov-bots-window :is([data-grip=n],[data-grip=s]) {left:7px;right:7px;height:5px;cursor:ns-resize}
+.ov-bots-window :is([data-grip=e],[data-grip=w]) {top:7px;bottom:7px;width:5px;cursor:ew-resize}
+.ov-bots-window :is([data-grip=ne],[data-grip=sw]) {width:10px;height:10px;cursor:nesw-resize}
+.ov-bots-window :is([data-grip=nw],[data-grip=se]) {width:10px;height:10px;cursor:nwse-resize}
+.ov-bots-window [data-grip^=n] {top:0}
+.ov-bots-window [data-grip^=s] {bottom:0}
+.ov-bots-window [data-grip$=e] {right:0}
+.ov-bots-window [data-grip$=w] {left:0}
+.ov-bots-chip {max-width:calc(100vw - 24px);padding:4px;touch-action:none;gap:0}
+.ov-bots-chip button:first-child {height:auto;min-height:30px;display:grid;grid-template-columns:18px auto 1fr auto;gap:4px 8px;padding:4px 8px;text-align:left;color:var(--bt)}
+.ov-bots-chip span {font-size:12px;color:var(--bm)}
+.ov-bots-chip small {grid-column:2/-1;color:var(--bm);font-size:12px}
+.ov-bots-chip[data-status=waiting] span {color:var(--vk-ember,var(--ba))}
+.ov-bots-chip[data-status=failed] span {color:var(--vk-danger,var(--dsw-alias-state-error-primary))}
+.ov-bots-chip[data-status=running]::after {content:"";height:2px;background:var(--ba);position:absolute;bottom:0;left:0;width:36%;animation:ov-bots-run 1.6s ease-in-out infinite alternate}
+@keyframes ov-bots-run {to{transform:translateX(178%)}}
+@media (prefers-reduced-motion:reduce){.ov-bots-chip[data-status=running]::after{animation:none;width:100%}}
+.ov-bots-launcher i,.ov-bots-chip i {border-radius:50%;background:var(--vk-ember,var(--ba));width:6px;height:6px}
+.ov-bot-launch .ov-bots-launcher {justify-content:flex-start;padding-inline:10px;margin-top:5px;flex:none;background:transparent;color:var(--bt)}
+.ov-bot-launch .ov-bots-launcher:is(:hover,[aria-expanded=true]) {background:var(--bh)}
+.ov-bots-launcher[data-top] {position:fixed;z-index:40;top:6px;right:12px;font-size:13px;color:var(--bt);background:var(--bf)}
+html[data-ov-skin] .ov-bots-launcher[data-top] {right:calc(var(--ov-bar-controls) + 82px);background:var(--vk-ground)}
+html[data-ov-skin]:has(.ov-bots-launcher[data-top]) div:has(> [data-shell-overlay]) {--ov-bots-offset:78px}
+html[data-ov-skin] :is(.ov-bots-window,.ov-bots-chip,.ov-bots-launcher,.ov-bots-place select,.ov-bots-bar button,.ov-bots-chip button) {border-radius:0}
+html[data-ov-skin] .ov-bots-bar {background:var(--vk-ground-2)}
+html:not([data-ov-skin]):has(.ov-bots-launcher[data-top]) header[data-window-drag]:has([data-conversation-header-leading]) {padding-right:90px}
+html[data-windows-titlebar]:not([data-ov-skin]) .ov-bots-launcher[data-top] {right:calc(100vw - env(titlebar-area-width,calc(100vw - 138px)) + 12px)}
+@media(max-width:600px){.ov-bots-place{font-size:0}.ov-bots-place select{font-size:12px}.ov-bots-bar{gap:0;padding:0 2px}}

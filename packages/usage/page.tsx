@@ -1,5 +1,5 @@
 import { MediaDetails, mediaAction } from './media-view.tsx'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useSyncExternalStore, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { accounts } from '../model-manager/accounts.tsx'
 import type { AccountDirectory } from '../accounts/contracts.ts'
 import { SettingsTabs } from '../settings/tabs.tsx'
@@ -12,12 +12,13 @@ import { Matching, PriceList } from './pricing.tsx'
 import styles from './usage.css'
 
 const ranges = ['now','week','month','all','custom'] as const
+const botKinds = ['botMain','botAgent','botGroup','botTask','botAutomation','botService'] as const
 const tabs = ['overview','mapping','prices','manage'] as const
 const limit = 30
 type Mode = GroupBy | 'recent'
 const modes: Mode[] = ['recent','models','providers','accounts']
 
-function Details({ rows, t, fx, sum }: Text & { rows: Row[]; fx: Exchange; sum: Totals }) {
+function Details({ rows, t, fx, sum, bot }: Text & { bot: boolean; rows: Row[]; fx: Exchange; sum: Totals }) {
   const [mode, show] = useState<Mode>('recent')
   const [merge, toggle] = useState(false)
   const [page, change] = useState(0)
@@ -32,7 +33,7 @@ function Details({ rows, t, fx, sum }: Text & { rows: Row[]; fx: Exchange; sum: 
   const name = mode === 'accounts' || mode === 'recent' || (mode === 'models' && !merge)
   return <section className="ou-box">
     <div className="ou-line ou-inset">
-      <div className="ou-tabs">{modes.map(m=><button key={m} data-mode={m} aria-pressed={mode===m}
+      <div className="ou-tabs">{(bot ? [...modes, 'botRuns' as const] : modes).map(m=><button key={m} data-mode={m} aria-pressed={mode===m}
         onClick={()=>{show(m);change(0)}}>{t(m)}{m===mode && <small> {count}</small>}</button>)}</div>
       {mode==='models' && <label><input type="checkbox" checked={merge} onChange={e=>{toggle(e.target.checked);change(0)}}/>{t('merge')}</label>}
       <Pages index={pos} count={pages} change={change} t={t}/>
@@ -40,7 +41,7 @@ function Details({ rows, t, fx, sum }: Text & { rows: Row[]; fx: Exchange; sum: 
     <div className="ou-scroll">
       <table>
         <thead><tr>
-          {mode==='recent' && <th>{t('time')}</th>}<th>{t('provider')}</th>{name && <th>{t('account')}</th>}
+          {mode==='recent' && <th>{t('time')}</th>}<th>{t(mode==='botRuns'?'botRuns':'provider')}</th>{name && <th>{t('account')}</th>}
           {model && <th>{t('model')}</th>}
           {mode==='recent' ? <><th>{t('effort')}</th><th>{t('speedTier')}</th></> : <th>{t('requests')}</th>}
           <th>{t('cost')}</th>{numbers.map(n=><th key={n}>{t(n)}</th>)}<th>{t('tokens')}</th>
@@ -51,13 +52,15 @@ function Details({ rows, t, fx, sum }: Text & { rows: Row[]; fx: Exchange; sum: 
             <small>{dayKey(new Date(r.time))}{r.media?' · '+t(r.media.status==='failed'?'failedMedia':r.media.status):r.attempt?' · '+t('attempt'):''}</small></td>
           <td><Brand route={r} t={t}/></td><td>{account(r,t)}</td><td><b>{r.model || t('unknown')}</b>
             {r.media && <span className="ou-tag">{mediaAction(r.media.action,t)}</span>}
+            {r.source === 'collaboration' && <> <span className="ou-tag">{t(r.botKind ?? 'botService')}{r.botRef && ' · ' + r.botRef.slice(0,8)}</span></>}
             {r.source === 'detection' && <> <span className="ou-tag">{t('detection')}</span></>}</td>
           <td>{r.media ? '—' : r.effort || '—'}</td><td>{serviceLabel(r,t)}</td><td title={tierName(r,t)}>{r.cost==null?t('none'):money(r.cost,fx)}</td>
           {numbers.map(n=><td key={n} title={r[n].toLocaleString()}>{compact(r[n])}</td>)}
           <td title={r.total.toLocaleString()}>{r.media && r.media.totalTokens == null ? '—' : compact(r.total)}</td>
           <td>{r.speed==null?'—':'≈'+Math.round(r.speed)+' tok/s'}</td><td>{r.latency==null?'—':'≈'+(r.latency/1000).toFixed(2)+' s'}</td>
         </tr>) : buckets.slice(start,start+limit).map(({sample:r,sum:s,key})=><tr key={key}>
-          <td><Brand route={r} t={t}/>{mode!=='providers' && <small>{r.entry}</small>}</td>
+          {mode==='botRuns' ? <td>{t(r.botKind ?? 'botService')}<small title={r.botRef}>{r.botRef?.slice(0,8) ?? t('botUnlinked')}</small></td> :
+            <td><Brand route={r} t={t}/>{mode!=='providers' && <small>{r.entry}</small>}</td>}
           {name && <td>{account(r,t)}</td>}{model && <td>{r.model || t('unknown')}</td>}
           <td>{s.requests}</td><td>{cost(s,fx)}{!!s.unknown && <small>{s.unknown} {t('unpriced')}</small>}</td>
           {numbers.map(n=><td key={n}>{s[n].toLocaleString()}</td>)}<td><b>{s.total.toLocaleString()}</b></td>
@@ -71,6 +74,8 @@ function Details({ rows, t, fx, sum }: Text & { rows: Row[]; fx: Exchange; sum: 
         <dt>{t('time')}</dt><dd>{local(current.time)}</dd>
         <dt>{t('requestSource')}</dt><dd>{t(current.source ?? 'session')}</dd>
         {!current.media && <><dt>{t('speedTier')}</dt><dd>{serviceLabel(current,t)}</dd></>}
+        {(current.estimatedContext != null || current.estimatedTools != null) && <><dt>{t('estimates')}</dt>
+          <dd>{current.estimatedContext?.toLocaleString() ?? '—'} / {current.estimatedTools?.toLocaleString() ?? '—'} tokens</dd></>}
         <dt>{t('service')}</dt><dd>{current.entry || '—'}</dd>
         {!current.media && <><dt>{t('reference')}</dt><dd>{isPrice(current.rule)?source(current.rule)+' · '+current.rule.id:current.rule?t('own'):t('none')}</dd>
         <dt>{t('rule')}</dt><dd>{current.cost == null && isPrice(current.rule) ? t('noRate') : tierName(current,t)}</dd></>}
@@ -88,7 +93,8 @@ function Details({ rows, t, fx, sum }: Text & { rows: Row[]; fx: Exchange; sum: 
   </section>
 }
 
-function Overview({ result, t, match, active, invalidMatches, exchange, setExchange }: Text & {
+function Overview({ result, t, match, active, showBots, showMemory, invalidMatches, exchange, setExchange }: Text & {
+  showBots: boolean; showMemory: boolean
   result: Result; match(): void; exchange: string; setExchange(value: string): void; active: boolean; invalidMatches?: boolean
 }) {
   const [range, set] = useState<typeof ranges[number]>('week')
@@ -102,20 +108,26 @@ function Overview({ result, t, match, active, invalidMatches, exchange, setExcha
   const [yuan, currency] = useState(false)
   const invalidFx = (!Number.isFinite(Number(exchange)) || Number(exchange)<0.01)
   const fx = invalidMatches || invalidFx ? NaN : yuan ? Number(exchange) : undefined
-  const pool = result.allRoutes.filter(r=>!provider || r.family.id===provider)
-  const providers = new Map(result.allRoutes.map(r=>[r.family.id,r.family.name]).filter(([id])=>!!id) as [string,string][])
+  const bot = origin === 'collaboration' && showBots
+  const [kind, setKind] = useState('')
+  const subset = useMemo(() => bot ? result.rows.filter(r => r.source === 'collaboration') : result.rows, [result,bot])
+  const routes = useMemo(() => bot ? [...new Map(subset.map(r=>[r.key,r])).values()] : result.allRoutes, [result,bot,subset])
+  const pool = routes.filter(r=>!provider || r.family.id===provider)
+  const providers = new Map(routes.map(r=>[r.family.id,r.family.name]).filter(([id])=>!!id) as [string,string][])
   const people = new Map(pool.map(r=>[r.account, (r.entry || r.family.name) + ' · ' + account(r,t)]))
   const models = [...new Set(pool.filter(r=>!who || who===r.account).map(r=>r.model))].sort()
   useEffect(()=>{
+    if ((origin === 'collaboration' && !showBots) || (origin === 'memory' && !showMemory)) setOrigin('')
     if (provider && !providers.has(provider)) { select(''); choose(''); pick('') }
     else if (who && !people.has(who)) { choose(''); pick('') }
     else if (model && !models.includes(model)) pick('')
-  }, [result,provider,who,model])
+  }, [result,provider,who,model,origin,showBots,showMemory])
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
-  const filtered = useMemo(()=>!origin && !provider && !who && !model ? result.rows :
-    result.rows.filter(r=>(!origin || origin===(r.source ?? 'session')) &&
+  const filtered = useMemo(()=>!origin && !provider && !who && !model ? subset :
+    subset.filter(r=>(!origin || (origin === 'media' && r.media) || origin===(r.source ?? 'session')) &&
+      (!bot || !kind || kind === (r.botKind ?? 'botService')) &&
       (!provider || provider===r.family.id) && (!who || who===r.account) && (!model || model===r.model)),
-    [result,origin,provider,who,model])
+    [subset,bot,kind,origin,provider,who,model])
   const begin = range==='custom' ? new Date(from+'T00:00:00') : range==='all' ? offsetDay(new Date(filtered.at(-1)?.time ?? now),0)
     : offsetDay(now, range==='now'?0:range==='week'?-6:-29)
   const end = range==='custom' ? new Date(to+'T00:00:00') : offsetDay(now,0)
@@ -134,9 +146,15 @@ function Overview({ result, t, match, active, invalidMatches, exchange, setExcha
         <input aria-label={t('custom')} type="date" required aria-invalid={invalidDates} value={to} min={from} max={dayKey(now)} onChange={e=>until(e.target.value)}/></>}</div>
       <div className="ou-selectors">
       <select aria-label={t('requestSource')} value={origin} onChange={e=>setOrigin(e.target.value)}>
-        <option value="">{t('anySource')}</option><option value="session">{t('session')}</option>
+        <option value="">{t('anySource')}</option>
+        <option value="session">{t('session')}</option>
         <option value="media">{t('media')}</option>
+        {showBots && <option value="collaboration">{t('collaboration')}</option>}
+        {showMemory && <option value="memory">{t('memory')}</option>}
         <option value="detection">{t('detection')}</option></select>
+      {bot && <select data-bot-kind aria-label={t('botType')} value={kind} onChange={e=>setKind(e.target.value)}>
+        <option value="">{t('botAll')}</option>
+        {botKinds.map(id=><option key={id} value={id}>{t(id)}</option>)}</select>}
       <select aria-label={t('provider')} value={provider} onChange={e=>{select(e.target.value);choose('');pick('')}}>
         <option value="">{t('anyProvider')}</option>{[...providers].map(([id,label])=><option key={id} value={id}>{label}</option>)}</select>
       <select aria-label={t('account')} value={who} onChange={e=>{choose(e.target.value);pick('')}}>
@@ -156,7 +174,7 @@ function Overview({ result, t, match, active, invalidMatches, exchange, setExcha
       <div><span>{t('hit')}</span><b>{pct(sums.read,sums.input+sums.read+sums.write)}</b></div>
     </section>
     <Trend key={zone} rows={rows} start={begin} end={end} t={t} fx={fx} history={filtered} summary={sums} selectDay={selectDay}/>
-    <Details key={JSON.stringify([origin,provider,who,model,begin,end])} t={t} rows={rows} fx={fx} sum={sums}/>
+    <Details bot={bot} key={JSON.stringify([origin,kind,provider,who,model,begin,end])} t={t} rows={rows} fx={fx} sum={sums}/>
     <p>{t('info')}</p>
     </>}
   </>
@@ -260,7 +278,9 @@ function DataManagement({ t, result, cursor, disabled, reload, invalid }: Text &
   </section>
 }
 
-export function UsagePage({ t }: Text) {
+export type BotLink = { subscribe(fn: () => void): () => void; get(): { bots:boolean; memory:boolean } }
+export function UsagePage({ t, bots }: Text & { bots: BotLink }) {
+  const {bots:showBots, memory:showMemory} = useSyncExternalStore(bots.subscribe, bots.get)
   const [exchange, setExchange] = useState(String(defaultExchange))
   const [tab, show] = useState<typeof tabs[number]>('overview')
   const [data, set] = useState<Pricing>()
@@ -324,7 +344,7 @@ export function UsagePage({ t }: Text) {
       {data.stale && <p role="status">{t('stale')}</p>}
       {!!failed && <p role="status">{failed} {t('partial')} · {t('savedHistory')}</p>}
       {data.invalidMatches && <p role="alert">{t('invalidMatches')}</p>}
-      <Overview exchange={exchange} setExchange={setExchange} active={tab==='overview'} invalidMatches={data.invalidMatches} result={result} t={t} match={()=>show('mapping')}/>
+      <Overview showBots={showBots} showMemory={showMemory} exchange={exchange} setExchange={setExchange} active={tab==='overview'} invalidMatches={data.invalidMatches} result={result} t={t} match={()=>show('mapping')}/>
       {tab==='mapping' && !data.invalidMatches && <Matching data={data} routes={result.routes} t={t} save={(key,choice,revision)=>load('save',{key,choice,revision})}/>}
       {tab==='manage' && <DataManagement t={t} result={result} disabled={busy || !!failed || !!error}
         cursor={known.current.cursor} invalid={data.invalidMatches} reload={load}/>}
