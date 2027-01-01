@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  gitPath,
   feature,
   commitLimit,
   pageSize,
@@ -12,9 +11,14 @@ import {
   type Preview,
 } from './contracts.ts'
 import { gitLocales, type Text, type TextKey } from './locales.ts'
+import { api, useUpdates } from './updates.ts'
+import { Options } from './options.tsx'
 import styles from './git.css'
 
+type Target = { sessionId: string; occurrence?: { commands: { refresh?: () => void } } }
+type Sidebar = { focusedTarget: (node: Element) => Target | undefined; isTargetCurrent: (target: Target) => boolean }
 export interface GitClient {
+  sidebarRight: Sidebar
   slots: {
     inject(name: string, register: () => unknown): unknown
     register(row: object, component: typeof GitButton): unknown
@@ -22,29 +26,23 @@ export interface GitClient {
   effect(register: () => () => void): void
   locale: { register(name: string, locales: typeof gitLocales): () => void; bind(name: string): Text }
 }
-type Props = { sessionId: string; t: Text; target?: { sessionId: string; source: { kind: string } }; form?: string }
+type Props = {
+  sidebar?: Sidebar
+  sessionId: string
+  t: Text
+  target?: { sessionId: string; source: { kind: string } }
+  form?: string
+}
 type Command = Omit<Query, 'sessionId' | 'repo' | 'version'>
 type Tab = 'changes' | 'history' | 'branches'
 
-async function api<T>(body: Query | { action: 'state' }, signal: AbortSignal): Promise<T> {
-  const res = await fetch(gitPath, {
-    method: 'POST',
-    signal,
-    cache: 'no-store',
-    redirect: 'error',
-    headers: { 'X-OpenVulcan': '1', 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })
-  const result = await res.json()
-  if (!res.ok) throw Error(result.issue)
-  return result
-}
 function failure(error: unknown): TextKey {
   return error instanceof Error && Object.hasOwn(gitLocales.en, error.message)
     ? (error.message as TextKey)
     : 'command-failed'
 }
-function GitButton({ sessionId, target, t }: Props) {
+function GitButton({ sessionId, target, form, t, sidebar }: Props) {
+  const anchor = useRef<HTMLButtonElement>(null)
   const [phase, setPhase] = useState<Phase>('waiting')
   const [open, setOpen] = useState(false)
   useEffect(() => {
@@ -67,11 +65,24 @@ function GitButton({ sessionId, target, t }: Props) {
     }
   }, [])
   const id = target?.sessionId ?? sessionId
+  useUpdates(
+    id,
+    0,
+    Boolean(id && phase === 'active' && target?.source.kind === 'local' && form === 'bar'),
+    undefined,
+    (next, previous) => {
+      if (!anchor.current || !sidebar || (previous?.work === next.revision.work && previous.id === next.revision.id))
+        return
+      const tab = sidebar.focusedTarget(anchor.current)
+      if (tab?.sessionId === id && sidebar.isTargetCurrent(tab)) tab.occurrence?.commands.refresh?.()
+    },
+  )
   if (!id || (target && target.source.kind !== 'local')) return null
   return (
     <>
       <style>{styles}</style>
       <button
+        ref={anchor}
         className="ovg-open"
         type="button"
         data-ov-git={phase}
@@ -107,6 +118,7 @@ function GitButton({ sessionId, target, t }: Props) {
 
 function Panel({ phase, sessionId, t, close }: Props & { phase: Phase; close(): void }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const [options, setOptions] = useState(false)
   const [repo, setRepo] = useState(0)
   const [repositories, setRepositories] = useState<string[]>([])
   const [status, setStatus] = useState<Status>()
@@ -116,34 +128,41 @@ function Panel({ phase, sessionId, t, close }: Props & { phase: Phase; close(): 
   const [offset, setOffset] = useState(0)
   const [limit, setLimit] = useState(pageSize)
   const [branches, setBranches] = useState<string[]>([])
-  const [diff, setDiff] = useState<{ title: string; patch: string }>()
+  const [diff, setDiff] = useState<{ title: string; patch: string; index?: boolean }>()
   const [preview, setPreview] = useState<Preview>()
   const [confirm, setConfirm] = useState<{ text: TextKey; cmd: Command }>()
   const [message, setMessage] = useState('')
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
   const task = useRef<AbortController | null>(null)
+  const background = useRef(false)
   const staged = status?.changes.filter((c) => c.index !== '.') ?? []
   const work = status?.changes.filter((c) => c.work !== '.') ?? []
 
-  const call = <T,>(cmd: Command, signal: AbortSignal) =>
-    api<T>({ ...cmd, sessionId, repo, version: status?.version }, signal)
+  const call = <T,>(cmd: Command, signal: AbortSignal, version = status?.version) =>
+    api<T>({ version, ...cmd, sessionId, repo }, signal)
   const clear = () => {
     setConfirm(undefined)
     setDiff(undefined)
     setPreview(undefined)
     setError(undefined)
   }
-  async function run(cmd: Command, view: Tab = tab, skip = 0) {
-    if (task.current) return
+  async function run(cmd: Command, view: Tab = tab, skip = 0, auto = false) {
+    if (task.current) {
+      if (!background.current) return
+      task.current.abort()
+    }
+    background.current = auto
     const op = (task.current = new AbortController())
     const signal = op.signal
-    setBusy(true)
-    clear()
+    if (!auto) {
+      setBusy(true)
+      clear()
+    }
     try {
       if (cmd.action === 'diff') {
         const patch = await call<string>(cmd, signal)
-        setDiff({ title: cmd.path!, patch })
+        setDiff({ title: cmd.path!, patch, index: cmd.index })
         return
       }
       if (cmd.action === 'preview') {
@@ -160,17 +179,32 @@ function Panel({ phase, sessionId, t, close }: Props & { phase: Phase; close(): 
         if (cmd.action === 'create') setName('')
       }
       if (!repositories.length) setRepositories(await call<string[]>({ action: 'repositories' }, signal))
-      const current = await call<Status>({ action: 'status' }, signal)
+      const current = await call<Status>({ action: 'status', force: cmd.force }, signal)
       signal.throwIfAborted()
       setStatus(current)
       setRepositories(current.repositories)
       setTab(view)
-      if (view === 'history') {
+      if (auto && diff) {
+        const row = current.changes.find((c) => c.path === diff.title)
+        if (!row || (diff.index ? row.index : row.work) === '.' || row.work === '?') setDiff(undefined)
+        else {
+          const patch = await call<string>(
+            { action: 'diff', path: diff.title, index: diff.index },
+            signal,
+            current.version,
+          )
+          if (!signal.aborted) setDiff((value) => (value === diff ? { ...diff, patch } : value))
+        }
+      }
+      if (view === 'history' && (!auto || current.head !== status?.head)) {
         setHistory([])
         setOffset(skip)
         if (current.head !== '(initial)') setHistory(await call<History[]>({ action: 'history', offset: skip }, signal))
       }
-      if (view === 'branches') {
+      if (
+        view === 'branches' &&
+        (!auto || current.revision.id !== status?.revision.id || current.revision.refs !== status?.revision.refs)
+      ) {
         setBranches([])
         setBranches(await call<string[]>({ action: 'branches' }, signal))
       }
@@ -195,22 +229,23 @@ function Panel({ phase, sessionId, t, close }: Props & { phase: Phase; close(): 
       task.current = null
     }
   }, [repo, phase])
-  useEffect(() => {
-    if (!status || busy || error || confirm || preview || diff || tab !== 'changes') return
-    const stop = new AbortController()
-    async function listen() {
-      while (!stop.signal.aborted) {
-        const event = await call<string>({ action: 'wait' }, stop.signal)
-        if (stop.signal.aborted || event === 'unsupported') return
-        if (event === 'dirty') {
-          void run({ action: 'status' })
-          return
-        }
+  useUpdates(
+    sessionId,
+    repo,
+    Boolean(status && phase === 'active' && !busy && !error && !confirm && !preview && !options),
+    status?.revision,
+    (next, previous) => {
+      if (previous?.work === next.revision.work && previous.id === next.revision.id) {
+        setStatus((current) => (current ? { ...current, ...next } : current))
+        return
       }
-    }
-    void listen().catch(() => {})
-    return () => stop.abort()
-  }, [status, busy, error, confirm, preview, diff, tab])
+      if (tab !== 'changes' && previous?.id === next.revision.id && previous.head === next.revision.head) {
+        setStatus((current) => (current ? { ...current, ...next } : current))
+        return
+      }
+      void run({ action: 'status' }, tab, offset, true)
+    },
+  )
   const refresh = (view: Tab = tab, skip = 0) => void run({ action: 'status' }, view, skip)
   const ask = (text: TextKey, cmd: Command) => {
     clear()
@@ -253,7 +288,8 @@ function Panel({ phase, sessionId, t, close }: Props & { phase: Phase; close(): 
       aria-label={t('git')}
       onCancel={(e) => {
         e.preventDefault()
-        if (confirm || preview || diff) clear()
+        if (options) setOptions(false)
+        else if (confirm || preview || diff) clear()
         else if (!busy) close()
       }}
     >
@@ -281,9 +317,23 @@ function Panel({ phase, sessionId, t, close }: Props & { phase: Phase; close(): 
           </select>
         )}
         <span className="ovg-fill" />
-        <button disabled={busy || phase !== 'active'} onClick={() => refresh()}>
-          {t('refresh')}
-        </button>
+        {!options && (
+          <button
+            data-ovg="settings"
+            disabled={busy || phase !== 'active' || !!confirm || !!preview}
+            onClick={() => setOptions(true)}
+          >
+            {t('options')}
+          </button>
+        )}
+        {!options && (
+          <button
+            disabled={busy || phase !== 'active'}
+            onClick={() => void run({ action: 'status', force: true }, tab, offset)}
+          >
+            {t('refresh')}
+          </button>
+        )}
         <button disabled={busy} onClick={close} aria-label={t('close')}>
           ×
         </button>
@@ -291,7 +341,10 @@ function Panel({ phase, sessionId, t, close }: Props & { phase: Phase; close(): 
       {phase !== 'active' && <p role="status">{t(phase)}</p>}
       {busy && <progress aria-label={t('loading')} />}
       {error && <p role="alert">{t(error)}</p>}
-      {status && (
+      {options && <Options t={t} sessionId={sessionId} close={() => setOptions(false)} />}
+      {!options && status?.partial && <p role="status">{t('partial')}</p>}
+      {!options && status?.fetchFailed && <p role="status">{t('fetchFailed')}</p>}
+      {!options && status && (
         <fieldset disabled={busy}>
           <div className="ovg-path" title={status.root}>
             {status.root}
@@ -454,6 +507,8 @@ export function mountGit(ctx: GitClient) {
   ctx.effect(() => ctx.locale.register(feature, gitLocales))
   const t = ctx.locale.bind(feature)
   for (const name of ['conversation.session.panel.environment.row', 'forge.changes.toolbar']) {
-    ctx.slots.inject(name, () => ctx.slots.register({ name, id: feature, order: 31, inject: () => ({ t }) }, GitButton))
+    ctx.slots.inject(name, () =>
+      ctx.slots.register({ name, id: feature, order: 31, inject: () => ({ t, sidebar: ctx.sidebarRight }) }, GitButton),
+    )
   }
 }

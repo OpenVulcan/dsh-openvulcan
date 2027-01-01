@@ -6,9 +6,12 @@ import { mkdtemp, writeFile, rm, rename } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { setTimeout as pause } from 'node:timers/promises'
-import { history, metadata, operate, preview, status, type Git } from '../packages/git/repository.ts'
+import { Monitor } from '../packages/git/monitor.ts'
+import { GitPreferences } from '../packages/git/preferences.ts'
+import { syncDefaults } from '../packages/git/contracts.ts'
+import { fetchUpstream, history, metadata, operate, preview, status, type Git } from '../packages/git/repository.ts'
 import { official, type Query } from '../packages/git/contracts.ts'
-import { CheckoutCache, RecentLookups, type Watch } from '../packages/git/cache.ts'
+import { RefreshGate, CheckoutCache, RecentLookups, type Watch } from '../packages/git/cache.ts'
 import { Ownership } from '../packages/git/ownership.ts'
 
 async function folder(t: TestContext) {
@@ -276,4 +279,198 @@ test('short remote lookup reuse isolates repositories and drops rejected or inva
   assert.equal(await read('failed'), 5)
   stop.abort()
   await assert.rejects(read('github'), { name: 'AbortError' })
+})
+
+test('continuous writes are throttled, changes of interval apply to pending work, and the last batch is delivered', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 100 })
+  t.mock.method(performance, 'now', () => Date.now())
+  const fired: number[] = []
+  let min = 10_000
+  const gate = new RefreshGate(
+    () => min,
+    () => fired.push(Date.now()),
+  )
+  for (let i = 0; i < 220; i++) {
+    gate.schedule()
+    t.mock.timers.tick(100)
+  }
+  assert.equal(fired.length, 3)
+  for (let i = 1; i < fired.length; i++) assert(fired[i]! - fired[i - 1]! >= min)
+  t.mock.timers.tick(8000)
+  assert.equal(fired.length, 3)
+  min = 1000
+  gate.adjust()
+  t.mock.timers.tick(1000)
+  assert.equal(fired.length, 4)
+  gate.schedule()
+  gate.cancel()
+  t.mock.timers.tick(60000)
+  assert.equal(fired.length, 4)
+})
+
+test('fetch only updates a tracking ref, leaving HEAD, work files, FETCH_HEAD and tags alone', async (t) => {
+  const cwd = await folder(t),
+    bare = await folder(t),
+    git = repository(cwd)
+  await git('init', ['init', '-b', 'main'])
+  await git('init', ['init', '--bare', '-b', 'main', bare])
+  await git('commit', ['commit', '--allow-empty', '-m', 'base'])
+  await git('remote', ['remote', 'add', 'origin', bare])
+  await git('push', ['push', '-u', 'origin', 'main'])
+  const base = await metadata(git)
+  const commit = (
+    await git('commit-tree', ['commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'external'])
+  ).stdout.trim()
+  await git('push', ['push', bare, commit + ':refs/heads/main', commit + ':refs/tags/external'])
+  await writeFile(join(cwd, 'local.txt'), 'local')
+  await git('config', ['config', 'fetch.prune', 'true'])
+  await git('config', ['config', 'fetch.pruneTags', 'true'])
+  await git('tag', ['tag', 'local-only'])
+  await fetchUpstream(git, 'main', 'origin/main')
+  const after = await status(git)
+  assert.equal(after.head, base?.head)
+  assert.equal(after.behind, 1)
+  assert.equal(after.changes[0]?.path, 'local.txt')
+  assert.equal((await git('tag', ['tag'])).stdout.trim(), 'local-only')
+  const { stat } = await import('node:fs/promises')
+  await assert.rejects(stat(join(cwd, '.git', 'FETCH_HEAD')), { code: 'ENOENT' })
+  await assert.rejects(fetchUpstream(git, 'main', 'origin/mismatch'), /unsafe-push/)
+})
+
+test('settings survive a profile restart, reject malformed intervals, and fail offline on corruption', async (t) => {
+  const profile = await folder(t)
+  const read = () => new GitPreferences(profile, () => {})
+  const prefs = read()
+  assert.deepEqual((await prefs.read()).options, syncDefaults)
+  const custom = { refreshSeconds: 10, fetchMinutes: 15, autoFetch: false }
+  await prefs.save(custom)
+  for (const invalid of [
+    { refreshSeconds: 0 },
+    { refreshSeconds: 1.5 },
+    { fetchMinutes: -1 },
+    { fetchMinutes: 9999999 },
+  ]) {
+    await assert.rejects(prefs.save({ ...custom, ...invalid }), /invalid-interval/)
+  }
+  assert.deepEqual((await read().read()).options, custom)
+  await writeFile(join(profile, 'openvulcan-git.json'), '{bad')
+  const result = await read().read()
+  assert.equal(result.invalid, true)
+  assert.equal(result.options.autoFetch, false)
+})
+
+test('a shared worktree reuses reads, tracks missed revisions, and only fetches with a visible subscriber', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 100 })
+  t.mock.method(performance, 'now', () => Date.now())
+  const info = {
+    root: 'test',
+    gitDir: 'test/.git',
+    commonDir: 'test/.git',
+    branch: 'main',
+    head: 'a'.repeat(40),
+    upstream: 'origin/main',
+    remote: '',
+  }
+  const options = { ...syncDefaults, fetchMinutes: 1 }
+  const calls: string[] = []
+  const runner: Git = async (name) => {
+    calls.push(name)
+    return {
+      exitCode: 0,
+      stderr: '',
+      stdout: name === 'status' ? '# branch.oid ' + info.head + '\0# branch.head main\0' : '',
+    }
+  }
+  const monitor = new Monitor(
+    info,
+    () => options,
+    () => runner,
+    async () => {
+      calls.push('fetch')
+    },
+    () => {},
+    () => () => {},
+  )
+  t.after(() => monitor.dispose())
+  const controller = new AbortController()
+  const initial = monitor.update.revision
+  await Promise.all([
+    monitor.status(),
+    monitor.status(),
+    monitor.branches(),
+    monitor.branches(),
+    monitor.history(0),
+    monitor.history(0),
+  ])
+  assert.deepEqual(calls, ['status', 'for-each-ref', 'log'])
+  const subscriber = () => monitor.wait(monitor.update.revision, controller.signal)
+  const first = subscriber(),
+    second = subscriber()
+  for (let i = 0; i < 100; i++) monitor.change('files')
+  t.mock.timers.tick(300)
+  assert.deepEqual(await first, await second)
+  assert.notEqual((await monitor.wait(initial, controller.signal)).revision.work, initial.work)
+  await Promise.all([monitor.status(), monitor.branches(), monitor.history(0)])
+  assert.deepEqual(calls, ['status', 'for-each-ref', 'log', 'status'])
+  const waits = [subscriber(), subscriber()]
+  t.mock.timers.tick(60000)
+  await Promise.resolve()
+  assert.equal(calls.filter((x) => x === 'fetch').length, 1)
+  options.autoFetch = false
+  monitor.configure()
+  t.mock.timers.tick(120000)
+  options.autoFetch = true
+  monitor.configure()
+  controller.abort()
+  await Promise.all(waits)
+  t.mock.timers.tick(120000)
+  assert.equal(calls.filter((x) => x === 'fetch').length, 1)
+})
+
+test('slow checkouts survive idle expiry and combine invalidations into a single follow-up read', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 100 })
+  const info = {
+    root: 'test',
+    gitDir: 'test/.git',
+    commonDir: 'test/.git',
+    branch: 'main',
+    head: 'a'.repeat(40),
+    upstream: null,
+    remote: '',
+  }
+  let resolve!: () => void
+  const slow = new Promise<void>((done) => {
+    resolve = done
+  })
+  let reads = 0,
+    expired = 0
+  const runner: Git = async () => {
+    if (++reads === 1) await slow
+    return { exitCode: 0, stderr: '', stdout: '# branch.oid ' + info.head + '\0# branch.head main\0' }
+  }
+  const monitor = new Monitor(
+    info,
+    () => syncDefaults,
+    () => runner,
+    async () => {},
+    () => {
+      expired++
+    },
+    () => () => {},
+  )
+  t.after(() => monitor.dispose())
+  const read = () => monitor.during(() => monitor.status())
+  const first = read()
+  t.mock.timers.tick(15000)
+  assert.equal(expired, 0)
+  monitor.written('files')
+  const next = read()
+  monitor.written('index')
+  const last = read()
+  assert.equal(reads, 1)
+  resolve()
+  await Promise.all([first, next, last])
+  assert.equal(reads, 2)
+  t.mock.timers.tick(15000)
+  assert.equal(expired, 1)
 })

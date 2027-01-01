@@ -3,7 +3,7 @@ export const feature = 'openvulcan-git'
 export const official = '@deepseek-ai/dsh-experimental-forge-bundle'
 export type Phase = 'waiting' | 'loading' | 'active' | 'restart' | 'conflict' | 'unsupported' | 'error'
 export type Change = { path: string; old?: string; index: string; work: string }
-export type Status = {
+export type Status = Update & {
   root: string
   branch: string
   head: string
@@ -19,6 +19,7 @@ export type History = { id: string; subject: string; author: string; date: strin
 export type Action =
   | 'repositories'
   | 'wait'
+  | 'preferences'
   | 'status'
   | 'history'
   | 'branches'
@@ -41,6 +42,10 @@ export interface Query {
   index?: boolean
   text?: string
   digest?: string
+  preferences?: SyncOptions
+  since?: Revision
+  force?: boolean
+  resume?: boolean
   offset?: number
 }
 export interface Preview {
@@ -52,3 +57,14 @@ export interface Preview {
 export const pageSize = 60
 export const commitLimit = 8192
 export const previewLimit = 24000
+
+export interface SyncOptions {
+  refreshSeconds: number
+  autoFetch: boolean
+  fetchMinutes: number
+}
+export const syncDefaults: SyncOptions = { refreshSeconds: 5, autoFetch: true, fetchMinutes: 5 }
+export const refreshRange = { min: 1, max: 300 }
+export const fetchRange = { min: 1, max: 1440 }
+export type Revision = { id: string; work: number; refs: number; head: number; warning: number }
+export type Update = { revision: Revision; partial: boolean; fetchFailed: boolean }

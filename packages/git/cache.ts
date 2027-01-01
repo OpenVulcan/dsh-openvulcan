@@ -7,7 +7,44 @@ export type Watch = (
   signal: AbortSignal,
 ) => Promise<() => Promise<void>>
 export type Checkout = Metadata & { remotes: { name: string; urls: string[] }[] }
-export const settleMs = 250
+const settleMs = 250
+
+// Limit the rate of completed batches while bounding how long continuous
+// writes can postpone the next update. No timer runs on a clean checkout.
+// 短时写入先合并，持续写入也不会无限推迟。没有变化时不定时查询。
+export class RefreshGate {
+  private timer?: NodeJS.Timeout
+  private first?: number
+  private last = -Infinity
+  private due = Infinity
+  constructor(
+    private interval: () => number,
+    private flush: () => void,
+  ) {}
+  schedule() {
+    const now = performance.now()
+    this.first ??= now
+    const due = Math.max(this.last + this.interval(), Math.min(now + settleMs, this.first + 4 * settleMs))
+    if (this.due === due) return
+    this.due = due
+    clearTimeout(this.timer)
+    this.timer = setTimeout(() => this.now(), Math.ceil(due - now))
+    this.timer.unref()
+  }
+  adjust() {
+    if (this.first !== undefined) this.schedule()
+  }
+  cancel() {
+    clearTimeout(this.timer)
+    this.first = undefined
+    this.due = Infinity
+  }
+  now() {
+    this.cancel()
+    this.last = performance.now()
+    this.flush()
+  }
+}
 const keepMs = 60_000
 const maxIdle = 16
 
@@ -20,12 +57,20 @@ class Slot {
   private stale = true
   private pending?: Promise<Checkout | undefined>
   private snapshot?: Checkout
-  private timer?: NodeJS.Timeout
+  readonly gate: RefreshGate
   private observers: (() => Promise<void>)[] = []
   private reliable = false
   private renewed = 0
   touched = Date.now()
-  constructor(private watch: Watch) {}
+  constructor(
+    private watch: Watch,
+    interval: () => number,
+  ) {
+    this.gate = new RefreshGate(interval, () => {
+      this.stale = true
+      for (const fn of this.subscribers) fn()
+    })
+  }
   private async observe(value: Checkout) {
     const old = this.observers.splice(0)
     await Promise.allSettled(old.map((stop) => stop()))
@@ -55,13 +100,7 @@ class Slot {
     this.stale = true
   }
   invalidate = () => {
-    if (this.stop.signal.aborted) return
-    this.stale = true
-    clearTimeout(this.timer)
-    this.timer = setTimeout(() => {
-      for (const fn of this.subscribers) fn()
-    }, settleMs)
-    this.timer.unref()
+    if (!this.stop.signal.aborted) this.gate.schedule()
   }
   async read(load: (signal: AbortSignal) => Promise<Checkout | undefined>) {
     this.touched = Date.now()
@@ -95,7 +134,7 @@ class Slot {
   }
   async dispose() {
     this.stop.abort()
-    clearTimeout(this.timer)
+    this.gate.cancel()
     this.subscribers.clear()
     await Promise.allSettled([this.pending, ...this.observers.map((close) => close())])
   }
@@ -106,7 +145,13 @@ export class CheckoutCache {
   private watching = new Map<unknown, { slot: Slot; listener: () => void }>()
   private gc?: NodeJS.Timeout
   private disposed = false
-  constructor(private watch: Watch) {}
+  constructor(
+    private watch: Watch,
+    private interval = () => 0,
+  ) {}
+  adjust() {
+    for (const slot of this.slots.values()) slot.gate.adjust()
+  }
   async read(
     key: string,
     load: (signal: AbortSignal) => Promise<Checkout | undefined>,
@@ -118,7 +163,7 @@ export class CheckoutCache {
     if (this.disposed) throw Error('closed')
     let slot = this.slots.get(key)
     if (!slot) {
-      slot = new Slot(this.watch)
+      slot = new Slot(this.watch, this.interval)
       this.slots.set(key, slot)
     }
     if (owner && listener) {
@@ -157,7 +202,7 @@ export class CheckoutCache {
     this.watching.get(owner)?.slot.reload()
   }
   invalidate(commonDir: string) {
-    for (const slot of this.slots.values()) if (slot.commonDir === commonDir) slot.invalidate()
+    for (const slot of this.slots.values()) if (slot.commonDir === commonDir) slot.gate.now()
   }
   async dispose() {
     this.disposed = true

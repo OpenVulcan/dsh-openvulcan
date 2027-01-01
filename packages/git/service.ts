@@ -1,4 +1,5 @@
-import { watch } from 'node:fs'
+import { Monitor } from './monitor.ts'
+import { GitPreferences } from './preferences.ts'
 import { isAbsolute, relative, join, sep } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Session, SessionId } from '@deepseek-ai/dsh-session'
@@ -7,8 +8,8 @@ import type {} from '@deepseek-ai/dsh-sandbox-policy'
 import type {} from '@deepseek-ai/dsh-workspace'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { gitIn, gitUnconfined, ownerView, parseRemotes } from 'openvulcan:git-host'
-import { CheckoutCache, settleMs, type Checkout } from './cache.ts'
-import { branches, digest, history, metadata, operate, preview, status, writes, type Git } from './repository.ts'
+import { CheckoutCache, type Checkout } from './cache.ts'
+import { fetchUpstream, digest, metadata, operate, preview, status, writes, type Git } from './repository.ts'
 import { commitLimit, type Query } from './contracts.ts'
 
 const limits = { gitCommand: 'git', gitTimeoutMs: 15_000, graceMs: 1000, maxOutputBytes: 4 * 1024 * 1024 }
@@ -25,11 +26,24 @@ export class GitService {
   private listeners = new Map<Session, () => void>()
   private busy = new Set<string>()
   private lifetime = new AbortController()
-  constructor(private ctx: Context) {
-    this.cache = new CheckoutCache(async (file, changed, signal) => {
-      const target = await ctx.fs.resolve(file, { signal })
-      return ctx.fs.watch(target, changed, signal)
+  private monitors = new Map<string, Monitor>()
+  private fetching = new Set<string>()
+  private preferences: GitPreferences
+  constructor(
+    private ctx: Context,
+    profile: string,
+  ) {
+    this.preferences = new GitPreferences(profile, () => {
+      this.cache.adjust()
+      for (const monitor of this.monitors.values()) monitor.configure()
     })
+    this.cache = new CheckoutCache(
+      async (file, changed, signal) => {
+        const target = await ctx.fs.resolve(file, { signal })
+        return ctx.fs.watch(target, changed, signal)
+      },
+      () => this.preferences.current.refreshSeconds * 1000,
+    )
   }
   bind(session: Session, listener: () => void) {
     this.listeners.set(session, listener)
@@ -44,12 +58,15 @@ export class GitService {
   async dispose() {
     this.lifetime.abort()
     this.listeners.clear()
+    for (const monitor of this.monitors.values()) monitor.dispose()
+    this.monitors.clear()
     await this.cache.dispose()
   }
   private async canonical(path: string, signal: AbortSignal) {
     return this.ctx.fs.processPath(await this.ctx.fs.resolve(path, { signal }))
   }
   private async checkout(session: Session, directory: string, signal: AbortSignal, panel = false) {
+    await this.preferences.read()
     const ctx = this.ctx
     const dir = await this.canonical(directory, signal)
     const local = !ctx.workingDirectory.host(session) && ownerView(ctx)
@@ -128,49 +145,36 @@ export class GitService {
     if (!finished || !text.trim()) throw Error('generation-failed')
     return text.trim()
   }
-  private async wait(info: Checkout, signal: AbortSignal) {
-    const stop = new AbortController()
-    const combined = AbortSignal.any([signal, stop.signal, AbortSignal.timeout(50_000)])
-    const files = [join(info.gitDir, 'index'), join(info.gitDir, 'HEAD')]
-    let failed = false
-    let timer: NodeJS.Timeout | undefined
-    const changed = () => {
-      clearTimeout(timer)
-      timer = setTimeout(() => stop.abort(), settleMs)
+  private monitor(info: Checkout) {
+    const current = this.monitors.get(info.gitDir)
+    if (current && current.info.root === info.root && current.info.commonDir === info.commonDir) {
+      current.info = info
+      current.touch()
+      return current
     }
-    // Native recursion on Windows and macOS does not enumerate the tree. Linux
-    // keeps a shallow watch to avoid allocating one handle per directory.
-    // Windows 和 macOS 使用原生递归事件，Linux 避免遍历大仓库注册逐目录监听。
-    const recursive = process.platform === 'win32' || process.platform === 'darwin'
-    const observe = async (file: string) =>
-      this.ctx.fs.watch(await this.ctx.fs.resolve(file, { signal: combined }), changed, combined)
-    const watchRoot = async () => {
-      if (!recursive) return observe(info.root)
-      const root = watch(info.root, { signal: combined, persistent: false, recursive }, (_, path) => {
-        if (path && /^(?:\.git|node_modules)(?:[\\/]|$)/.test(path)) return
-        changed()
-      })
-      root.on('error', () => {
-        failed = true
-        stop.abort()
-      })
-      return async () => root.close()
-    }
-    const close = await Promise.allSettled([watchRoot(), ...files.map(observe)])
-    try {
-      if (close.some((s) => s.status === 'rejected')) return 'unsupported'
-      if (!combined.aborted)
-        await new Promise<void>((ok) => combined.addEventListener('abort', () => ok(), { once: true }))
-      return failed ? 'unsupported' : stop.signal.aborted ? 'dirty' : 'idle'
-    } finally {
-      clearTimeout(timer)
-      stop.abort()
-      await Promise.allSettled(
-        close.map(async (c) => {
-          if (c.status === 'fulfilled') await c.value()
-        }),
-      )
-    }
+    current?.dispose()
+    const runner = (signal: AbortSignal) => gitUnconfined(this.ctx, limits, info.root, signal)
+    const monitor = new Monitor(
+      info,
+      () => this.preferences.current,
+      runner,
+      async (meta, signal) => {
+        if (!meta.upstream || !meta.branch || this.busy.has(meta.commonDir) || this.fetching.has(meta.commonDir)) return
+        this.fetching.add(meta.commonDir)
+        try {
+          await fetchUpstream(
+            gitUnconfined(this.ctx, { ...limits, gitTimeoutMs: 30_000 }, meta.root, signal),
+            meta.branch,
+            meta.upstream,
+          )
+        } finally {
+          this.fetching.delete(meta.commonDir)
+        }
+      },
+      () => this.monitors.delete(info.gitDir),
+    )
+    this.monitors.set(info.gitDir, monitor)
+    return monitor
   }
   async request(q: Query, abort: AbortSignal) {
     if (!q || typeof q.sessionId !== 'string' || !Number.isSafeInteger(q.repo)) throw Error('invalid-request')
@@ -192,6 +196,8 @@ export class GitService {
           : []),
       ]),
     ]
+    if (q.action === 'preferences')
+      return q.preferences === undefined ? this.preferences.read() : this.preferences.save(q.preferences)
     if (q.action === 'repositories') return repositories
     const dir = repositories[q.repo]
     if (!dir) throw Error('stale')
@@ -205,31 +211,44 @@ export class GitService {
       if (this.ctx.agents.get(id) !== agent || this.ctx.workingDirectory.get(session) !== cwd) throw Error('stale')
     }
     live()
-    if (q.action === 'wait') return this.wait(info, signal)
-    if (q.action === 'history') return history(git, q.offset)
-    if (q.action === 'branches') return branches(git)
-    const mutation = writes.has(q.action)
-    if (this.busy.has(info.commonDir)) throw Error('busy')
-    if (mutation) this.busy.add(info.commonDir)
-    try {
-      const current = await status(git)
-      live()
-      current.version = digest(JSON.stringify([root, info.commonDir, current.version]))
-      if (q.action === 'status') return { ...current, root, repositories, model }
-      if (q.action === 'preview' || q.action === 'generate') {
-        if (!selected || !model) throw Error('no-model')
-        const draft = await preview(git, model)
-        if (q.action === 'preview') return draft
-        if (q.digest !== draft.digest) throw Error('stale')
-        live()
-        return this.generate(selected, draft.patch, signal)
+    const monitor = this.monitor(info)
+    return monitor.during(async () => {
+      if (q.action === 'wait') {
+        if (q.resume === true) monitor.change('head')
+        return monitor.wait(q.since, signal)
       }
-      const run = mutation ? gitUnconfined(this.ctx, { ...config, userWrite: true }, root, signal) : git
-      const result = await operate(run, q, current)
-      if (mutation) this.cache.invalidate(info.commonDir)
-      return result
-    } finally {
-      if (mutation) this.busy.delete(info.commonDir)
-    }
+      if (q.action === 'history') return monitor.history(q.offset)
+      if (q.action === 'branches') return monitor.branches()
+      const mutation = writes.has(q.action)
+      if (mutation && (this.busy.has(info.commonDir) || this.fetching.has(info.commonDir))) throw Error('busy')
+      if (mutation) this.busy.add(info.commonDir)
+      try {
+        const update = monitor.update
+        // Never authorize writes from a shared or throttled read snapshot.
+        // 写入前独立检查仓库状态，不以共享展示缓存作为写入依据。
+        const current = { ...(await (mutation ? status(git) : monitor.status(q.force === true))) }
+        live()
+        current.version = digest(JSON.stringify([root, info.commonDir, current.version]))
+        if (q.action === 'status') return { ...current, root, repositories, model, ...update }
+        if (q.action === 'preview' || q.action === 'generate') {
+          if (!selected || !model) throw Error('no-model')
+          const draft = await preview(git, model)
+          if (q.action === 'preview') return draft
+          if (q.digest !== draft.digest) throw Error('stale')
+          live()
+          return this.generate(selected, draft.patch, signal)
+        }
+        const run = mutation ? gitUnconfined(this.ctx, { ...config, userWrite: true }, root, signal) : git
+        const result = await operate(run, q, current)
+        if (mutation) {
+          const index = q.action === 'stage' || q.action === 'unstage'
+          if (!index) this.cache.invalidate(info.commonDir)
+          monitor.written(index ? 'index' : 'head')
+        }
+        return result
+      } finally {
+        if (mutation) this.busy.delete(info.commonDir)
+      }
+    })
   }
 }

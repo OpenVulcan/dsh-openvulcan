@@ -1,4 +1,15 @@
 const en = {
+  options: 'Refresh settings',
+  interval: 'Minimum automatic refresh interval (seconds)',
+  autoFetch: 'Auto Fetch',
+  fetchInterval: 'Fetch interval (minutes)',
+  save: 'Save',
+  optionsHint:
+    'Applies to all repositories in this DSH profile. Fetch checks the tracked remote branch while Git or local review is visible. It never merges or changes working files.',
+  invalidOptions: 'Saved settings could not be read. Auto Fetch is off until you save again.',
+  optionsError: 'Could not load or save refresh settings.',
+  partial: 'Some paths could not be watched. Refresh to check for changes.',
+  fetchFailed: 'Auto Fetch failed. Upstream counts may be out of date.',
   git: 'Git operations',
   changes: 'Changes',
   history: 'History',
@@ -59,6 +70,17 @@ const en = {
   current: 'Current branch',
 }
 const zh: typeof en = {
+  options: '刷新设置',
+  interval: '自动刷新最小间隔（秒）',
+  autoFetch: '自动 Fetch',
+  fetchInterval: 'Fetch 间隔（分钟）',
+  save: '保存',
+  optionsHint:
+    '适用于当前 DSH 配置下的所有仓库。仅在 Git 操作或本地审查可见时获取当前上游分支的更新，不合并、不改动工作区文件。',
+  invalidOptions: '原有设置无法读取，已暂停自动 Fetch，请重新保存。',
+  optionsError: '读取或保存刷新设置失败。',
+  partial: '部分路径无法监听，请手动刷新核对更改。',
+  fetchFailed: '自动 Fetch 失败，上游进度可能已过期。',
   git: 'Git 操作',
   changes: '更改',
   history: '提交历史',

@@ -29,7 +29,9 @@ declare module '@deepseek-ai/cordis' {
 
 export function apply(ctx: Context) {
   exposeFeature(ctx)
-  const service = new GitService(ctx)
+  const profile = (ctx.get('profileContext') as { dir: string } | undefined)?.dir
+  if (!profile) return
+  const service = new GitService(ctx, profile)
   ctx.provide('openvulcanGit', service)
   ctx.effect(() => () => service.dispose())
   const owner = ctx.fiber.entry && connect(ctx, new NativeTree(ctx, service))

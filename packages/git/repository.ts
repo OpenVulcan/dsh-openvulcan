@@ -132,9 +132,9 @@ export async function branches(git: Git) {
 const diff = ['diff', '--no-ext-diff', '--no-textconv', '--no-color', '--ignore-submodules=dirty']
 async function tracking(git: Git, branch: string, upstream: string) {
   const ref = 'refs/heads/' + branch
-  const format = '%(refname)%00%(upstream:short)%00%(upstream:remotename)%00%(upstream:remoteref)'
+  const format = '%(refname)%00%(upstream:short)%00%(upstream:remotename)%00%(upstream:remoteref)%00%(upstream)'
   const data = line((await git('for-each-ref', ['for-each-ref', '--format=' + format, ref])).stdout)
-  const [name, short, remote, target, ...more] = data.split('\0')
+  const [name, short, remote, target, destination, ...more] = data.split('\0')
   if (
     more.length ||
     name !== ref ||
@@ -146,7 +146,7 @@ async function tracking(git: Git, branch: string, upstream: string) {
     /[\s:]/.test(remote)
   )
     throw Error('unsafe-push')
-  return { remote, target, ref }
+  return { remote, target, ref, destination }
 }
 export const writes = new Set(['stage', 'unstage', 'commit', 'pull', 'push', 'switch', 'create'])
 export async function operate(git: Git, q: Query, snapshot: Awaited<ReturnType<typeof status>>) {
@@ -230,4 +230,40 @@ export async function preview(git: Git, model: string) {
   if (!stdout.trim()) throw Error('nothing-staged')
   const patch = stdout.slice(0, previewLimit)
   return { patch, model, digest: digest(JSON.stringify([model, stdout])), truncated: stdout.length > patch.length }
+}
+
+// Limit the background fetch to the tracked remote branch. An arbitrary fetch
+// refspec from .git/config must not change local heads, tags or FETCH_HEAD.
+// 只更新当前上游跟踪引用，避免默认 refspec 改写本地分支、标签或 FETCH_HEAD。
+export async function fetchUpstream(git: Git, branch: string, upstream: string) {
+  const { remote, target, destination } = await tracking(git, branch, upstream)
+  if (!destination?.startsWith('refs/remotes/' + remote + '/') || !/^[\w.-]+$/.test(remote)) throw Error('unsafe-fetch')
+  await git(
+    'fetch',
+    [
+      'fetch',
+      '--quiet',
+      '--no-auto-maintenance',
+      '--no-write-fetch-head',
+      '--no-recurse-submodules',
+      '--no-tags',
+      '--no-prune',
+      '--no-prune-tags',
+      '--refmap=',
+      '--',
+      remote,
+      target + ':' + destination,
+    ],
+    [0],
+    {
+      'credential.interactive': 'false',
+      'core.sshCommand': 'ssh -o BatchMode=yes',
+      'protocol.allow': 'never',
+      'protocol.https.allow': 'always',
+      'protocol.ssh.allow': 'always',
+      'protocol.http.allow': 'always',
+      'protocol.file.allow': 'always',
+      'fetch.writeCommitGraph': 'false',
+    },
+  )
 }

@@ -212,7 +212,7 @@ export function apply(ctx: Client & SettingsContext) {
       name: usageSlot, id, order: 14, label: () => text('title'), inject: () => ({ t: text }),
     }, UsagePage))
   }))
-  feature('openvulcan-git', () => ctx.inject(['slots', 'locale'], scope => mountGit(scope as unknown as GitClient)))
+  feature('openvulcan-git', () => ctx.inject(['slots', 'locale', 'sidebarRight'], scope => mountGit(scope as unknown as GitClient)))
   feature('openvulcan-optimization', () => ctx.inject(['slots', 'locale', 'sessions'], scope => {
     const id = 'openvulcan-optimization'
     const sessions = scope.sessions

@@ -47,3 +47,11 @@ html[data-ov-skin] dialog.ovg {--ovg-radius:0px}
 .ovg footer {justify-content:flex-end; margin-top:12px}
 .ovg pre {background:var(--ovg-soft); padding:10px; max-height:40vh; white-space:pre-wrap; overflow:auto; overflow-wrap:anywhere}
 .ovg [role=alert] {color:var(--dsw-alias-label-error,var(--ovg-accent))}
+
+.ovg-options label {display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:42px;border-bottom:1px solid var(--ovg-line)}
+.ovg-options input[type=number] {flex:none;width:94px}
+.ovg-options input[role=switch] {flex:none;appearance:none;width:32px;height:18px;padding:2px;background:var(--ovg-muted);cursor:pointer}
+.ovg-options input[role=switch]::before {content:"";display:block;width:12px;height:12px;background:var(--ovg-surface);border-radius:var(--ovg-radius)}
+.ovg-options input[role=switch]:checked {background:var(--ovg-accent)}
+.ovg-options input[role=switch]:checked::before {margin-inline-start:auto}
+.ovg-options p {color:var(--ovg-muted);font-size:12px;line-height:1.6}

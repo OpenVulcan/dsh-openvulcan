@@ -58,6 +58,8 @@ Use the icon above Settings to open the model library. The chat footer shows acc
 
 Open **Git operations** in the session panel or the local changes toolbar. Stage individual files, inspect diffs, commit, switch branches, browse history, pull with fast-forward only or push to the tracked upstream. To draft a commit message with AI, review the staged excerpt and confirm before sending it to the selected model.
 
+Open **Git operations → Refresh settings** to adjust automatic updates for the current DSH profile. Local changes are grouped into batches at least 5 seconds apart by default. While Git operations or local review is visible, Auto Fetch checks the tracked branch every 5 minutes. You can change the interval or turn it off. Fetch never merges changes into your working tree.
+
 **Git & review** is enabled by default and takes over DSH’s built-in change requests and worktrees. Turn it off under **Plugins → OpenVulcan** to restore the previous selection. Enabling the built-in component also hands control back to DSH. Local Git actions you initiate in the UI use your host permissions, even in a read-only chat. AI tools keep their session permissions.
 
 ## Providers and accounts
