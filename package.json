@@ -1,10 +1,32 @@
 {
   "name": "dsh-openvulcan",
   "version": "0.1.55",
-  "private": true,
+  "description": "Track token usage and estimated costs, manage models and accounts, and add multimodal tools, skills and Vulcan themes to DeepSeek Harness.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/OpenVulcan/dsh-openvulcan.git"
+  },
+  "license": "MIT",
   "type": "module",
+  "main": "./index.js",
+  "icon": "./packages/openvulcan/icons/vulcan.png",
+  "engines": {
+    "dsh": ">=0.4.0-rc.1"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./packages/openvulcan/cordis.patch.yml"
+    }
+  },
+  "files": [
+    "index.js",
+    "packages/openvulcan/cordis.patch.yml",
+    "packages/openvulcan/icons/vulcan.png",
+    "THIRD_PARTY_NOTICES.md"
+  ],
   "packageManager": "pnpm@12.16.1",
   "scripts": {
+    "prepublishOnly": "node -e \"throw new Error('Use pnpm pack:dsh and pnpm release:dsh to publish the assembled pair')\"",
     "build": "node scripts/build.mjs",
     "check": "tsc --noEmit",
     "test": "node --import tsx --test tests/*.test.ts tests/*.test.mjs",
@@ -13,6 +35,9 @@
     "pack:dsh": "pnpm sync:dubias && pnpm check && pnpm build && node scripts/pack.mjs",
     "release:dsh": "node scripts/publish-pair.mjs",
     "test:matrix": "node scripts/matrix.mjs"
+  },
+  "dependencies": {
+    "@openvulcan/dsh-openvulcan": "0.1.55"
   },
   "devDependencies": {
     "vulcanskills": "0.1.4",

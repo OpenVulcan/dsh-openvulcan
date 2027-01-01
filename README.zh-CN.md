@@ -153,6 +153,14 @@ dsh plugin --profile web add dsh-openvulcan
 dsh web
 ~~~
 
+也可以选择从 GitHub 安装，启动 Web 服务前运行以下命令。
+
+~~~sh
+dsh plugin --profile web add github:OpenVulcan/dsh-openvulcan
+~~~
+
+仓库根目录是 DSH 插件包，安装时从 npm 获取同版本的 `@openvulcan/dsh-openvulcan` 运行模块，与 npm 安装共用插件 ID。要体验尚未发布的源码改动，请先[构建本地安装包](docs/guide.zh-CN.md#结构与验证)。
+
 ## 文档与参与
 
 [使用指南](docs/guide.zh-CN.md) · [VulcanSkills 与 CodeKit](docs/codekit-and-skills.md) · [压缩阈值](docs/context-threshold.md) · [版本验证记录](docs/compatibility.md) · [签名模型清单](https://github.com/OpenVulcan/openvulcan-models)

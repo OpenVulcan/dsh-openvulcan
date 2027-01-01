@@ -554,7 +554,9 @@ pnpm test:matrix
 pnpm test:matrix --packages
 ~~~
 
-短包和兼容包只维护一个版本号。运行 `pnpm pack:dsh` 一次生成两份归档和 `dist/dsh-pair.json`。短包内置相同的运行模块，两个包用相同的加载名和条目 ID，以便 DSH 继续识别用户设置。验证原地升级时，将旧的组织包归档放在 dist 并设置 `OV_UPGRADE_FROM` 为旧版本号，再运行 `pnpm test:matrix --packages`。
+仓库根目录直接声明 DSH bundle。GitHub 安装复用 `packages/openvulcan/cordis.patch.yml`，从 npm 加载固定版本的兼容包，无需执行安装脚本。工作区通过 pnpm 的本地链接使用源码构建产物。发布稳定版前，将根目录与 `packages/openvulcan` 的版本号和根目录的 `dependencies["@openvulcan/dsh-openvulcan"]` 一起更新。请勿直接发布工作区根目录。
+
+运行 `pnpm pack:dsh` 一次生成两份归档和 `dist/dsh-pair.json`。短包内置相同的运行模块，两个包用相同的加载名和条目 ID，以便 DSH 继续识别用户设置。验证原地升级时，将旧的组织包归档放在 dist 并设置 `OV_UPGRADE_FROM` 为旧版本号，再运行 `pnpm test:matrix --packages`。设置 `OV_GIT_SOURCE=github:OpenVulcan/dsh-openvulcan` 可同时验证 GitHub 独立安装、加载和卸载。
 
 `pnpm release:dsh` 只检查归档和线上版本。确认发布时运行 `pnpm release:dsh --publish`，按同一份清单依次上传两个包并核验公开下载。等待 npm 处理时可用 `pnpm release:dsh --verify` 单独复查。如果只有一个包发布成功，保留原归档再执行发布，已发布且摘要相同的包会跳过，版本相同但内容不同会停止。公开安装回归可设置 `OV_PUBLIC_PACKAGES=1` 后运行 `pnpm test:matrix --packages`。
 

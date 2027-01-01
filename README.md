@@ -153,6 +153,14 @@ dsh plugin --profile web add dsh-openvulcan
 dsh web
 ~~~
 
+To install from GitHub instead, use the following command before starting the server.
+
+~~~sh
+dsh plugin --profile web add github:OpenVulcan/dsh-openvulcan
+~~~
+
+The repository root is a DSH bundle. It loads the matching release of `@openvulcan/dsh-openvulcan` from npm and uses the same plugin IDs as the npm package. To try unpublished source changes, [build the local packages](docs/guide.zh-CN.md#结构与验证).
+
 ## Documentation and contributions
 
 [User guide (中文)](docs/guide.zh-CN.md) · [VulcanSkills and CodeKit (中文)](docs/codekit-and-skills.md) · [Compaction (中文)](docs/context-threshold.md) · [Compatibility checks (中文)](docs/compatibility.md) · [Signed model catalog](https://github.com/OpenVulcan/openvulcan-models)
