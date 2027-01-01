@@ -6,6 +6,7 @@ import { mkdtemp, writeFile, rm, rename } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { setTimeout as pause } from 'node:timers/promises'
+import { LineSummaries, NewFileCounts } from '../packages/git/summary.ts'
 import { layoutGraph } from '../packages/git/graph-layout.ts'
 import { Monitor } from '../packages/git/monitor.ts'
 import { GitPreferences } from '../packages/git/preferences.ts'
@@ -420,6 +421,12 @@ test('a shared worktree reuses reads, tracks missed revisions, and only fetches 
   monitor.written('refs')
   await Promise.all([monitor.history(0), monitor.history(0)])
   assert.equal(calls.filter((c) => c === 'log').length, 3)
+  const badgeOnly = monitor.wait(monitor.update.revision, controller.signal, false)
+  t.mock.timers.tick(60000)
+  await Promise.resolve()
+  assert(!calls.includes('fetch'))
+  monitor.written('files')
+  await badgeOnly
   const waits = [subscriber(), subscriber()]
   t.mock.timers.tick(60000)
   await Promise.resolve()
@@ -580,4 +587,69 @@ test('graph queries one page plus lookahead without a separate count', async (t)
   assert.equal(second.commits[0]?.id, first.next)
   assert.deepEqual(layoutGraph(first.commits).next, [first.next])
   assert.equal(second.next, undefined)
+})
+
+test('environment badge shares an in-flight measurement and serializes revisions', async () => {
+  const summaries = new LineSummaries()
+  const events: string[] = []
+  const load = async () => {
+    events.push('start')
+    await pause(5)
+    events.push('done')
+    return { local: { base: 'HEAD', files: [] }, limited: false }
+  }
+  const first = summaries.read('a', load)
+  assert.equal(first, summaries.read('a', load))
+  const second = summaries.read('b', load)
+  await Promise.all([first, second])
+  assert.equal(second, summaries.read('b', load))
+  assert.deepEqual(events, ['start', 'done', 'start', 'done'])
+  await assert.rejects(
+    summaries.read('c', async () => {
+      throw Error('busy')
+    }),
+    /busy/,
+  )
+  assert.deepEqual(await summaries.read('c', load), await first)
+})
+
+test('new file summary counts text lines including the last, caches metadata, and limits large files', async (t) => {
+  const root = await folder(t)
+  const files = new NewFileCounts()
+  const stop = new AbortController()
+  let reads = 0
+  const decode = (data: Uint8Array) => {
+    reads++
+    if (!data.includes(0)) return Buffer.from(data).toString('utf8')
+  }
+  const sample = ['hello.txt', '中文.md', 'empty', 'binary']
+  const listing = [...sample, 'nested/', ''].join('\0')
+  await Promise.all(['one\r\ntwo', '三\n', '', 'a\0b'].map((content, i) => writeFile(join(root, sample[i]!), content)))
+  const first = await files.read(root, listing, decode, stop.signal)
+  assert.equal(first.limited, false)
+  assert.deepEqual(
+    first.files.map((f) => [f.path, f.additions, f.deletions, f.binary]),
+    [
+      ['hello.txt', 2, 0, false],
+      ['中文.md', 1, 0, false],
+      ['empty', 0, 0, false],
+      ['binary', 0, 0, true],
+    ],
+  )
+  assert.deepEqual(await files.read(root, listing, decode, stop.signal), first)
+  assert.equal(reads, 4)
+  await writeFile(join(root, 'hello.txt'), 'one\ntwo\nthree\n')
+  await writeFile(join(root, 'big'), Buffer.alloc(3 * 1024 * 1024))
+  const changed = await files.read(root, listing + '../secret\0big\0', decode, stop.signal)
+  assert(changed.limited)
+  assert.equal(changed.files.length, 5)
+  assert.equal(changed.files.find((f) => f.path === 'big')?.additions, 0)
+  assert.equal(changed.files.find((f) => f.path === 'hello.txt')?.additions, 3)
+  assert.equal(reads, 5)
+  const largeListing = await files.read(root, 'hello.txt\0'.repeat(120), decode, stop.signal)
+  assert(largeListing.limited)
+  assert.equal(largeListing.files.length, 100)
+  assert.equal(reads, 5)
+  stop.abort()
+  await assert.rejects(files.read(root, listing, decode, stop.signal), { name: 'AbortError' })
 })

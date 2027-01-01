@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   feature,
   commitLimit,
@@ -17,16 +17,39 @@ import styles from './git.css'
 
 type Target = { sessionId: string; occurrence?: { commands: { refresh?: () => void } } }
 type Sidebar = { focusedTarget: (node: Element) => Target | undefined; isTargetCurrent: (target: Target) => boolean }
+interface Menus {
+  register(item: {
+    id: string
+    target: 'directory'
+    order: number
+    resolve(target: {
+      sessionId: string
+      hostId?: string
+    }): { id: string; label: string; icon: { key: string }; run(): void }[]
+  }): () => void
+}
 export interface GitClient {
+  inject(names: string[], setup: (scope: GitClient) => void): unknown
+  contextMenus: Menus
+  sidebarRightTabs: {
+    register(entry: {
+      id: string
+      kind: string
+      title(): string
+      guide: { id: string; order: number; icon: typeof ReviewIcon; title(): string; description(): string }[]
+    }): () => void
+    get(kind: string): { guide?: readonly unknown[] } | undefined
+  }
   sidebarRight: Sidebar
   slots: {
     inject(name: string, register: () => unknown): unknown
-    register(row: object, component: typeof GitButton): unknown
+    register(row: object, component: typeof GitButton | typeof ReviewShortcut | typeof BranchIcon): unknown
   }
   effect(register: () => () => void): void
   locale: { register(name: string, locales: typeof gitLocales): () => void; bind(name: string): Text }
 }
 type Props = {
+  menus?: Menus
   sidebar?: Sidebar
   sessionId: string
   t: Text
@@ -41,7 +64,29 @@ function failure(error: unknown): TextKey {
     ? (error.message as TextKey)
     : 'command-failed'
 }
-function GitButton({ sessionId, target, form, t, sidebar }: Props) {
+function BranchIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
+      stroke="currentColor"
+      fill="none"
+      strokeWidth="1.3"
+      aria-hidden="true"
+    >
+      <path d="M4 5v6m0-1c0-4 8 0 8-5" />
+      {[
+        [4, 3],
+        [12, 3],
+        [4, 13],
+      ].map(([x, y]) => (
+        <circle key={x + '-' + y} cx={x} cy={y} r="1.8" />
+      ))}
+    </svg>
+  )
+}
+function GitButton({ sessionId, target, form, t, sidebar, menus }: Props) {
   const anchor = useRef<HTMLButtonElement>(null)
   const [phase, setPhase] = useState<Phase>('waiting')
   const [open, setOpen] = useState(false)
@@ -65,6 +110,34 @@ function GitButton({ sessionId, target, form, t, sidebar }: Props) {
     }
   }, [])
   const id = target?.sessionId ?? sessionId
+  const [limited, setLimited] = useState(false)
+  useEffect(() => {
+    if (!menus || !id) return
+    // DSH focuses the native ellipsis before resolving its shared directory menu.
+    // 分支和普通目录共用菜单，只向分支行的原生更多按钮提供操作。
+    return menus.register({
+      id: feature + ':' + id,
+      target: 'directory',
+      order: 5,
+      resolve(item) {
+        if (
+          item.sessionId !== id ||
+          item.hostId ||
+          !document.activeElement?.closest('[data-forge-checkout]:not([data-missing])')
+        )
+          return []
+        return [{ id: feature, label: t('git'), icon: { key: feature }, run: () => setOpen(true) }]
+      },
+    })
+  }, [menus, id, t])
+  useUpdates(
+    id,
+    0,
+    Boolean(menus && id && phase === 'active' && !open),
+    undefined,
+    (next) => setLimited(!!next.limited),
+    'summary',
+  )
   useUpdates(
     id,
     0,
@@ -81,36 +154,22 @@ function GitButton({ sessionId, target, form, t, sidebar }: Props) {
   return (
     <>
       <style>{styles}</style>
-      <button
-        ref={anchor}
-        className="ovg-open"
-        type="button"
-        data-ov-git={phase}
-        onClick={() => setOpen(true)}
-        title={t(phase)}
-        aria-haspopup="dialog"
-      >
-        <svg
-          width="16"
-          height="16"
-          viewBox="0 0 16 16"
-          stroke="currentColor"
-          fill="none"
-          strokeWidth="1.3"
-          aria-hidden="true"
+      {menus && limited && <small className="ovg-limited">{t('limited')}</small>}
+      {!menus && (
+        <button
+          ref={anchor}
+          className="ovg-open"
+          type="button"
+          data-ov-git={phase}
+          onClick={() => setOpen(true)}
+          title={t(phase)}
+          aria-haspopup="dialog"
         >
-          <path d="M4 5v6m0-1c0-4 8 0 8-5" />
-          {[
-            [4, 3],
-            [12, 3],
-            [4, 13],
-          ].map(([x, y]) => (
-            <circle key={x + '-' + y} cx={x} cy={y} r="1.8" />
-          ))}
-        </svg>
-        {t('git')}
-        {phase !== 'active' ? ' ·' : ''}
-      </button>
+          <BranchIcon />
+          {t('git')}
+          {phase !== 'active' ? ' ·' : ''}
+        </button>
+      )}
       {open && <Panel key={id} phase={phase} sessionId={id} t={t} close={() => setOpen(false)} />}
     </>
   )
@@ -478,11 +537,84 @@ function Panel({ phase, sessionId, t, close }: Props & { phase: Phase; close(): 
   )
 }
 export function mountGit(ctx: GitClient) {
+  ctx.inject(['sidebarRightTabs', 'contextMenus'], mountEntries)
+}
+function mountEntries(ctx: GitClient) {
   ctx.effect(() => ctx.locale.register(feature, gitLocales))
   const t = ctx.locale.bind(feature)
-  for (const name of ['conversation.session.panel.environment.row', 'forge.changes.toolbar']) {
-    ctx.slots.inject(name, () =>
-      ctx.slots.register({ name, id: feature, order: 31, inject: () => ({ t, sidebar: ctx.sidebarRight }) }, GitButton),
+  ctx.slots.inject('contextMenu.icon', () => ctx.slots.register({ name: 'contextMenu.icon', key: feature }, BranchIcon))
+  const env = 'conversation.session.panel.environment.row'
+  ctx.slots.inject(env, () =>
+    ctx.slots.register(
+      { name: env, id: feature, order: 31, inject: () => ({ t, menus: ctx.contextMenus }) },
+      GitButton,
+    ),
+  )
+  const toolbar = 'forge.changes.toolbar'
+  ctx.slots.inject(toolbar, function* () {
+    yield ctx.slots.register(
+      { name: toolbar, id: feature, order: 31, inject: () => ({ t, sidebar: ctx.sidebarRight }) },
+      GitButton,
     )
+    if (ctx.sidebarRightTabs.get('forge-changes')?.guide?.length) return
+    const id = feature + '-review'
+    const title = () => t('review')
+    yield ctx.slots.register({ name: 'sidebar.right.pane.tab', key: id }, ReviewShortcut)
+    yield ctx.sidebarRightTabs.register({
+      id,
+      kind: id,
+      title,
+      guide: [{ id: 'local', order: 15, title, description: () => t('reviewHint'), icon: ReviewIcon }],
+    })
+  })
+}
+
+function ReviewIcon({ size }: { size: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      fill="none"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path
+        stroke="currentColor"
+        d="M8 6V4a1 1 0 0 1 1-1h10a2 2 0 0 1 2 2v10a1 1 0 0 1-1 1h-2M5 7h10a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a2 2 0 0 1 2-2Z"
+      />
+      <path stroke="var(--dsw-alias-state-success-primary)" d="M7 12h5m-2.5-2.5v5" />
+      <path stroke="var(--dsw-alias-state-error-primary)" d="M7 17h5" />
+    </svg>
+  )
+}
+
+// The guide opens a page kind. Hand it straight to DSH's session resource,
+// so links, pinned tabs and the Environment row all share one review.
+// 开始页只能按类型打开，随即转到宿主会话资源，与环境行复用同一审查页。
+function ReviewShortcut({
+  sessionId,
+  useTabInfo,
+}: {
+  sessionId: string
+  useTabInfo(): {
+    tab: {
+      visible: boolean
+      actions: { openResource(address: string, placement: { replaceTab: boolean }): void; close(): void }
+    }
   }
+}) {
+  const { tab } = useTabInfo()
+  const opened = useRef(false)
+  useLayoutEffect(() => {
+    if (!sessionId || !tab.visible || opened.current) return
+    opened.current = true
+    tab.actions.openResource('dsh-resource://forge-changes/' + encodeURIComponent(sessionId) + '/local', {
+      replaceTab: true,
+    })
+    tab.actions.close()
+  }, [sessionId, tab.visible, tab.actions])
+  return null
 }

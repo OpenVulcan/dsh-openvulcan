@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { LineSummaries, type LineSummary, type NewFileCounts } from './summary.ts'
 import { RefreshGate } from './cache.ts'
 import { branches, history, status, type Git, type Metadata } from './repository.ts'
 import type { Revision, SyncOptions, Update } from './contracts.ts'
@@ -15,6 +16,7 @@ export class Monitor {
   private gate: RefreshGate
   private pending = new Set<Kind>()
   private subscribers = new Set<() => void>()
+  private fetchUsers = 0
   private stopWatching: () => void
   private lifetime = new AbortController()
   private revision: Revision = { id: randomUUID(), work: 0, refs: 0, head: 0, warning: 0 }
@@ -29,6 +31,7 @@ export class Monitor {
   private snapshot?: Promise<Snapshot>
   private localBranches?: Promise<string[]>
   private log = new Map<string, ReturnType<typeof history>>()
+  private summaries = new LineSummaries()
   private git: Git
   constructor(
     public info: Metadata,
@@ -129,6 +132,9 @@ export class Monitor {
       this.reading = undefined
     }
   }
+  summary(key: string, load: (git: Git, files: NewFileCounts, signal: AbortSignal) => Promise<LineSummary>) {
+    return this.summaries.read(key, (files) => load(this.git, files, this.lifetime.signal))
+  }
   async branches() {
     const result = (this.localBranches ??= branches(this.git))
     try {
@@ -171,7 +177,7 @@ export class Monitor {
     const options = this.options()
     if (
       !options.autoFetch ||
-      !this.subscribers.size ||
+      !this.fetchUsers ||
       !this.info.upstream ||
       !this.info.branch ||
       this.fetching ||
@@ -183,7 +189,7 @@ export class Monitor {
     this.fetchTimer.unref()
   }
   private async runFetch() {
-    if (!this.subscribers.size || this.fetching || !this.options().autoFetch) return
+    if (!this.fetchUsers || this.fetching || !this.options().autoFetch) return
     const controller = (this.fetching = new AbortController())
     const signal = AbortSignal.any([this.lifetime.signal, controller.signal])
     let failure = false
@@ -205,7 +211,7 @@ export class Monitor {
       this.scheduleFetch()
     }
   }
-  async wait(since: Revision | undefined, signal: AbortSignal): Promise<Update> {
+  async wait(since: Revision | undefined, signal: AbortSignal, allowFetch = true): Promise<Update> {
     signal.throwIfAborted()
     if (
       !since ||
@@ -220,16 +226,16 @@ export class Monitor {
         const finish = () => {
           this.subscribers.delete(finish)
           stop.removeEventListener('abort', finish)
-          if (!this.subscribers.size) {
-            clearTimeout(this.fetchTimer)
-            this.touch()
-          }
+          if (allowFetch && --this.fetchUsers === 0) clearTimeout(this.fetchTimer)
+          if (!this.subscribers.size) this.touch()
           resolve()
         }
         clearTimeout(this.idle)
         this.subscribers.add(finish)
         stop.addEventListener('abort', finish, { once: true })
-        this.scheduleFetch()
+        // Environment badges only follow local changes. They never start a network fetch.
+        // 环境面板只观察本地变化，不单独触发远端查询。
+        if (allowFetch && ++this.fetchUsers === 1) this.scheduleFetch()
       })
     return this.update
   }

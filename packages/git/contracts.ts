@@ -30,6 +30,7 @@ export type HistoryPage = { commits: History[]; next?: string }
 export type Action =
   | 'repositories'
   | 'wait'
+  | 'summary'
   | 'preferences'
   | 'status'
   | 'history'
@@ -79,4 +80,4 @@ export const syncDefaults: SyncOptions = { refreshSeconds: 5, autoFetch: true, f
 export const refreshRange = { min: 1, max: 300 }
 export const fetchRange = { min: 1, max: 1440 }
 export type Revision = { id: string; work: number; refs: number; head: number; warning: number }
-export type Update = { revision: Revision; partial: boolean; fetchFailed: boolean }
+export type Update = { limited?: boolean; revision: Revision; partial: boolean; fetchFailed: boolean }

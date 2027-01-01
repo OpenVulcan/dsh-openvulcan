@@ -7,7 +7,19 @@ import type {} from '@deepseek-ai/dsh-working-directory'
 import type {} from '@deepseek-ai/dsh-sandbox-policy'
 import type {} from '@deepseek-ai/dsh-workspace'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import { gitIn, gitUnconfined, ownerView, parseRemotes } from 'openvulcan:git-host'
+import type { LineSummary } from './summary.ts'
+import {
+  createdWorktree,
+  decodeText,
+  DIFF,
+  diffFilterOverrides,
+  forkPoint,
+  gitIn,
+  gitUnconfined,
+  ownerView,
+  parseNumstat,
+  parseRemotes,
+} from 'openvulcan:git-host'
 import { CheckoutCache, type Checkout } from './cache.ts'
 import { fetchUpstream, digest, metadata, operate, preview, status, writes, type Git } from './repository.ts'
 import { commitLimit, type Query } from './contracts.ts'
@@ -24,6 +36,10 @@ function check(signal: AbortSignal) {
 export class GitService {
   private cache: CheckoutCache
   private listeners = new Map<Session, () => void>()
+  private badges = new WeakMap<
+    Session,
+    { root: string; branch: string | null; commit: string | null; result?: LineSummary }
+  >()
   private busy = new Set<string>()
   private lifetime = new AbortController()
   private monitors = new Map<string, Monitor>()
@@ -53,6 +69,7 @@ export class GitService {
   }
   release(session: Session) {
     this.listeners.delete(session)
+    this.badges.delete(session)
     this.cache.release(session)
   }
   async dispose() {
@@ -103,6 +120,19 @@ export class GitService {
       upstream,
       remotes,
     }
+  }
+  localChanges(session: Session, checkout: { root: string; branch: string | null; commit: string | null }) {
+    const badge = this.badges.get(session)
+    if (
+      !badge ||
+      badge.root !== checkout.root ||
+      badge.branch !== checkout.branch ||
+      badge.commit !== checkout.commit ||
+      !ownerView(this.ctx) ||
+      this.ctx.workingDirectory.host(session)
+    )
+      return null
+    return badge.result?.local ?? null
   }
   async source(session: Session, signal: AbortSignal) {
     const info = await this.checkout(session, this.ctx.workingDirectory.get(session), signal)
@@ -213,6 +243,54 @@ export class GitService {
     live()
     const monitor = this.monitor(info)
     return monitor.during(async () => {
+      if (q.action === 'summary') {
+        if (q.repo !== 0 || !ownerView(this.ctx)) throw Error('unavailable')
+        if (q.resume && monitor.update.partial) monitor.change('head')
+        const update = await monitor.wait(q.since, signal, false)
+        live()
+        const previous = this.badges.get(session)
+        if (q.since?.id === update.revision.id && q.since.work === update.revision.work && previous)
+          return { ...update, limited: previous.result?.limited }
+        // Inspect after the long poll: HEAD may have changed while the client waited.
+        // 长轮询等待时分支可能已切换，重新取共享检出信息。
+        const current = await this.checkout(session, dir, signal)
+        if (!current || current.gitDir !== info.gitDir) throw Error('stale')
+        const { branch, head, upstream, remotes } = current
+        const created = createdWorktree(this.ctx, session)
+        const key = JSON.stringify([
+          update.revision.work,
+          head,
+          branch,
+          created?.path,
+          created?.from,
+          created?.baseCommit,
+        ])
+        const result = await monitor
+          .summary(key, async (runner, files, stop) => {
+            const fork = head && (await forkPoint(runner, { checkout: { root }, upstream, remotes }, created))
+            const overrides = await diffFilterOverrides(runner)
+            const base = fork || { commit: head, label: 'HEAD' }
+            const tracked = await runner(
+              'numstat',
+              [...DIFF, '--numstat', '-z', base.commit ?? '--cached', '--'],
+              undefined,
+              overrides,
+            )
+            const listing = await runner('untracked', ['ls-files', '--others', '--exclude-standard', '-z'])
+            const untracked = await files.read(root, listing.stdout, decodeText, stop)
+            return {
+              local: { base: base.label, files: [...parseNumstat(tracked.stdout), ...untracked.files] },
+              limited: untracked.limited,
+            }
+          })
+          .catch(() => undefined)
+        live()
+        if (update.revision.work === monitor.update.revision.work) {
+          this.badges.set(session, { root, branch, commit: head?.slice(0, 10) ?? null, result })
+          if (!previous || previous.result !== result) this.listeners.get(session)?.()
+        }
+        return { ...update, limited: result?.limited }
+      }
       if (q.action === 'wait') {
         if (q.resume === true) monitor.change('head')
         return monitor.wait(q.since, signal)

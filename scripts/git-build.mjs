@@ -20,7 +20,13 @@ export async function gitHost() {
         export { SessionPanel } from "./panel.ts"
         export { gitIn, gitUnconfined } from "./git.ts"
         export { ownerView } from "display-git"
-        export { parseRemotes } from "./parse.ts"`,
+        export { parseRemotes } from "./parse.ts"
+        export { parseNumstat } from "./diff.ts"
+        export { DIFF, diffFilterOverrides, forkPoint } from "./local-diff.ts"
+        export { decodeText } from "@deepseek-ai/dsh-util-text-detection"
+        export function createdWorktree(ctx, session) {
+          return ctx.get("worktrees")?.sessionState(session)?.created ?? null
+        }`,
       resolveDir: src,
     },
     plugins: [
@@ -36,9 +42,16 @@ export async function gitHost() {
             args.importer === join(src, 'panel.ts') ? { namespace: 'probe', path: 'badge' } : undefined,
           )
           builder.onLoad({ filter: /^badge$/, namespace: 'probe' }, () => ({
-            // DSH renders the local diff button without a line-count badge.
-            contents: 'export function localChanges() { return null }',
+            // Reinspection (including each tool result) only projects a cached visible-panel measurement.
+            // 工具结果触发的检出检查只投影已有结果，不读取工作树正文。
+            contents:
+              'export function localChanges(ctx, config, session, inspection) { return ctx.openvulcanGit.localChanges(session, inspection.checkout) }',
           }))
+          builder.onLoad({ filter: /[\\/]local-diff\.ts$/ }, async (args) => {
+            if (args.path !== join(src, 'local-diff.ts')) return
+            const input = await readFile(args.path, 'utf8')
+            return { loader: 'ts', contents: input + '\nexport { DIFF, diffFilterOverrides }' }
+          })
           builder.onLoad({ filter: /^git$/, namespace: 'probe' }, () => ({
             resolveDir: src,
             contents: `

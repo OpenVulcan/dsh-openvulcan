@@ -23,6 +23,7 @@ export function useUpdates(
   active: boolean,
   initial: Revision | undefined,
   onUpdate: (next: Update, previous?: Revision) => void,
+  action: 'wait' | 'summary' = 'wait',
 ) {
   const listener = useRef(onUpdate)
   listener.current = onUpdate
@@ -45,12 +46,15 @@ export function useUpdates(
       try {
         while (!signal.aborted) {
           const since = last.current ?? initial
-          const value = await api<Update>({ sessionId, repo, action: 'wait', since, resume }, signal)
+          const value = await api<Update>({ sessionId, repo, action, since, resume }, signal)
           if (signal.aborted) return
           resume = false
           const rev = value.revision
           last.current = rev
-          if (since && (since.id !== rev.id || since.work !== rev.work || since.warning !== rev.warning))
+          if (
+            action === 'summary' ||
+            (since && (since.id !== rev.id || since.work !== rev.work || since.warning !== rev.warning))
+          )
             listener.current(value, since)
         }
       } catch (e) {
@@ -69,7 +73,10 @@ export function useUpdates(
       if (!document.hidden) void listen(true)
     }
     if (initial) last.current = initial
-    void listen(false)
+    // Skip transient panel mounts during session switches.
+    // 快速切换会话时，不为短暂出现的环境面板读取差异。
+    if (action === 'summary') retry = setTimeout(() => void listen(false), 350)
+    else void listen(false)
     document.addEventListener('visibilitychange', visibility)
     window.addEventListener('focus', focus)
     return () => {
@@ -77,5 +84,5 @@ export function useUpdates(
       window.removeEventListener('focus', focus)
       document.removeEventListener('visibilitychange', visibility)
     }
-  }, [sessionId, repo, active, initial])
+  }, [sessionId, repo, active, initial, action])
 }
