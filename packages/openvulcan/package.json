@@ -1,7 +1,7 @@
 {
   "name": "dsh-openvulcan",
   "private": true,
-  "version": "0.1.55",
+  "version": "0.1.56-test.12",
   "description": "Track token usage and estimated costs, manage models and accounts, and add multimodal tools, skills and Vulcan themes to DeepSeek Harness.",
   "repository": {
     "type": "git",
@@ -37,6 +37,12 @@
     "./optimization": "./lib/optimization.js",
     "./optimization/icon": "./icons/optimization.png",
     "./optimization/locale/*.json": "./locale/optimization/*.json",
+    "./memory": "./lib/memory.js",
+    "./memory/icon": "./icons/memory.svg",
+    "./memory/locale/*.json": "./locale/memory/*.json",
+    "./collaboration": "./lib/collaboration.js",
+    "./collaboration/icon": "./icons/collaboration.svg",
+    "./collaboration/locale/*.json": "./locale/collaboration/*.json",
     "./archive": "./lib/archive.js",
     "./archive/icon": "./icons/archive.png",
     "./archive/locale/*.json": "./locale/archive/*.json",
@@ -60,6 +66,7 @@
       "platform": "web",
       "inject": [
         "@deepseek-ai/dsh-api-remotes",
+        "@deepseek-ai/dsh-client-connection",
         "@deepseek-ai/dsh-client-locale",
         "@deepseek-ai/dsh-client-ui-layout",
         "@deepseek-ai/dsh-client-ui-primitives",

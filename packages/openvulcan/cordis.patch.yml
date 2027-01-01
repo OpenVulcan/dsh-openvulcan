@@ -27,6 +27,10 @@
       name: '@openvulcan/dsh-openvulcan/optimization'
     - id: openvulcan-archive
       name: '@openvulcan/dsh-openvulcan/archive'
+    - id: openvulcan-memory
+      name: '@openvulcan/dsh-openvulcan/memory'
+    - id: openvulcan-collaboration
+      name: '@openvulcan/dsh-openvulcan/collaboration'
     - id: openvulcan-notifications
       name: '@openvulcan/dsh-openvulcan/notifications'
     - id: openvulcan-theme
