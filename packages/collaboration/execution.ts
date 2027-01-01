@@ -14,7 +14,8 @@ import {
   type Sample,
 } from '../usage/prices.ts'
 import { check, clean } from './board.ts'
-import { reviewTools, type Route, type Job, type Workspace, type Meter, type Role } from './contracts.ts'
+export { permitted } from './tool-access.ts'
+import { type Route, type Job, type Workspace, type Meter, type Role } from './contracts.ts'
 
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
@@ -37,6 +38,7 @@ export interface Agent {
 }
 export interface Services {
   memory?(): boolean
+  capabilities?(agent: Agent | undefined, signal: AbortSignal): Promise<import('./tool-access.ts').Options>
   list(): Workspace[]
   agent(id: string): Agent | undefined
   events(id: string): Promise<readonly SessionEvent[]>
@@ -122,7 +124,7 @@ export function summarize(events: readonly SessionEvent[]) {
     .join('\n\n')
     .slice(0, 7900)
 }
-export function brief(job: Job, context: string[]) {
+export function brief(job: Job, context: string[], skills: string[] = [], calls: string[] = []) {
   const policy = job.policy!
   return createUserMessage({
     source: { kind: 'openvulcan-task', taskId: job.id },
@@ -142,7 +144,8 @@ export function brief(job: Job, context: string[]) {
               /[\u4e00-\u9fa5]/.test(job.brief) ? 'zh' : 'en'
             ),
           policy.instruction,
-          policy.skills.length && 'Requested skills, subject to host availability: ' + policy.skills.join(', '),
+          skills.length && 'Additional skills available in this session: ' + JSON.stringify(skills),
+          calls.length && 'Available dispatcher actions (use the matching skill and host approvals): ' + JSON.stringify(calls),
           job.title,
           job.brief,
           context.length &&
@@ -153,10 +156,6 @@ export function brief(job: Job, context: string[]) {
       },
     ],
   })
-}
-export function permitted(role: Role, name: string) {
-  if (role.review && !reviewTools.includes(name)) return false
-  return !role.tools.length || role.tools.includes(name)
 }
 export function allowsStep(job: Job) {
   const policy = job.policy,

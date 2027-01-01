@@ -517,8 +517,9 @@ export function createLibrary({ ctx, memoryOnly, picker, visitSession, visitSkil
     // Keep drafts and navigation local to each page when switching modes.
     const [view, visit] = useState({ active: first,
       [first]: journal ? { source: 'cobot' } : (assistant && request.destination) || {} })
-    const prefs = view.active === 'settings'
-    const library = view.active === 'library'
+    const active = !settings.memoryInstalled && ['library', 'skills'].includes(view.active) ? 'overview' : view.active
+    const prefs = active === 'settings'
+    const library = active === 'library'
     const [drawer, display] = useState(false)
     const [recording, showRecording] = useState(false)
     const [permissions, showPermissions] = useState(false)
@@ -543,14 +544,14 @@ export function createLibrary({ ctx, memoryOnly, picker, visitSession, visitSkil
     useEffect(() => { if (!settings.cobotEnabled) showPermissions(false) }, [settings.cobotEnabled])
     const routes = { navigate, settings, onSettings, onPermissions, openLibrary }
     return h('div', { className: 'ov-bot-shelf', 'data-drawer': drawer, ref: shelf },
-      h(Header, { ...routes, active: view.active, tab: view.settings?.tab, drawer, display, canLeave, assistant, journal, pending: counts?.total,
+      h(Header, { ...routes, active, tab: view.settings?.tab, drawer, display, canLeave, assistant, journal, pending: counts?.total,
         editingSkill: () => !!shelf.current?.querySelector('[data-memory=skill-editor]'),
         back: request?.back && (assistant && !request.destination?.room ? openCoBot : request.back) },
-        view.active === 'overview' && h(Overview, routes),
+        active === 'overview' && h(Overview, routes),
         settings.memoryInstalled && view.library && h(Bookcase, { settings, session, initial, render, place, move, display, hidden: !library }),
-        settings.memoryInstalled && view.skills && h(Skills, { settings, session, render, counts, onSettings, active: view.active === 'skills',
+        settings.memoryInstalled && view.skills && h(Skills, { settings, session, render, counts, onSettings, active: active === 'skills',
           initial: first === 'skills' ? request.destination : undefined }),
-        view.activity && h(Activity, { active: view.active === 'activity', initialSource: journal ? 'cobot' : 'all',
+        view.activity && h(Activity, { active: active === 'activity', initialSource: journal ? 'cobot' : 'all',
           openLibrary, canLeave, cobotEnabled: settings.cobotEnabled, request: view.activity, onSettings }),
         view.settings && h('section', { className: 'ov-bot-prefs-scroll', 'aria-label': t('settings'), hidden: !prefs },
           h(Preferences, { settings, sessionId: session?.id, assistant, active: prefs, request: view.settings, onSettings, onPermissions,

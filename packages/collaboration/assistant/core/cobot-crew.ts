@@ -1,3 +1,4 @@
+import { sessionWatches } from './session-watch.ts'
 import { memberPortrait } from './portrait-ids.ts'
 import { crewPortraits } from './crew-portraits.ts'
 import { currentGuide } from './bundled-skills.ts'
@@ -15,7 +16,7 @@ import { admitImages, readImages, supportsImages, type ImageBlock } from './cobo
 import type { crewProjects } from './cobot-crew-projects.ts'
 import { botAllows, changeGrants, content, crewModel, CrewStore, crewTag, type CrewBot, type CrewMessage } from './cobot-crew-store.ts'
 import { digest } from './domain.ts'
-import { dispatchPolicy, setDispatchPolicy, validateDispatchPolicy } from './cobot-dispatch-policy.ts'
+import { allowedModel, memberDefault, dispatchPolicy, setDispatchPolicy, validateDispatchPolicy } from './cobot-dispatch-policy.ts'
 import { resolveExecution } from './cobot-execution.ts'
 import { crewAutomations } from './crew-automations.ts'
 import { crewMemory } from './crew-memory.ts'
@@ -81,6 +82,14 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
   open: () => boolean, report: () => Promise<void>,
   apps = connectors(memory.ctx, memory.state, open), spendWakeup = () => false) {
   const store = new CrewStore(memory.state)
+  const inherited = () => memberDefault(memory.state, memory.route('default'), memory.route('cobot'))
+  const modelAllowed = (bot: CrewBot) => bot.id === 'cobot' || !!bot.model && allowedModel(dispatchPolicy(memory.state, 'cobot'), bot.model)
+  function routeOf(bot: CrewBot) {
+    if (bot.id === 'cobot') return memory.route('cobot')
+    if (!bot.model) return inherited()
+    return modelAllowed(bot) ? bot.model : undefined
+  }
+  const watches = sessionWatches(memory, open, room => store.bots(memory.settings().workspaces).find(b => b.id === room), bot => projects.workspaces(bot))
   const portraits = crewPortraits(memory, store, open)
   const native = crewAgentRuntime(memory)
   const { db } = memory.state
@@ -129,6 +138,7 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
     run: (input, signal) => respond(input.owner, input.text, { parent: signal, scheduledAt: input.scheduledAt }),
   })
   const removal = crewRemoval(memory, store, projects, automations, notes, apps, open, idle, room => {
+    watches.prune(room)
     native.clear(room)
     errors.delete(room)
     nextKey++
@@ -363,7 +373,7 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
       return { ...team, targets: [], routes: [], identity: identityOf(team), workspace: undefined }
     }
     const members = team.members.map(bot => ({
-      ...bot, model: bot.model ?? memory.route(bot.id === 'cobot' ? 'cobot' : 'default'),
+      ...bot, model: routeOf(bot),
     }))
     const targets = group ? crewTargets(text, group, members, files) : [room]
     const routes = targets.length ? targets.map(id => {
@@ -371,7 +381,7 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
       check(model, 'model_unavailable')
       return model
     }) : members.flatMap(bot => bot.model ?? [])
-    check(routes.length, 'model_unavailable')
+    check(routes.length && members.filter(b => !targets.length || targets.includes(b.id)).every(modelAllowed), 'model_unavailable')
     // Only a direct owner message can enter a workspace. File references
     // can narrow the shared selection, never expand it.
     const lead = targets.length === 1 && members.find(bot => bot.id === targets[0])
@@ -483,6 +493,7 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
     // attached to the group message still require consent from every member.
     const recipients = retryTargets ?? targets
     const speakersInTurn = recipients.length ? members.filter(b => recipients.includes(b.id)) : members
+    checks.push(() => speakersInTurn.every(modelAllowed))
     checks.push(() => {
       const current = store.bots(members.some(b => b.id === 'cobot') ? memory.settings().workspaces : undefined)
       return members.every(bot => {
@@ -500,6 +511,9 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
     // can be used in its answer and no private messages are copied either way.
     const destination = coordinator ? 'cobot' : room
     function capabilities(bot: CrewBot, direct: boolean) {
+      // A group lead may invite a peer after the initial recipient list was checked.
+      // 群内临时咨询不在最初的收件人列表中，需持续复核被邀请者的模型。
+      if (!speakersInTurn.includes(bot)) checks.push(() => modelAllowed(bot))
       const access = apps.scoped(bot.id, destination)
       const version = access.accessVersion()
       // A single @mention in a group also counts as direct.
@@ -507,7 +521,7 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
       const personal = privateChat && (!options.queued || options.queuedWithPersonalMemory)
         ? memory.personalContext() : undefined
       const available = crewTools(memory, store, { room: destination, bot, request: { ...request, images }, direct, access, personal,
-        sessionAccess: privateChat && !scheduledAt,
+        sessionAccess: privateChat && !scheduledAt, watch: () => watches.configure({ action: 'watch', room: bot.id }).projects,
         groupDelegate: !!group && direct, forwarded: options.forwarded || !!options.assignedWorkspace,
         files, onMutation: () => { changed = true }, onSupplement: id => { supplemented = id },
         projects, signal, report: () => { refresh(run); return report() }, validate, automations })
@@ -522,16 +536,19 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
         const allowed = new Set(projects.workspaces(bot, !!coordinator).map(w => w.path))
         return paths.every(path => allowed.has(path))
       })
-      // A consultation must not gain access to the speaker's private tools.
-      if (coordinator) return available
-      if (workspace) available.allowed.push(workspace.path)
+      // Consultations share public search only, never the caller's private execution scope.
+      // 咨询可以搜索公开资料，不继承提问方的工作区执行权限。
+      if (!coordinator && workspace) available.allowed.push(workspace.path)
       // Keep chat tools, reminders and delegation available even when only
       // one workspace is granted. Enter DSH only for an actual workspace turn.
-      const target = direct ? workspace : undefined
+      const target = direct && !coordinator ? workspace : undefined
       const webAvailable = !!memory.ctx.get('web')
       if (!target && !webAvailable) return available
       const respond: Model = async req => {
+        check(modelAllowed(bot), 'model_unavailable')
         const web = webAvailable ? await crewWebTools(memory.ctx, req.route.provider, signal, validate) : {}
+        const access = memory.ctx.get('openvulcanBotAccess')
+        for (const name of Object.keys(web)) if (access?.tool?.(bot.id, name) === false) delete web[name]
         const tools = { ...req.tools, ...web }
         let execute = false
         if (target) tools.ovbot_execute = {
@@ -611,6 +628,7 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
   }
 
   function revoke(rooms: string[]) {
+    watches.prune()
     if (!rooms.length) return
     native.clear()
     for (const run of running.values())
@@ -676,8 +694,8 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
 
   function recentRooms() {
     const progress = projects.roomProgress(store)
-    return store.recent().map(({ room, text, sender, at, imageCount }) => ({
-      room, at, text, sender, ...(imageCount && { imageCount }), ...progress.get(room),
+    return store.recent().map(({ room, text, sender, at, imageCount, unread }) => ({
+      room, at, text, sender, unread, ...(imageCount && { imageCount }), ...progress.get(room),
     }))
   }
 
@@ -859,6 +877,7 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
 
   async function call(args: Args, signal: AbortSignal): Promise<Record<string, unknown>> {
     const { action } = args
+    if (['watch', 'watchProject', 'watchAuto', 'unwatchSession'].includes(String(action))) return watches.configure(args)
     if (action === 'portrait' || action === 'portraitModels' || action === 'designPortrait' ||
       action === 'setPortrait' || action === 'discardPortrait')
       return portraits(args, signal)
@@ -875,13 +894,15 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
       const room = field(args.room)
       const isBot = () => room === 'cobot' || !!db.prepare("SELECT 1 FROM ovbot_crew_rooms WHERE id=? AND kind='bot'").get(room)
       check(isBot(), 'invalid_input')
-      if (action === 'dispatchPolicy') return { policy: dispatchPolicy(memory.state, room) }
+      if (action === 'dispatchPolicy') return { policy: dispatchPolicy(memory.state, room),
+        ceiling: room !== 'cobot' ? dispatchPolicy(memory.state, 'cobot')?.models : undefined }
       check(open() && memory.writable(), 'read_only')
       const policy = await validateDispatchPolicy(memory.ctx, args.policy, signal)
       return memory.state.write(() => {
         signal.throwIfAborted()
         check(open() && memory.writable(), 'read_only')
         check(isBot(), 'invalid_input')
+        check(room === 'cobot' || !policy || policy.models.every(m => allowedModel(dispatchPolicy(memory.state, 'cobot'), m)), 'model_unavailable')
         setDispatchPolicy(memory.state, room, policy)
         return { policy }
       })
@@ -894,17 +915,21 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
         const rows = crewSkills(memory, projects.workspaces(bot))
         if (action === 'skills') {
           const selected = new Set(store.skillIds(room))
-          return { host: !!memory.ctx.get('openvulcanAssistantSkills'),
-            items: rows.map(({ id, name, description, workspace, bundled }) =>
+          return { memoryInstalled: memory.memoryInstalled, host: !!memory.ctx.get('openvulcanAssistantSkills'),
+            items: [...rows.map(({ id, name, description, workspace, bundled }) =>
             ({ id, name, description, ...(workspace && { workspaceTitle: workspace.title }),
-              ...(bundled && { bundled }), selected: selected.has(id) })) }
+              ...(bundled && { bundled }), selected: selected.has(id) })),
+            ...[...selected].filter(id => !rows.some(row => row.id === id)).map(id => ({ id, name: id, selected: true, unavailable: true }))] }
         }
         check(open() && memory.writable(), 'read_only')
         idle(room)
         const available = new Set(rows.map(row => row.id))
         if (args.changes !== undefined) {
           check(args.skillIds === undefined, 'invalid_input')
-          store.setSkills(room, changeGrants(store.skillIds(room), args.changes, available))
+          const current = store.skillIds(room)
+          const changes = args.changes as { add?: string[] }
+          check(Array.isArray(changes?.add) && changes.add.every(id => available.has(id)), 'invalid_input')
+          store.setSkills(room, changeGrants(current, changes, new Set([...available, ...current])))
         } else {
           const ids = args.skillIds
           check(Array.isArray(ids) && ids.every(id => available.has(id)), 'invalid_input')
@@ -1025,10 +1050,10 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
         const trees = task ? projects.replyWorktrees(sender.id, task.projects) : []
         attachReplyFiles(message, roots, memory.state.directory, trees)
       }
-      const host = memory.route('default')
-      return { ...directory, messages, more, tasks, ...(memory.memoryInstalled && {note: store.note(room), autoMemory: notes.status(room)}), running: !!run,
+      const host = inherited()
+      return { ...directory, messages, more, tasks, unreadId: store.unread(room), ...(memory.memoryInstalled && {note: store.note(room), autoMemory: notes.status(room)}), running: !!run,
         ...(queued.length && { queued }),
-        ...(host && { defaultModel: host }),
+        ...(host && { defaultModel: host }), modelCeiling: dispatchPolicy(memory.state, 'cobot')?.models,
         ...(args.before === undefined && { cursor: cursor(run) }),
         ...live, ...(live && { nativeSession: native.session(room) }),
         error: errors.get(room)?.code, retryId: errors.get(room)?.retryId }
@@ -1071,12 +1096,19 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
         signal.throwIfAborted()
         check(open() && memory.writable(), 'read_only')
       }
+      if (model) check(allowedModel(dispatchPolicy(memory.state, 'cobot'), model), 'model_unavailable')
       idle(data?.id)
       const saved = action === 'saveBot' ? store.saveBot(data, workspaceIds()) : store.saveGroup(data)
+      if (action === 'saveBot') watches.prune()
       nextKey++
       return { id: saved.id }
     }
     const room = field(args.room)
+    if (action === 'readReply') {
+      check(memory.writable(), 'read_only')
+      store.markRead(room, args.id as number)
+      return {}
+    }
     if (action === 'petAlerts') {
       check(typeof args.enabled === 'boolean', 'invalid_input')
       store.saveBot({ id: room, petMuted: !args.enabled })
@@ -1173,15 +1205,21 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
           if (files.length) validateFiles(() => sharedWorkspaces(room), memory.state.directory, text, files)
         }
         check(text || images.length, 'invalid_input')
-        if (running.has(room) || pending.get(room)) {
-          check(!previous, 'conflict')
-          const id = enqueue(room, text, { files, images, imageMembers, taskId, referenceSessionId, forwarded, announceOnly })
-          deliver(room)
-          return { accepted: true, queued: true, id }
-        }
-        void respond(room, text, { id: previous?.id, files, images, imageMembers, taskId, referenceSessionId, assignedWorkspace,
-          forwarded, announceOnly, retryTargets: failed ? failed.retryTargets : undefined })
-        return { accepted: true }
+        const payload = [text, taskId, referenceSessionId, forwarded, announceOnly, refs, args.images]
+        let enqueued = false
+        const result = store.acceptSend(room, action === 'send' ? args.requestId : undefined, payload, () => {
+          if (running.has(room) || pending.get(room)) {
+            check(!previous, 'conflict')
+            const id = enqueue(room, text, { files, images, imageMembers, taskId, referenceSessionId, forwarded, announceOnly })
+            enqueued = true
+            return { accepted: true, queued: true, id }
+          }
+          void respond(room, text, { id: previous?.id, files, images, imageMembers, taskId, referenceSessionId, assignedWorkspace,
+            forwarded, announceOnly, retryTargets: failed ? failed.retryTargets : undefined })
+          return { accepted: true }
+        })
+        if (enqueued) deliver(room)
+        return result
       }
       case 'saveNote': {
         const { text, message } = args
@@ -1230,13 +1268,14 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
   }
 
   function stop() {
+    watches.stop()
     stopping++
     for (const run of running.values()) run.controller.abort()
     return Promise.allSettled([automations.stop(), ...[...running.values()].map(run => run.done)])
       .finally(() => { stopping-- })
   }
 
-  return { call, sidebar, stop, setup, ask, grant, assign, revoke, automations, removal, owners, participants, resumeQueued, native, mainSkills, readMainSkill,
+  return { call, watches, sidebar, stop, setup, ask, grant, assign, revoke, automations, removal, owners, participants, resumeQueued, native, mainSkills, readMainSkill,
     organizeRooms: notes.sweep,
     enqueue, deliver,
     isRunning: () => running.size > 0,
@@ -1246,10 +1285,10 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
       const available = projects.workspaces()
       const bots = store.bots(memory.settings().workspaces).map(bot => ({
         id: bot.id, name: bot.name, instruction: [bot.role, bot.instructions].filter(Boolean).join('\n'),
-        route: bot.model ?? memory.route(bot.id === 'cobot' ? 'cobot' : 'default'),
+        route: routeOf(bot),
         targets: available.filter(w => botAllows(bot, w.id)).map(({ id, path }) => ({ id, root: path })),
       }))
-      return { bots, groups: store.groups().map(({id, name, goal, members}) => ({id, name, goal, members})) }
+      return { bots, ceiling: dispatchPolicy(memory.state, 'cobot')?.models, groups: store.groups().map(({id, name, goal, members}) => ({id, name, goal, members})) }
     },
     usageCatalog() {
       const bots = store.bots().filter(b => b.id !== 'cobot').map(({ id, name, avatar }) => ({ id, name, avatar }))

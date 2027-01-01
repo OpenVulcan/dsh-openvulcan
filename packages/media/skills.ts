@@ -1,3 +1,4 @@
+import { callAllowed } from '../toolbox/access.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Visibility } from '../core/catalog.ts'
 import type { Catalog } from '../model-catalog/runtime.ts'
@@ -104,11 +105,12 @@ export function mediaSkills(ctx: Context, catalog: Pick<Catalog, 'info'>, flags:
     configuration: true,
   }, {
     name: 'media_run',
+    actions: async () => (await enabled()).map(row => row.rule.action),
     async available() { return (await enabled()).length > 0 },
-    async help(params, policy) {
+    async help(params, policy, exec) {
       const action = actionFilter(params)
       const defaults = mediaDefaults(ctx)
-      const routes = (await enabled()).filter(({ rule }) => !action || rule.action === action)
+      const routes = (await enabled()).filter(({ rule }) => (!action || rule.action === action) && callAllowed(ctx, exec?.agent, 'media_run/' + rule.action))
       return { policy, routes: routes.map(({ rule, account, key, design, designImage, designVideo, designAudio, designFormats, designVideoRead, unverified }) => ({
         ...(defaults[rule.action] === key && { preferred: true }),
         id: rule.id, provider: rule.provider, account: rule.account, label: account!.label,
@@ -135,7 +137,7 @@ export function mediaSkills(ctx: Context, catalog: Pick<Catalog, 'info'>, flags:
     },
     async run(params, exec, check) {
       const selected = (await enabled()).find(r => r.rule.id === params.id)
-      if (!selected) throw new Error('Media route unavailable or disabled.')
+      if (!selected || !callAllowed(ctx, exec.agent, 'media_run/' + selected.rule.action)) throw new Error('Media route unavailable or disabled.')
       return runMediaRoute(ctx, flags, selected, params, exec, check)
     },
   }]

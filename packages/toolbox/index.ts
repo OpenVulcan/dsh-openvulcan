@@ -1,3 +1,4 @@
+import { callAllowed } from './access.ts'
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-credentials'
@@ -6,7 +7,7 @@ import type {} from '@deepseek-ai/dsh-plan-mode'
 import type {} from '@deepseek-ai/dsh-sandbox-policy'
 import type {} from '@deepseek-ai/dsh-settings'
 import type {} from '@deepseek-ai/dsh-user-approval'
-import { BUNDLED_SKILL_RANK, isSkillName, type SkillCandidate } from '@deepseek-ai/dsh-skill'
+import { BUNDLED_SKILL_RANK, isSkillName, type SkillCandidate, type SkillViewOptions } from '@deepseek-ai/dsh-skill'
 import { validateJsonSchemaValue, type JsonSchemaNode, type PreToolDecision,
   type ToolExecution, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 
@@ -14,6 +15,7 @@ type Params = Record<string, unknown>
 export interface Extension {
   name: string
   configuration?: boolean
+  actions?(): Promise<string[]>
   // A capability skill can dispatch to several executors. Only standalone tools own a static skill.
   // 一项能力可分发到多个执行器。仅独立工具在此声明静态技能。
   skill?: { name: string; description: string; content: string }
@@ -110,11 +112,11 @@ export function installToolbox(ctx: Context) {
       refresh = control.invalidate
       return {
         name: provider,
-        async list({ signal }) {
+        async list({ signal, scope }: SkillViewOptions) {
           const candidates: SkillCandidate[] = []
           let complete = true
           for (const tool of extensions.values()) {
-            if (!tool.skill) continue
+            if (!tool.skill || !callAllowed(child, scope, tool.name)) continue
             signal?.throwIfAborted()
             control.signal.throwIfAborted()
             try {
@@ -127,9 +129,9 @@ export function installToolbox(ctx: Context) {
           }
           return { candidates, complete }
         },
-        async get(candidate, { signal }) {
+        async get(candidate, { signal, scope }: SkillViewOptions) {
           const tool = typeof candidate.locator === 'string' ? extensions.get(candidate.locator) : undefined
-          if (!tool?.skill || tool.skill.name !== candidate.name || !await tool.available()) return undefined
+          if (!tool?.skill || !callAllowed(child, scope, tool.name) || tool.skill.name !== candidate.name || !await tool.available()) return undefined
           signal?.throwIfAborted()
           control.signal.throwIfAborted()
           return { ...tool.skill, invocation: candidate.invocation, source: candidate.source, provider }
@@ -141,6 +143,7 @@ export function installToolbox(ctx: Context) {
       const downstream = await next()
       if (downstream.kind === 'deny' || downstream.kind === 'cancel') return downstream
       const input = parse(exec.arguments, extensions)
+      if (!callAllowed(child, exec.agent, input.name)) return { kind: 'deny', reason: unavailable }
       if (input.type === 'help') return downstream
       if (!writable(child, exec) || !exec.agent) return { kind: 'deny', reason: 'A non-plan agent session is required.' }
       if (started.get(exec.agent.session)?.has(exec.callId)) return { kind: 'deny', reason: 'This operation already started.' }
@@ -170,6 +173,7 @@ export function installToolbox(ctx: Context) {
       output: { schema: {}, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
       async execute(args, exec) {
         const input = parse(args, extensions)
+        if (!callAllowed(child, exec.agent, input.name)) throw new Error(unavailable)
         exec.signal.throwIfAborted()
         if (input.type === 'help') {
           if (!await input.tool.available()) throw new Error(unavailable)
@@ -182,7 +186,7 @@ export function installToolbox(ctx: Context) {
         if (request.prompt && !await approved(exec, request.prompt)) throw new Error('Missing one-time approval for this operation.')
         const checkApproval = () => {
           exec.signal.throwIfAborted()
-          if (revision !== request.revision || !writable(child, exec) || (!request.prompt && !fullAccess(child, exec))) {
+          if (!callAllowed(child, exec.agent, input.name) || revision !== request.revision || !writable(child, exec) || (!request.prompt && !fullAccess(child, exec))) {
             throw new Error('The extension or session permissions changed before dispatch.')
           }
         }
@@ -220,5 +224,15 @@ export function installToolbox(ctx: Context) {
       }
     })
   }
-  return { register, invalidate, has: (name: string) => extensions.has(name) }
+  async function catalog() {
+    const rows = await Promise.all([...extensions.values()].map(async tool => {
+      try {
+        const actions = await tool.actions?.()
+        if (actions) return [...new Set(actions)].map(action => ({id: tool.name + '/' + action, name: tool.name}))
+        return await tool.available() ? [{id: tool.name, name: tool.name}] : []
+      } catch { return [] }
+    }))
+    return rows.flat()
+  }
+  return { register, invalidate, catalog, has: (name: string) => extensions.has(name) }
 }

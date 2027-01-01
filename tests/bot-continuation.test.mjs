@@ -90,9 +90,9 @@ test('quota recovery changes only the original project session, keeps history an
   assert.equal(f.api.execution(f.row()).provider, backup.provider)
 })
 
-test('continuation without an explicit switch keeps the project selection even with a new default', async t => {
+test('continuation without an explicit switch keeps an allowed project selection even when another account comes first', async t => {
   const f = fixture(t)
-  f.policy([backup], 'fixed')
+  f.policy([backup, exhausted])
   await f.manage()
   assert.equal(f.selections.length, 0)
   assert.deepEqual(f.calls[0].selected, exhausted)
@@ -161,7 +161,7 @@ test('a blocked goal can switch the execution account without starting another g
   assert.equal(f.row().status, 'running')
 })
 
-test('private Bot retry uses its own model pool and binds a fresh message before switching', async t => {
+test('private Bot retry intersects the primary and member model pools and binds a fresh message before switching', async t => {
   const f = fixture(t, { privateBot: true })
   const bot = f.ledger.taskBot(f.task.id)
   f.policy([exhausted], 'fixed')
@@ -173,11 +173,26 @@ test('private Bot retry uses its own model pool and binds a fresh message before
   await assert.rejects(retry(exhausted), /model_unavailable/)
   assert.equal(bound, false)
   await assert.rejects(f.api.continueProject(f.row(), 'Try again', () => true), /model_quota/)
+  await assert.rejects(retry(backup), /model_unavailable/)
+  assert.equal(bound, false)
+  assert.equal(f.calls.length, 0)
+  f.policy([exhausted, backup], 'auto')
   await retry(backup)
   assert.equal(bound, true)
   assert.deepEqual(f.selections, [backup])
   assert.equal(f.ledger.task(f.task.id).remaining, before)
   assert.equal(f.calls.length, 1)
+})
+
+test('resume and continuation cannot silently reuse an account removed from the primary pool', async t => {
+  for (const goal of [true, false]) {
+    const f = fixture(t, {goal})
+    f.policy([backup])
+    const before = f.ledger.task(f.task.id).remaining
+    await assert.rejects(f.manage(), /model_unavailable/)
+    assert.equal(f.calls.length + f.selections.length, 0)
+    assert.equal(f.ledger.task(f.task.id).remaining, before)
+  }
 })
 
 test('a rejected goal resume restores the old model and allows a later retry', async t => {

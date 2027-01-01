@@ -10,6 +10,10 @@ import { digest } from './domain.ts'
 import { redact } from './redact.ts'
 import { directory, readText, type State, writeText } from './state.ts'
 
+type SendResult = { accepted: true; queued?: true; id?: number }
+type SendReceipt = { id: string; signature: string; result: SendResult }
+const receiptLimit = 256
+
 type CrewMetadata = { tags?: string[]; pinned?: boolean }
 export type CrewBot = CrewMetadata & {
   id: string
@@ -432,6 +436,8 @@ export class CrewStore {
     check(roomId.test(id), 'invalid_input')
     this.state.set(portraitKey(id), undefined)
     this.state.set('crewManaged:' + id, undefined)
+    this.state.set('crewReceipts:' + id, undefined)
+    this.state.set('crewUnread:' + id, undefined)
     this.state.set('crewPaused:' + id, undefined)
     this.state.set('crewSkills:' + id, undefined)
     setDispatchPolicy(this.state, id, null)
@@ -468,6 +474,42 @@ export class CrewStore {
     })
   }
 
+  // Commit a small receipt alongside the message or queue entry, never its contents.
+  // 回执与消息或排队记录在同一事务落库，只保存摘要。旧客户端未提供请求 ID 时仍可发送。
+  acceptSend(room: string, requestId: unknown, payload: unknown, submit: () => SendResult): SendResult {
+    if (requestId === undefined) return submit()
+    const id = digest(field(requestId, 128))
+    const signature = digest(JSON.stringify(payload))
+    const key = 'crewReceipts:' + room
+    return this.state.write(() => {
+      this.room(room)
+      const receipts = this.state.get<SendReceipt[]>(key, [])
+      const previous = receipts.find(item => item.id === id)
+      if (previous) {
+        check(previous.signature === signature, 'conflict')
+        return previous.result
+      }
+      const result = submit()
+      receipts.push({ id, signature, result })
+      this.state.set(key, receipts.slice(-receiptLimit))
+      return result
+    })
+  }
+
+  unread(room: string) {
+    const id = this.state.get<number>('crewUnread:' + room, 0)
+    return id && this.db.prepare('SELECT 1 FROM ovbot_crew_messages WHERE id=? AND room=?').get(id, room) ? id : undefined
+  }
+
+  markRead(room: string, id: number) {
+    this.state.write(() => {
+      this.room(room)
+      // An older page must never acknowledge a newer incoming reply.
+      // 较早的页面回执不能清掉后到的新回复。
+      if (this.unread(room) === positive(id)) this.state.set('crewUnread:' + room, undefined)
+    })
+  }
+
   append(room: string, sender: string, text: string, taskId?: string, origins?: string[], images?: ImageBlock[],
     replyTo?: number, referenceSessionId?: string): CrewMessage {
     const clean = content(text, 24000).trim()
@@ -493,6 +535,8 @@ export class CrewStore {
       const result = this.db.prepare('INSERT INTO ovbot_crew_messages(room,sender,text,at,taskId) VALUES (?,?,?,?,?) RETURNING *')
         .get(room, sender, clean, Date.now(), taskId ?? null)
       check(result)
+      if (sender !== 'user' && (sender === room || 'members' in target || sender === 'reminder'))
+        this.state.set('crewUnread:' + room, Number(result.id))
       if (origins?.length) this.db.prepare('INSERT INTO ovbot_crew_sources VALUES (?,?)')
         .run(result.id, JSON.stringify(origins))
       if (images?.length) this.db.prepare('INSERT INTO ovbot_crew_images VALUES (?,?)')
@@ -586,17 +630,20 @@ export class CrewStore {
       .all(room, before ?? Number.MAX_SAFE_INTEGER, query).reverse().map(this.visibleMessage)
   }
 
-  recent(limit?: number): CrewMessage[] {
+  recent(limit?: number): (CrewMessage & { unread: boolean })[] {
     // Fetch just a preview per room, including new rooms without messages.
     // SQLite counts code points so the preview never splits a surrogate pair.
     return this.db.prepare(`
       SELECT coalesce(m.id,0) AS id, r.id AS room, coalesce(m.sender,'') AS sender,
-        coalesce(substr(m.text,1,120),'') AS text, coalesce(m.at,r.created) AS at, m.taskId, json_array_length(i.blocks) AS imageCount
+        coalesce(substr(m.text,1,120),'') AS text, coalesce(m.at,r.created) AS at, m.taskId, json_array_length(i.blocks) AS imageCount,
+        u.id AS unreadId
       FROM ovbot_crew_rooms r
+      LEFT JOIN settings s ON s.key='crewUnread:' || r.id
+      LEFT JOIN ovbot_crew_messages u ON u.id=CAST(s.value AS INTEGER) AND u.room=r.id
       LEFT JOIN ovbot_crew_messages m ON m.id=(SELECT max(id) FROM ovbot_crew_messages WHERE room=r.id)
       LEFT JOIN ovbot_crew_images i ON i.message=m.id
       ORDER BY coalesce(json_extract(r.data, '$.pinned'),0) DESC, at DESC, id DESC, r.rowid DESC
-      LIMIT ?`).all(limit === undefined ? -1 : positive(limit)).map(this.visibleMessage)
+      LIMIT ?`).all(limit === undefined ? -1 : positive(limit)).map(row => ({ ...this.visibleMessage(row), unread: !!row.unreadId }))
   }
 
   removeMessage(room: string, id: number) {

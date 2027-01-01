@@ -1,6 +1,16 @@
 const key = 'openvulcan.bots.window.v1'
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value))
 
+// Nested controls own Escape first. The floating frame itself is a non-modal dialog.
+// 嵌套控件优先处理 Esc，浮窗自身的 dialog 角色不拦截内部面板。
+export function consumeEscape(event, close) {
+  if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent?.isComposing ||
+      event.keyCode === 229 || event.target.closest('dialog,[role=dialog]:not(.ov-bots-window),[role=menu],[role=listbox],[aria-haspopup][aria-expanded=true],.ov-bot-hub-dialog,[aria-modal=true]')) return
+  event.preventDefault()
+  event.stopPropagation()
+  close()
+}
+
 // Persist window preferences only. Never restore a chat or a preview onto the desktop at startup.
 // 只保存窗口偏好。启动时不自动展示聊天或预览。
 export function windowState(storage) {
@@ -77,7 +87,7 @@ export function dockStatus(data, unread, selected) {
     // 空会话用创建时间排序，不把它显示为最近互动。
     rows.push({ room, name:group?.name || bots?.[0]?.name, bots, group, at:item.text || item.imageCount ? at : undefined,
       taskState, reviewReason:item.reviewReason, taskCount:activeCount,
-      status:attentionCount ? 'waiting' : busy ? 'running' : 'idle',
+      status:attentionCount ? 'waiting' : busy ? 'running' : item.unread ? 'unread' : 'idle',
       count:attentionCount || activeCount || Number(busy), detail: running ? 'writing' : undefined })
   }
   const priority = {waiting:0, failed:1, running:2, unread:3, idle:4}

@@ -4,6 +4,82 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync, existsSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
+async function checkDetailsEscape(win, toggle) {
+  const trigger = win.locator('[data-memory=' + toggle + ']')
+  const details = win.locator('[data-memory=crew-execution]')
+  if (!await details.isVisible()) await trigger.click()
+  await details.waitFor()
+  const field = win.locator('textarea:visible').first()
+  await field.dispatchEvent('keydown', { key: 'Escape', isComposing: true })
+  assert(await details.isVisible(), 'Esc during IME composition must not dismiss details')
+  await field.press('Escape')
+  await details.waitFor({ state: 'hidden' })
+  assert.equal(await trigger.getAttribute('aria-expanded'), 'false')
+  assert(await win.isVisible(), 'Details must close before the floating frame')
+}
+
+// Hold the acknowledgement after the real host has accepted the send. No upstream model is contacted.
+// 真实宿主受理后暂扣回执，模型请求仅由本地测试服务处理。
+async function checkPendingSend(page, field, title, remount, announce) {
+  const endpoint = '**/api/openvulcan-assistant/cobot'
+  const sent = []
+  const gate = Promise.withResolvers()
+  const ready = Promise.withResolvers()
+  const intercept = async route => {
+    const packet = route.request().postDataJSON()
+    const data = packet?.payload
+    if (data?.text !== title) return route.continue()
+    const first = !sent.length
+    sent.push(data.requestId)
+    const reply = await route.fetch()
+    if (first) {
+      const accepted = (await reply.json()).result?.value
+      // Retry the same logical group post over a separate transport request.
+      // 用不同的传输请求重放同一条群公告。
+      const replay = announce && await route.fetch({ postData: { ...packet, rpcId: crypto.randomUUID() } })
+      ready.resolve({ accepted, replay: replay && (await replay.json()).result?.value })
+      await gate.promise
+    }
+    await route.fulfill({ response: reply })
+  }
+  const cleared = () => page.waitForFunction(() => {
+    const el = document.querySelector('.ov-assistant-home textarea:not([hidden])')
+    return el && !el.value
+  }, undefined, { timeout: 10000 })
+  await page.route(endpoint, intercept)
+  try {
+    if (announce) await announce.check()
+    await field.fill(title)
+    await field.press('Enter')
+    const { accepted, replay } = await Promise.race([ready.promise, page.waitForTimeout(10000).then(() => ({}))])
+    assert(accepted?.accepted && sent[0], 'Expected a host receipt and a stable send id')
+    if (announce) assert.deepEqual(replay, accepted)
+    await remount()
+    assert.equal(await field.inputValue(), title)
+    assert(await field.evaluate(el => el.form.querySelector('button[type=submit]').disabled), 'Pending send must stay locked')
+    if (announce) assert(await announce.isChecked())
+    await field.press('Enter')
+    gate.resolve()
+    await cleared()
+    const posted = page.locator('.ov-assistant-home').getByText(title, { exact: true })
+    await posted.first().waitFor()
+    assert.equal(sent.length, 1)
+    assert.equal(await posted.count(), 1)
+    if (announce) {
+      await announce.check()
+      await field.fill(title)
+      await field.press('Enter')
+      await cleared()
+      await posted.nth(1).waitFor()
+      assert.equal(await posted.count(), 2)
+      assert.equal(new Set(sent).size, 2, 'A deliberate repeat must get a new request id')
+    }
+  } finally {
+    gate.resolve()
+    await page.unroute(endpoint, intercept)
+  }
+}
+
 export async function checkCollaboration({ page, home, button, modelButton, settings, closeSettings }) {
   await button(page, 'Continue').click({ timeout: 35000 })
   await modelButton(page).waitFor({ timeout: 35000 })
@@ -77,6 +153,19 @@ export async function checkCollaboration({ page, home, button, modelButton, sett
       await one.click()
       const modal = page.locator('.ov-bots-window')
       await modal.locator('textarea').first().waitFor()
+      if (!enabled.memory && enabled.usage) {
+        const toggle = modal.locator('[data-memory=crew-skills]')
+        if (!await toggle.isVisible()) await modal.locator('[data-memory=chat-info]').click()
+        if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click()
+        const direct = modal.locator('[data-memory=crew-open-vulcanskills]')
+        await direct.waitFor()
+        assert.equal(await modal.locator('[data-memory=crew-manage-skills]').count(), 0)
+        await direct.click()
+        await page.locator('[data-ov-skills]').waitFor()
+        await closeSettings(page)
+        await one.click()
+        await modal.locator('textarea').first().waitFor()
+      }
       await modal.locator('[data-memory=bots-settings]').click()
       await modal.locator('[data-memory=nav-general]').waitFor()
       assert.equal(await modal.locator('[data-memory=nav-models]').count(),Number(enabled.memory))
@@ -191,6 +280,7 @@ export async function checkCollaboration({ page, home, button, modelButton, sett
     return style.opacity === '1' && style.transform === 'none' && style.clipPath === 'none'
   }), 'The restored window must release its temporary transform and clipping')
   assert.equal(await field.inputValue(),'window draft')
+  await checkDetailsEscape(win, 'chat-info')
   await field.press('Escape')
   await win.waitFor({state:'detached'})
   assert(!await mini.evaluate(el=>el.contains(document.activeElement)), 'Esc must not force focus onto the restore button')
@@ -242,7 +332,9 @@ export async function checkCollaboration({ page, home, button, modelButton, sett
   const homeBot = page.locator('.ov-assistant-home')
   await homeBot.locator('textarea').first().waitFor({timeout:15000})
   const skills = homeBot.locator('[data-memory=crew-skills]')
-  await skills.click()
+  if (!await skills.isVisible()) await homeBot.locator('[data-memory=chat-info]').click()
+  if (await skills.getAttribute('aria-expanded') !== 'true') await skills.click()
+  await homeBot.locator('[data-memory=crew-manage-skills]').waitFor()
   await homeBot.locator('[data-memory=crew-open-vulcanskills]').click({timeout:8000})
   await page.locator('[data-ov-skills]').waitFor({timeout:8000})
   await closeSettings(page)
@@ -515,22 +607,44 @@ export async function checkCollaboration({ page, home, button, modelButton, sett
     await page.locator('[data-memory=crew-launch][aria-current=page]').filter({hasText:name}).waitFor({timeout:11000})
     await chat.locator('textarea:visible').first().waitFor()
   }
-  async function verifyCrewReply(message) {
+  async function verifyCrewReply(message, name) {
     const room = chat.locator('.ov-bot-crew-main')
     const composer = room.locator('textarea:visible').first()
     await composer.fill(message)
-    await composer.press('Enter')
+    // Prevent a fast fixture response from being read during the minimize animation.
+    // 防止本地服务过快，在最小化动效结束前就读掉了回复。
+    await page.evaluate(() => { document.hasFocus = () => false })
+    try {
+      await composer.press('Enter')
+      await win.locator('[data-memory=bots-minimize]').click()
+      await win.waitFor({state:'detached'})
+    } finally {
+      await page.evaluate(() => { delete document.hasFocus })
+    }
+    const row = mini.locator('[data-memory=bots-room][data-status=unread]').filter({hasText:name})
+    await row.waitFor({timeout:18000})
+    assert.equal(await entry.getAttribute('data-status'), 'unread')
+    await row.click()
     await room.getByText('Reply via original', {exact:true}).first().waitFor({timeout:18000})
+    await page.locator('[data-memory=bots-open][data-status=idle]').waitFor({timeout:15000})
   }
   await create('bot','Helper')
   await checkPortrait('member',true)
   await chat.locator('[data-memory=crew-model] button[aria-haspopup=menu]').click()
   await composerMenu.locator('.ov-menu-model').waitFor()
   await composerMenu.locator('[data-memory=bot-follow-default][aria-checked=true]').click()
-  await verifyCrewReply('Private test')
+  await checkDetailsEscape(win, 'crew-info')
+  await verifyCrewReply('Private test', 'Helper')
   await create('group','Review')
-  await verifyCrewReply('@Helper Group test')
+  await verifyCrewReply('@Helper Group test', 'Review')
   await page.screenshot({path:path.join(home,'bot-group.png')})
+  const room = chat.locator('.ov-bot-crew-main')
+  await checkPendingSend(page, room.locator('textarea:visible').first(), 'ISOLATED_SAME_DRAFT', async () => {
+    await launcher.click()
+    await chat.locator('[data-memory=chat-info]').waitFor()
+    await win.locator('[data-memory=crew-launch][aria-label="Review"]').click()
+    await room.locator('[name=announceOnly]').waitFor()
+  }, room.locator('[name=announceOnly]'))
   await launcher.click()
   await chat.getByText('Reply via original',{exact:true}).first().waitFor()
   console.log('Homepage: native session, model tools, direct reply, Bot creation, group and return verified')
@@ -539,6 +653,13 @@ export async function checkCollaboration({ page, home, button, modelButton, sett
   assert.equal(routed.length, 1)
   assert(!routed[0].tools.includes('ovbot_sessions'))
   for (const key of ['ovbot_crew','ovbot_workspace','ovbot_schedule','ovbot_notify']) assert(routed[0].tools.includes(key),key)
+  await checkPendingSend(page, chat.locator('textarea:visible').first(), 'ISOLATED_OWNER_ONCE', async () => {
+    await win.locator('[data-memory=bots-minimize]').click()
+    await win.waitFor({state:'detached'})
+    await mini.locator('[data-memory=bots-restore]').click()
+    await chat.locator('[data-memory=chat-info]').waitFor()
+  })
+  console.log('Bots: delayed receipts, replay, intentional repeat, unread rooms, skills and Escape verified')
   await chat.locator('[data-memory=crew-workspaces]').click()
   const grant = chat.locator('[data-memory=workspace-grant]').first()
   await grant.waitFor()
@@ -557,6 +678,35 @@ export async function checkCollaboration({ page, home, button, modelButton, sett
       await notice.waitFor()
     }
     if (mode === 'allowed') {
+      const watchToggle = chat.locator('[data-memory=crew-watch]')
+      await watchToggle.click()
+      await chat.locator('[data-memory=watchProject]').first().click()
+      const autoWatch = chat.locator('[data-memory=watchAuto]').first()
+      await autoWatch.waitFor()
+      assert(!await autoWatch.isChecked())
+      await hideWindow()
+      const ordinary = page.locator('[contenteditable=true]').first()
+      await ordinary.fill('ORDINARY_WATCH_PROBE')
+      await ordinary.press('Enter')
+      await page.getByText('Reply via original',{exact:true}).nth(1).waitFor({timeout:15000})
+      await page.locator('[data-memory=bots-open]').click()
+      const feedback = chat.locator('[data-memory=watch-feedback]')
+      await feedback.filter({hasText:/Completed/}).waitFor({timeout:14000})
+      assert(await feedback.evaluate(el => {
+        const label = el.querySelector('strong'), detail = el.querySelector('span')
+        return label.scrollWidth <= label.clientWidth + 1 && label.getBoundingClientRect().right < detail.getBoundingClientRect().left && el.scrollWidth <= el.clientWidth + 1
+      }), 'Watch feedback stays readable alongside a long project title')
+      await feedback.click()
+      await win.locator('textarea:visible').first().waitFor()
+      if (!await watchToggle.isVisible()) await chat.locator('[data-memory=chat-info]').first().click()
+      if (!await autoWatch.isVisible()) await watchToggle.click()
+      const removeWatch = chat.locator('[data-memory=unwatchSession]').first()
+      await removeWatch.scrollIntoViewIfNeeded()
+      await page.screenshot({path:path.join(home,'bots-watch-feedback.png')})
+      await removeWatch.click()
+      await feedback.waitFor({state:'detached',timeout:10000})
+      if (!await grant.isVisible()) await chat.locator('[data-memory=crew-workspaces]').click()
+      console.log('Session watch: ordinary DSH completion while hidden, open and remove verified')
       const send = async (step, text) => {
         await chat.locator('textarea').first().fill('TEST_SWITCH_' + step)
         await chat.locator('textarea').first().press('Enter')
@@ -623,7 +773,23 @@ export async function checkCollaboration({ page, home, button, modelButton, sett
     await chat.locator('[data-memory=workspace-grant]:enabled:checked').first().waitFor()
   }
   await enableSpace()
+  await chat.locator('[data-memory=crew-watch]').click()
+  const watch = chat.locator('[data-memory=watchProject]').first()
+  await watch.click()
+  const maintain = chat.locator('[data-memory=watchAuto]').first()
+  await maintain.waitFor()
+  assert(!await maintain.isChecked())
+  await page.screenshot({path:path.join(home,'bots-session-watch.png')})
+  await watch.click()
+  await maintain.waitFor({state:'detached'})
+  await chat.locator('[data-memory=crew-watch]').click()
   await control('crew-execution').click()
+  await panel.locator('.oc-options').first().waitFor()
+  await panel.locator('.oc-options summary').first().click()
+  await page.screenshot({path:path.join(home,'bot-available-tools.png')})
+  assert(await panel.locator('.oc-choices input[type=checkbox]').count() > 0)
+  assert.equal(await panel.locator('.oc-tool-search input[type=search]').count(), 1)
+  assert.equal(await panel.locator('.oc-choices input:not([type=checkbox])').count(), 0)
   await panel.getByLabel('Read-only tools only').check()
   assert.equal(await panel.getByLabel('Role name').count(),0)
   await page.screenshot({path:path.join(home,'bot-execution.png')})
@@ -899,7 +1065,7 @@ export async function checkCollaboration({ page, home, button, modelButton, sett
   const category = usage.locator('[data-bot-kind]')
   await category.locator('option[value=botMain]').waitFor({state:'attached'})
   const bots = Number(await count.innerText())
-  assert.equal(total - bots, 2, 'ordinary chat plus human follow-up')
+  assert.equal(total - bots, 3, 'ordinary chat, watched turn and human follow-up')
   let sum = 0
   for (const kind of ['botMain','botGroup','botAgent','botTask','botService']) {
     await category.selectOption(kind)

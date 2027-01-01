@@ -1,5 +1,7 @@
-export function createChat({ ctx, visitSession, React, h, t, date, avatars, Mark, Markdown, createReplyText, Problem, Receipt, useView, useAction, openHub, openCrew,
-  call, createMentions, hasFileMention, createComposer, createComposerMenus, createTimeline, parseReviewDiff, createTaskCenter, Automations, Overview, useSidebar, crewIcon }) {
+import { consumeEscape } from '../window-state.js'
+
+export function createChat({ ctx, visitSession, React, h, t, date, avatars, Mark, Markdown, createReplyText, Problem, Receipt, useView, useAction, useDraft, openHub, openCrew,
+  call, createMentions, hasFileMention, createComposer, createComposerMenus, createTimeline, parseReviewDiff, createTaskCenter, Automations, Overview, Watch, useSidebar, crewIcon }) {
   const { useState, useRef } = React
   const { reveal, ReplyText } = createReplyText({ React, h, Markdown })
   const { Avatar, useAvatar, useMood } = avatars
@@ -858,10 +860,7 @@ export function createChat({ ctx, visitSession, React, h, t, date, avatars, Mark
       draft: draft && { ...draft, reveal: reveal(draft.text, draft.key === previous.draft?.key && previous.draft, true) } }
   }
 
-  // DSH unmounts inactive panels. Keep drafts local to the current connection.
   const Composer = createComposer({ React, h, t, icon, call, useView, createMentions, hasFileMention, createComposerMenus })
-  const emptyDraft = { text: '', files: [], images: [] }
-  let savedDraft = emptyDraft
   function ConnectorChange({ change, disabled, perform }) {
     const { id, app, action, repo, messageId, number, tag, ref, workflow, text, status } = change
     const label = key => t('connectors.' + key)
@@ -891,12 +890,10 @@ export function createChat({ ctx, visitSession, React, h, t, date, avatars, Mark
     const avatar = useAvatar()
     const { mood, play } = useMood(data)
     const { busy, error: failed, run, clearError } = useAction()
-    const generation = ctx.connection?.generation?.getSnapshot()
-    const [pendingDraft, setDraft] = useState(savedDraft)
-    const draft = pendingDraft.generation === generation ? pendingDraft : emptyDraft
+    const submission = useDraft('cobot')
+    const { draft } = submission
     function write(text, files = draft.files, images = draft.images, taskId = draft.taskId) {
-      savedDraft = { text, files, images, taskId, generation }
-      setDraft(savedDraft)
+      submission.write({ text, files, images, taskId })
     }
     const [activity, setActivity] = useState()
     const opening = useRef(0)
@@ -912,7 +909,7 @@ export function createChat({ ctx, visitSession, React, h, t, date, avatars, Mark
     const sticky = useRef(true)
     const scrollTop = useRef(0)
     const field = useRef(null)
-    const disabled = !data?.enabled || busy || data?.readOnly
+    const disabled = !data?.enabled || busy || !!submission.pending || data?.readOnly
     const perform = taskAction(run, 'cobot')
     const timeline = React.useMemo(() => createTimeline(t), [t('language')])
     const follow = React.useCallback(() => {
@@ -1063,10 +1060,10 @@ export function createChat({ ctx, visitSession, React, h, t, date, avatars, Mark
     }, [destination, show])
     async function send(text, files, images = []) {
       if (disabled || missing || (!text.trim() && !images.length)) return false
-      const sent = await perform('send', { text, files, ...(images.length && { images }), requestId: crypto.randomUUID(),
+      clearError()
+      const sent = await submission.submit({ op: 'send', text, files, ...(images.length && { images }),
         ...(draft.taskId && { taskId: draft.taskId }) })
       if (sent) {
-        if (savedDraft === draft) write('', [], [], null)
         if (thread.current) latest()
         field.current?.focus()
       }
@@ -1103,8 +1100,8 @@ export function createChat({ ctx, visitSession, React, h, t, date, avatars, Mark
     }
     return h('section', { className: 'ov-bot ov-bot-chat', lang: t('language'), 'aria-label': title, ref: shell,
       'data-narrow-detail': !wide && details || undefined, onKeyDown: e => {
-        if (e.key === 'Escape' && details && !e.defaultPrevented && !e.nativeEvent.isComposing &&
-          !e.target.closest('dialog,[role=dialog],[role=menu]')) setDetails(false)
+        if (activity) consumeEscape(e, () => show(false))
+        else if (details) consumeEscape(e, () => setDetails(false))
       } },
       h('div', { className: 'ov-bot-chat-main' },
       h(Header, { title, enabled: data?.enabled, activity, show, avatar, mood, play, model: board, details, setDetails }),
@@ -1147,9 +1144,10 @@ export function createChat({ ctx, visitSession, React, h, t, date, avatars, Mark
         jump && h('div', { className: 'ov-bot-center-jump', role: 'status' },
           t(jump.failed ? 'center.unavailable' : 'center.locating'),
           h('button', { type: 'button', onClick: () => locate(undefined) }, t(jump.failed ? 'log.close' : 'cancel'))),
-        !activity && h(Problem, { error: failed, dismiss: failed?.code === 'withdraw_unavailable' && clearError }),
+        !activity && h(Problem, { error: failed || submission.error, dismiss: failed?.code === 'withdraw_unavailable' && clearError }),
         data.readOnly && h('small', null, t('error.read_only')),
         !data.readOnly && renderApprovals?.('cobot', model),
+        Watch && h(Watch, { room: 'cobot', summary: true }),
         h(Composer, { name, field, draft, write, disabled, readOnly: data.readOnly, grants: data.cursor?.grants,
           task: draft.taskId && (missing ? t('center.unavailable') : reference.title), missing,
           removeTask: () => { write(draft.text, draft.files, draft.images, null); field.current?.focus() },

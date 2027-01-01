@@ -44,7 +44,7 @@ async function harness(t: TestContext, policy: 'ask' | 'never' = 'ask') {
     available: async () => state.available, help: async data => ({ help: data }),
     run: async data => { state.runs++; return data },
   }
-  const { register, invalidate } = installToolbox(ctx)
+  const { register, invalidate, catalog } = installToolbox(ctx)
   const primary = ctx.inject(['tools'], scope => register(scope, [extension]))
   await ctx.fiber.await()
   let seq = 0
@@ -57,7 +57,7 @@ async function harness(t: TestContext, policy: 'ask' | 'never' = 'ask') {
     assert(result)
     return result
   }
-  return { ctx, state, events, offsets, execute, invalidate, extension, permission, primary, register }
+  return { ctx, agent, catalog, state, events, offsets, execute, invalidate, extension, permission, primary, register }
 }
 
 test('one generic tool, strict root, nested parameters, read-only help and approval per run', async t => {
@@ -263,4 +263,25 @@ test('plan mode and changes during approval prevent dispatch', async t => {
   assert.equal((await execute(run)).isError, true)
   assert.equal(state.asks, 2)
   assert.equal(state.runs, 0)
+})
+
+test('Bot scope filters extension guides, help, approval and run without changing ordinary sessions', async t => {
+  const { ctx, agent, state, extension, execute, catalog, invalidate } = await harness(t)
+  let enabled = false
+  ctx.provide('openvulcanBotAccess', { allows: (scope, id) => scope !== agent || (enabled && id === run.name) })
+  assert.deepEqual((await catalog()).map(r=>r.id), [run.name])
+  assert.deepEqual(await ctx.skills.list({scope:agent}), [])
+  assert(await ctx.skills.get(extension.skill.name))
+  assert.equal((await execute(help)).isError,true)
+  assert.equal((await execute(run)).isError,true)
+  assert.equal(state.asks,0)
+  enabled = true
+  invalidate()
+  assert(await ctx.skills.get(extension.skill.name,{scope:agent}))
+  assert.deepEqual((await execute(run)).value,params)
+  assert.equal(state.runs,1)
+  state.available = false
+  assert.deepEqual(await catalog(),[])
+  assert.equal((await execute(run)).isError,true)
+  assert.equal(state.runs,1)
 })

@@ -26,7 +26,7 @@ export function useBotModels() {
   }), [value, error])
 }
 
-export function ModelMenu({ model, onModel, disabled, inherited, bot }) {
+export function ModelMenu({ model, onModel, disabled, inherited, bot, ceiling }) {
   const { ctx, picker, t, useMobile, useDocumentPortal } = React.useContext(ModelRuntime)
   const catalog = useCatalog()
   const extras = React.useSyncExternalStore(picker.subscribe, picker.get)
@@ -36,14 +36,18 @@ export function ModelMenu({ model, onModel, disabled, inherited, bot }) {
   const id = React.useId()
   const following = !model || model.isDefault
   const current = (following ? inherited ?? model ?? catalog.value?.default : model) ?? null
-  const groups = catalog.value?.groups ?? []
+  const allowed = (provider, model) => !ceiling || ceiling.some(m => m.provider === provider && m.model === model)
+  const groups = (catalog.value?.groups ?? []).flatMap(group => {
+    const models = group.models.filter(m => allowed(group.id, m.id))
+    return models.length ? [{ ...group, models }] : []
+  })
   const state = { current, groups, status: catalog.status, failures: catalog.value?.failures ?? [],
     pending, error: catalog.error ?? null }
   async function save(input) {
     if (disabled || saving.current) return { ok: false, error: { message: t('error.conflict') } }
     const live = ctx.modelDirectories.catalogState.getSnapshot().value
     const target = input && live?.groups.find(g => g.id === input.provider)?.models.find(m => m.id === input.model)
-    if (input && (!target || (input.reasoningEffort && !target.reasoning?.efforts.some(e => e.id === input.reasoningEffort))))
+    if (input && (!allowed(input.provider, input.model) || !target || (input.reasoningEffort && !target.reasoning?.efforts.some(e => e.id === input.reasoningEffort))))
       return { ok: false, error: { message: t('error.model_unavailable') } }
     saving.current = true
     setPending(input ?? current)
@@ -69,9 +73,10 @@ export function ModelMenu({ model, onModel, disabled, inherited, bot }) {
       onClick: async () => {
         if (following || (await save())?.ok) owner.dismiss()
       },
-    }, h('span', null, t('hostDefault')), following && h('span', { 'aria-hidden': true }, '✓')))
+    }, h('span', null, t(ceiling ? 'crew.memberDefault' : 'hostDefault')), following && h('span', { 'aria-hidden': true }, '✓')))
   }
   return h('div', { className: 'ov-bot-native-model', 'data-memory': bot ? 'crew-model' : 'cobotModel' },
+    current && !allowed(current.provider, current.model) && h('small', { role: 'alert' }, t('crew.excludedModel')),
     entry ? h(entry.component, {
       locked: disabled, available: true, directory: modelDirectory.store,
       load: () => ctx.modelDirectories.readCatalog(), select: save,

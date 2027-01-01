@@ -1,3 +1,4 @@
+import { createDrafts } from './drafts.js'
 import { windowState, dockStatus } from './window-state.js'
 import { floatingBots } from './window.js'
 import { createPortraits } from './views/portraits.js'
@@ -235,7 +236,38 @@ export function installAssistant(ctx, logo, picker, deliver = () => {}, workflow
       const content = render('conversation.chat.reasoning.content', { text: body, running }, { fallback })
       return replyFiles && !running ? h(ReplyFiles, { files: replyFiles }, content) : content
     }
-    const ui = { ctx, memoryOnly, picker,
+    const drafts = createDrafts()
+    if (ctx.connection?.generation) ctx.effect(() => ctx.connection.generation.subscribe(drafts.reset))
+    function useDraft(room) {
+      const state = React.useSyncExternalStore(drafts.subscribe, () => drafts.read(room))
+      return {
+        ...state,
+        write: draft => drafts.write(room, draft),
+        submit: body => drafts.send(room, state.draft, requestId =>
+          call('cobot', { ...body, room, requestId })).finally(refresh),
+      }
+    }
+    function useRoomRead(room, id, visible) {
+      const { mode } = React.useSyncExternalStore(store.subscribe, store.get)
+      useEffect(() => {
+        if (!id || !visible || mode !== 'full') return
+        let sending = false
+        const read = () => {
+          if (sending || !isWatching(store.get().mode === 'full', document)) return
+          sending = true
+          call('cobot', { op: 'crew', action: 'readReply', room, id })
+            .then(refresh, () => { sending = false })
+        }
+        read()
+        window.addEventListener('focus', read)
+        document.addEventListener('visibilitychange', read)
+        return () => {
+          window.removeEventListener('focus', read)
+          document.removeEventListener('visibilitychange', read)
+        }
+      }, [room, id, visible, mode])
+    }
+    const ui = { ctx, memoryOnly, picker, useRoomRead, useDraft, discardDraft: drafts.remove,
       visitSession(id) { return ctx.uiWorkspace.openSession(id) },
       visitSkills() {
         const nav = ctx.get('settingsNavigation')
@@ -297,7 +329,7 @@ export function installAssistant(ctx, logo, picker, deliver = () => {}, workflow
     if (memoryOnly) return Hub
     const assignmentLookup = registerAssignments({ ...ui, call, avatars, icon: crew.icon })
     const Chat = createChat({ ...ui, avatars, Receipt, openHub, call, createMentions, hasFileMention, createComposer, createComposerMenus, createTimeline, crewIcon: crew.icon,
-      parseReviewDiff, createTaskCenter, openCrew, Automations, Overview: crew.Overview, useSidebar: crew.useSidebar })
+      parseReviewDiff, createTaskCenter, openCrew, Automations, Overview: crew.Overview, Watch: crew.Watch, useSidebar: crew.useSidebar })
     function Assistant(props) {
       const destination = useRoute()
       const renderApprovals = (room, model) => approvals && h(approvals.Approvals, {
@@ -414,7 +446,8 @@ export function installAssistant(ctx, logo, picker, deliver = () => {}, workflow
       return h('div', { className: 'ov-bot-launch-room', key: room, 'data-pinned': pinned, 'data-bot-actions': !group || undefined },
         h('button', { type: 'button', 'data-memory': 'crew-launch', 'data-room': room,
           'aria-current': current === room ? 'page' : undefined, 'aria-label': title, 'aria-description': description,
-          'data-recent': true, onClick: () => openCrew('chat', room), title: hint }, face, preview),
+          'data-recent': true, onClick: () => openCrew('chat', room), title: hint }, face, preview,
+          entry.unread && h('span', { role: 'status', 'aria-label': t('unread', { name: title }) })),
         pin ? h('button', { type: 'button', className: 'ov-bot-launch-pin', 'data-memory': 'crew-pin', 'data-room': room,
           title: action, 'aria-label': action + ' ' + title, 'aria-pressed': pinned, 'aria-disabled': busy,
           onClick: () => pin('cobot', { op: 'crew', action: 'pin', room, pinned: !pinned }) }, crew.icon('pin', 14)) :
@@ -637,7 +670,7 @@ export function installAssistant(ctx, logo, picker, deliver = () => {}, workflow
         wide && h('div', { className: 'ov-bot ov-bot-launch-label' }, rooms ?
           h('button', { type: 'button', 'aria-expanded': show, onClick: () => { search(); fold(!collapsed) } },
             h('span', null, t('assistantGroup')), h('span', null, '· ' + rooms.count),
-            !show && unread && h('i', { className: 'ov-bot-folded-unread', role: 'status', 'aria-label': t('unread', { name: title }) }),
+            !show && (unread || rooms?.recent.some(r => r.unread)) && h('i', { className: 'ov-bot-folded-unread', role: 'status', 'aria-label': t('unread', { name: title }) }),
             crew.icon('right', 13)) : t('assistantGroup'),
           rooms && h('button', { type: 'button', ref: listSearch, 'data-memory': 'crew-list', title: t('crew.search'),
             'aria-label': t('crew.searchChats'), 'aria-expanded': searching,
@@ -729,8 +762,9 @@ export function installAssistant(ctx, logo, picker, deliver = () => {}, workflow
       }, [active, data])
       const hide = data?.sessionId && h('style', null,
         '[role="treeitem"][data-row-key="session:' + CSS.escape(data.sessionId) + '"] { display:none !important }')
-      const unread = !!data?.enabled && data.latest > seen
-      const summary = dockStatus(data, unread, destination.room || 'cobot')
+      const mainUnread = !!data?.enabled && data.latest > seen
+      const unread = mainUnread || !!data?.crew?.recent?.some(room => room.unread)
+      const summary = dockStatus(data, mainUnread, destination.room || 'cobot')
       const { status, count } = summary
       useEffect(()=>store.set({unread,status,count}),[unread,status,count])
       const Portal = props.useDocumentPortal()

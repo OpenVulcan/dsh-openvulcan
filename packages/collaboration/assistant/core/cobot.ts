@@ -14,7 +14,7 @@ import { cobotToolPrefix } from './cobot-tool-prefix.ts'
 import { followUpContext } from './cobot-followup-context.ts'
 import type { Experiments } from './cobot-context.ts'
 import { connectorHint, connectorOperations, connectors } from './cobot-connectors.ts'
-import { actionResultsPrompt, mainPrompt, notifyGuide, scheduleGuide, taskToolGuide, taskUpdatesPrompt, workspaceGuide } from './bot-prompts.ts'
+import { actionResultsPrompt, extensionGuide, mainPrompt, notifyGuide, scheduleGuide, taskToolGuide, taskUpdatesPrompt, workspaceGuide } from './bot-prompts.ts'
 import { inlineSources } from './cobot-links.ts'
 import { createRequire } from 'node:module'
 import {
@@ -818,6 +818,7 @@ export function registerCoBot(ctx: Host, memory: ProjectMemory, experiments: Exp
     return schedules.singleBriefing(turn) && (run.kind === 'briefing' || !projectsApi.hasFollowUp())
   }
   const toolNames = new Set([
+    'vulcan_tools_call',
     'web_search',
     'web_fetch',
     'ovmemory_read',
@@ -1102,6 +1103,7 @@ export function registerCoBot(ctx: Host, memory: ProjectMemory, experiments: Exp
       const user = directUser(agent)
       check(user && ownerTurn(agent), 'owner_request_required')
       return workspaceSessions(memory, {
+        watch: () => crew.watches.configure({ action: 'watch', room: 'cobot' }).projects,
         reader: agent.id, selected: taskWorkspace(user.data), workspaces: projectsApi.workspaces,
         track: path => projectsApi.track(agent, path),
       }, args, () => valid() && ownerTurn(agent) && directUser(agent)?.seq === user.seq, signal)
@@ -1250,7 +1252,9 @@ export function registerCoBot(ctx: Host, memory: ProjectMemory, experiments: Exp
     interpolate: false,
     text: ({ agent }: { agent?: Agent } = {}) => {
       if (!available(agent)) return ''
-      return mainPrompt({ sessions: mayReadSessions(agent), connected: connected() && !connectorPaused(),
+      const extensions = ownerTurn(agent) && ctx.get('openvulcanToolbox') &&
+        ctx.get('openvulcanBotAccess')?.tool?.('cobot', 'vulcan_tools_call') !== false ? extensionGuide : ''
+      return extensions + mainPrompt({ sessions: mayReadSessions(agent), connected: connected() && !connectorPaused(),
         memory: memory.active('global'), skills: ownerTurn(agent) && !!crew.mainSkills().length })
     },
   })
@@ -1282,6 +1286,7 @@ export function registerCoBot(ctx: Host, memory: ProjectMemory, experiments: Exp
     if (denied) return denied
     if (isCoBot(agent.id) || presets()?.presetForSession?.(agent.session) === preset) {
       if (!available(agent) || state.get('cobotRetire', false) || !toolNames.has(name)) return 'Unavailable in OpenVulcan Bot.'
+      if (name === 'vulcan_tools_call' && !ownerTurn(agent)) return 'Requires a direct owner request.'
       // A shared tick can still advance the existing local plan before
       // consulting external content. A dedicated briefing is always read-only.
       if ((name === 'ovmemory_note' || (name === 'ovbot_task' && !['list', 'status', 'results'].includes(String((args as Args)?.action)))) &&
@@ -1623,6 +1628,7 @@ export function registerCoBot(ctx: Host, memory: ProjectMemory, experiments: Exp
       catch (error) { memory.warn(error, 'sessions', 'archive') }
     }
     crew.native.event(session, event)
+    try { crew.watches.event(session, event) } catch (error) { memory.warn(error, 'sessions', 'archive') }
     if (event.type === 'user/message' && event.data.source?.kind === 'user') acceptDraft(session, event)
     if (event.type === 'turn/end') {
       drafts.delete(session)

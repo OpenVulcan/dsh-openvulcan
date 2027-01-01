@@ -1,3 +1,5 @@
+import { callAllowed } from '../../toolbox/access.ts'
+import { actionKey } from '../../collaboration/tool-access.ts'
 import { assistantGuides } from './assistant-guides.js'
 import { randomUUID } from 'node:crypto'
 import { watch } from 'node:fs'
@@ -108,6 +110,10 @@ export function apply(ctx, config = {}) {
   // Project metadata only. DSH still resolves each guide and authorizes every tool.
   // 只提供可选指引的元数据，正文解析与工具授权仍由 DSH 负责。
   ctx.provide('openvulcanAssistantSkills', {
+    actions: () => closed ? [] : [...guides].flatMap(([skill, guide]) =>
+      guide.candidate.invocation.modelInvocable ? [...guide.hidden].map(([action, target]) => ({
+        id: actionKey(skill, action), name: action, skill, target: target.name,
+      })) : []),
     list: () => closed ? [] : assignedGuides.map(item => ({ ...item })),
   })
   let officialWork
@@ -154,17 +160,17 @@ export function apply(ctx, config = {}) {
       if (!guide?.hidden.size || guides.get(item.name) !== guide || !item.invocation.modelInvocable ||
           item.provider !== providerName || item.path !== guide.candidate.path || item.description !== guide.candidate.description ||
           (hostIsOnlyMachine && item.resourceBase?.host !== host.id)) continue
-      const available = tool => ctx.tools.getRegistration(tool.name, exec.agent) === undefined
+      const available = (id, tool) => callAllowed(ctx, exec.agent, actionKey(item.name, id)) && ctx.tools.getRegistration(tool.name, exec.agent) === undefined
       if (args.operation === 'list') {
-        const actions = [...guide.hidden].filter(([, tool]) => available(tool)).map(([id]) => id)
+        const actions = [...guide.hidden].filter(([id, tool]) => available(id, tool)).map(([id]) => id)
         if (actions.length) skills.push({ skill: item.name, description: guide.description, actions })
       } else if (args.skill === item.name || args.skill === guide.alias) {
         if (args.operation === 'describe') {
-          const actions = new Map([...guide.hidden].filter(([, tool]) => available(tool)))
+          const actions = new Map([...guide.hidden].filter(([id, tool]) => available(id, tool)))
           return describeActions(item.name, args, actions)
         }
         const target = guide.hidden.get(args.action)
-        if (target && available(target)) return { skill: item.name, target }
+        if (target && available(args.action, target)) return { skill: item.name, target }
       }
     }
     if (args.operation === 'list') return { skills }

@@ -318,6 +318,7 @@ export function projects(memory: ProjectMemory, ledger: Ledger, enabled: () => b
       inRoom(row.taskId, room), 'goal_unavailable')
     const control = goalControl(row, target)
     check(control?.action === action, 'goal_unavailable')
+    if (action === 'resume') checkCurrentModel(row, target)
     goals()[action](target, control.ref)
     const status = stateOf(target, row)
     check(status === (action === 'pause' ? 'paused' : 'running'), 'goal_unavailable')
@@ -1294,6 +1295,14 @@ export function projects(memory: ProjectMemory, ledger: Ledger, enabled: () => b
     return tree
   }
 
+  function checkCurrentModel(row: Dispatch, target: Agent) {
+    const bot = ledger.taskBot(row.taskId)
+    check(bot, 'model_unavailable')
+    const policy = dispatchPolicy(state, bot)
+    const route = target.model?.current()
+    check(!policy || route && allowedModel(policy, route), 'model_unavailable')
+  }
+
   async function inspect(reader: Agent, row: Dispatch, args: Args, valid: () => boolean,
     resume?: { seq: number; rounds: number; signal?: AbortSignal }) {
     check(permitted(row))
@@ -1313,6 +1322,7 @@ export function projects(memory: ProjectMemory, ledger: Ledger, enabled: () => b
         checkReplacement(row, target, route, seq)
         continuationCheckout(row, target, true)
       }
+      if (!route) checkCurrentModel(row, target)
       const extra = goal.roundsStarted >= goal.maxGoalRounds ? resume.rounds : undefined
       const release = ledger.reserveResume(row, resume.seq, extra)
       const ref = { id: goal.id, revision: goal.revision }
@@ -1389,6 +1399,7 @@ export function projects(memory: ProjectMemory, ledger: Ledger, enabled: () => b
     if (route) checkReplacement(row, target, route, seq)
     // Only a fresh owner request can retry an exhausted assignment.
     if (owner === undefined && !bindPrivateRequest) check(projectIssue(memory, row, target) !== 'model_quota', 'model_quota')
+    if (!route) checkCurrentModel(row, target)
     const tree = continuationCheckout(row, target, owner === undefined || !!route)
     check(idle(target), 'still_running')
     const brief = assignmentText(instruction, original)

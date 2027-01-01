@@ -13,13 +13,31 @@ export type DispatchPolicy = {
 // Keep dispatch choices separate from bot profiles, group context and chat models.
 const key = (botId: string) => 'cobotDispatchPolicy:' + botId
 
-export function dispatchPolicy(state: State, botId: string): DispatchPolicy | null {
+function ownPolicy(state: State, botId: string): DispatchPolicy | null {
   // Keep unavailable routes visible for repair. A catalog change must never
   // silently turn a restricted policy into unrestricted model selection.
   const saved = state.get<DispatchPolicy | null>(key(botId), null)
   if (!saved) return null
   const { mode, models, preference } = saved
   return { mode, models, preference }
+}
+
+// Member dispatch may narrow the primary assistant's pool, never expand it.
+// 成员调度只可缩小主助手范围，空交集必须保持禁用。
+export function dispatchPolicy(state: State, botId: string): DispatchPolicy | null {
+  const own = ownPolicy(state, botId)
+  if (botId === 'cobot') return own
+  const ceiling = ownPolicy(state, 'cobot')
+  if (!ceiling) return own
+  if (!own) return ceiling
+  return { ...own, models: own.models.filter(model => allowedModel(ceiling, model)) }
+}
+
+export function memberDefault(state: State, fallback?: ModelRoute, primary?: ModelRoute) {
+  const ceiling = dispatchPolicy(state, 'cobot')
+  if (!ceiling || (fallback && allowedModel(ceiling, fallback))) return fallback
+  if (primary && allowedModel(ceiling, primary)) return primary
+  return ceiling.models[0]
 }
 
 export function setDispatchPolicy(state: State, botId: string, policy: DispatchPolicy | null) {
@@ -53,6 +71,7 @@ export function dispatchChoice(policy: DispatchPolicy, args: Record<string, unkn
   const options = models.filter(m => (args.provider === undefined || args.provider === m.provider) &&
     (args.model === undefined || args.model === m.model))
   // An ambiguous choice belongs to the planner. Checkbox order is not a ranking.
+  check(models.length, 'model_unavailable')
   if (mode === 'auto') check(options.length === 1, 'model_unavailable')
   const route = mode === 'fixed' ? models[0] : options[0]
   // An effort supplied for a different model may not apply to the pinned one.

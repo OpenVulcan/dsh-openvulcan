@@ -1,3 +1,4 @@
+import { consumeEscape } from './window-state.js'
 import * as React from 'react'
 import { fitBox, funnel, miniBox, resizeBox } from './window-state.js'
 
@@ -162,13 +163,7 @@ export function floatingBots(store, {icon, Face, MainFace, taskPreview, t, elaps
       return h('button',{type:'button','data-memory':'bots-'+name,title:t('dock.'+label),'aria-label':t('dock.'+label),onClick:click},control(icon,name))
     }
     const toggle=()=>store.set({maximized:!maximized})
-    const onKeyDown=e=>{
-      if (e.key==='Escape' && !e.defaultPrevented && !e.nativeEvent.isComposing &&
-        !e.target.closest('dialog,[role=menu],[role=listbox],[aria-expanded=true],.ov-bot-hub-dialog,[aria-modal=true]')) {
-        e.stopPropagation()
-        store.minimize()
-      }
-    }
+    const onKeyDown = event => consumeEscape(event, store.minimize)
     return h(React.Fragment,null,
       h(Entry,{top:true}),
       h('div',{ref:chip,className:'ov-bots-chip','data-status':status,'aria-hidden':mode!=='mini',inert:mode!=='mini',

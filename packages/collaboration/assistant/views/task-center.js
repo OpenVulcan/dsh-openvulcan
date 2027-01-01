@@ -248,7 +248,7 @@ export function createTaskCenter({ React, h, t, icon, crewIcon = icon, Mark, dat
     const mode = draft.mode ?? saved?.mode ?? 'auto'
     const auto = mode === 'auto'
     const preference = draft.preference ?? saved?.preference ?? 'balanced'
-    const available = new Map((catalog.data || []).map(item => [modelKey(item), item]))
+    const available = new Map((catalog.data || []).filter(item => !data?.ceiling || data.ceiling.some(m => modelKey(m) === modelKey(item))).map(item => [modelKey(item), item]))
     // Follow the live catalog until a selection is made. An empty draft means
     // the user unchecked everything, so it must not fall back to all models.
     const models = draft[mode] ?? (mode === saved?.mode ? saved.models :
@@ -339,7 +339,7 @@ export function createTaskCenter({ React, h, t, icon, crewIcon = icon, Mark, dat
         h(Problem, { error: error || catalog.error || failed }),
         !ready && !error && !catalog.error && h('small', { role: 'status' }, t('loading')),
         ready && h(React.Fragment, null,
-          h('div', null, choices('mode', mode, ['auto', 'fixed']), h('small', null, policyText('scope'))),
+          h('div', null, choices('mode', mode, ['auto', 'fixed']), h('small', null, policyText('scope')), data?.ceiling && h('small', null, policyText('ceiling'))),
           auto ? h(React.Fragment, null,
             h('div', null, h('strong', null, policyText('preference')),
               choices('preference', preference, ['economy', 'balanced', 'quality'])),

@@ -1,3 +1,4 @@
+import { visibleMedia } from './capabilities.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Extension } from '../toolbox/index.ts'
 import { mediaAccountChoice, mediaDefaults } from './access.ts'
@@ -84,7 +85,7 @@ export function mediaList(ctx: Context, list: () => Promise<MediaProvider[]>, hi
     async help(params, _policy, exec) {
       const action = actionFilter(params)
       const actions = operations.filter(id => !hideExternalVision(exec?.agent, id))
-      const models = selectedMedia(ctx, await list(), action).filter(row => actions.includes(row.action))
+      const models = selectedMedia(ctx, await list(), action).filter(row => actions.includes(row.action) && visibleMedia(ctx, exec?.agent, row))
       const skills = Object.fromEntries(models.map(row => [row.action, capabilities[row.action].name]))
       return { actions, skills, models }
     },

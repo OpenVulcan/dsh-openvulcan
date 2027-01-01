@@ -297,3 +297,15 @@ html[data-ov-skin] .oc.ou-page {
   .oc-entry-hint { margin:12px 0 0; padding-top:12px; border-top:1px solid var(--ou-line); font-size:12px; color:var(--ou-muted); }
 }
 html[data-ov-skin] .oc.ou-page .oc-entry .oc-step-index { border-radius:0; }
+
+.oc.ou-page {
+  .oc-tool-search { display: flex; gap: 8px; align-items: center }
+  .oc-tool-search input { flex: 1; min-width: 0 }
+  .oc-profile details.oc-options { display: block; width: 100%; min-width: 0; box-sizing: border-box; border-block-start: 1px solid var(--ou-line); padding-block: 6px }
+  .oc-profile .oc-options summary { display: list-item; cursor: pointer; font-weight: 500; padding-block: 4px }
+  .oc-options > .oc-choices { width: 100%; min-width: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); max-height: 240px; overflow: auto; scrollbar-gutter: stable; gap: 2px 12px; margin-block: 6px }
+  .oc-choices label { display: flex; flex-direction: row; align-items: center; padding: 5px; gap: 8px; min-width: 0; overflow-wrap: anywhere; cursor: pointer }
+  .oc-choices label:hover { background: var(--ou-soft) }
+  .oc-choices label[data-unavailable=true] { opacity: .6; color: var(--ou-muted) }
+  .oc-choices input[type=checkbox] { width: 14px; height: 14px; flex: none; margin: 0; accent-color: var(--ou-accent) }
+}

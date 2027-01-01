@@ -1,3 +1,4 @@
+import { callAllowed } from '../toolbox/access.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import { BUNDLED_SKILL_RANK, type SkillProvider, type SkillProviderControl, type SkillViewOptions } from '@deepseek-ai/dsh-skill'
 import type { MediaChoice } from './list.ts'
@@ -17,6 +18,10 @@ export const capabilities = {
   search: { name: 'openvulcan-web-search', description: 'Search the web for information and sources using configured search services.' },
   fetch: { name: 'openvulcan-web-fetch', description: 'Retrieve content from a specific web page using configured page extraction services.' },
 } satisfies Record<Operation, { name: string; description: string }>
+
+export function visibleMedia(ctx: Context, scope: object | undefined, row: MediaChoice) {
+  return !('tool' in row) || callAllowed(ctx, scope, row.tool === 'media_run' ? 'media_run/' + row.action : row.tool)
+}
 
 function instructions(action: Operation, rows: MediaChoice[]) {
   const tools = new Set(rows.flatMap(row => 'tool' in row ? [row.tool] : []))
@@ -101,7 +106,7 @@ export function installCapabilitySkills(ctx: Context, selected: Select): HideExt
         }
         return next()
       })
-      return capabilityProvider(control, selected, hideExternalVision)
+      return capabilityProvider(child, control, selected, hideExternalVision)
     })
   })
   return hideExternalVision
@@ -109,14 +114,14 @@ export function installCapabilitySkills(ctx: Context, selected: Select): HideExt
 
 // Only the action is cached. Loading a skill always reads current model choices.
 // 目录只保存用途，每次加载技能正文时重查可用模型和默认项。
-function capabilityProvider(control: SkillProviderControl, selected: Select, hideExternalVision: HideExternalVision): SkillProvider {
+function capabilityProvider(ctx: Context, control: SkillProviderControl, selected: Select, hideExternalVision: HideExternalVision): SkillProvider {
   const provider = 'openvulcan-media'
   const check = (signal?: AbortSignal) => { signal?.throwIfAborted(); control.signal.throwIfAborted() }
   return {
     name: provider,
     async list({ signal, scope }: SkillViewOptions) {
       check(signal)
-      const active = new Set((await selected()).map(model => model.action))
+      const active = new Set((await selected()).filter(row => visibleMedia(ctx, scope, row)).map(model => model.action))
       for (const action of active) if (hideExternalVision(scope, action)) active.delete(action)
       check(signal)
       return operations.filter(action => active.has(action)).map(action => ({
@@ -128,7 +133,7 @@ function capabilityProvider(control: SkillProviderControl, selected: Select, hid
       const action = operations.find(id => id === candidate.locator && capabilities[id].name === candidate.name)
       if (!action || hideExternalVision(scope, action)) return
       check(signal)
-      const rows = await selected(action)
+      const rows = (await selected(action)).filter(row => visibleMedia(ctx, scope, row))
       check(signal)
       if (!rows.length) return
       return { ...capabilities[action], provider, source: candidate.source, invocation: candidate.invocation,

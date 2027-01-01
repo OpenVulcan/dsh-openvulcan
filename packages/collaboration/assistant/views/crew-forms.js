@@ -233,23 +233,27 @@ export function createCrewForms({ React, h, t, label, Face, Problem, useView, us
     const items = catalog?.items ?? []
     const { ids, changed, changes, checkbox, reset } = useSelection(items, item => item.selected)
     const locked = !!(readOnly || catalog?.readOnly)
+    const emptyHint = catalog?.memoryInstalled
+      ? (catalog.host ? 'skills.noGuides' : 'skills.hostDisabled')
+      : (catalog?.host ? 'skills.hostEmpty' : 'skills.memoryOff')
     const summary = label('selectedSkills', { count: ids.length }) + (changed ? ' · ' + label('unsaved') : '')
     function render(item) {
       const name = item.bundled ? item.name : item.name.replace(/^ovbot-learned-/, '')
       const hint = item.description
-      const source = item.bundled ? 'VulcanSkills' : item.workspaceTitle || t('skills.personal')
-      return h('label', { key: item.id, title: hint },
+      const source = item.unavailable ? t('crew.inactiveSkill') : item.bundled ? 'VulcanSkills' : item.workspaceTitle || t('skills.personal')
+      return h('label', { key: item.id, title: hint, 'data-stale-skill': !!item.unavailable },
         checkbox(item, 'skillIds', locked || action.busy), icon('skills', 16),
         h('span', { dir: 'auto' }, name), h('small', { dir: 'auto' }, source))
     }
     return h(Section, { id: 'skills', icon: 'skills', title: t('skills.title'), onExpand,
       summary: error ? '' : catalog ? summary : t('loading') },
+      h('small', null, label('commonSkills')),
       error ? h(Problem, { error }) : !catalog ? h('small', { role: 'status' }, t('loading')) :
-        items.length ? h(Options, { items, render }) : h('small', null, t(catalog.host ? 'skills.noGuides' : 'skills.hostDisabled')),
+        items.length ? h(Options, { items, render }) : h('small', null, t(emptyHint)),
       !locked && catalog?.host && openVulcanSkills && h('button', { type: 'button', className: 'ov-bot-access-link',
         'data-memory': 'crew-open-vulcanskills', disabled: changed || action.busy, onClick: openVulcanSkills },
         'VulcanSkills', icon('right', 14)),
-      !locked && h('button', { type: 'button', className: 'ov-bot-access-link', 'data-memory': 'crew-manage-skills',
+      !locked && catalog?.memoryInstalled && h('button', { type: 'button', className: 'ov-bot-access-link', 'data-memory': 'crew-manage-skills',
         disabled: changed || action.busy, onClick: manageSkills || (() => openHub('skills')) }, label('manageSkills'), icon('right', 14)),
       locked && h('small', null, t('error.read_only')),
       changed && data.running && h('small', { role: 'status' }, label('accessBusy')),
@@ -461,9 +465,10 @@ export function createCrewForms({ React, h, t, label, Face, Problem, useView, us
       { name: modal.name, room: room.name }) + '\n' + modal.message.text)
     const target = rooms.find(item => item.id === recipient)
     const cobot = recipient === 'cobot'
+    const requestId = React.useMemo(() => crypto.randomUUID(), [recipient, text])
     async function send() {
       if (cobot) return openCoBot(text.trim())
-      await request('send', { room: recipient, text: text.trim(), forwarded: true })
+      await request('send', { room: recipient, text: text.trim(), forwarded: true, requestId })
       enter(recipient)
     }
     return h(Form, { close, onSave: send, title: cobot ? label('toCoBot') : t('send'),

@@ -1,3 +1,4 @@
+import { allowsCall, restricted } from './tool-access.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pricing } from '../usage/prices.ts'
 import {
@@ -12,7 +13,7 @@ import {
   type Agent,
 } from './execution.ts'
 import { checkAssignment, check, clean, find, Ledger, ready, Rejected, touch } from './board.ts'
-import { canRunRoom, limits, working, type Job, type Route } from './contracts.ts'
+import { canRunRoom, isBotRole, withinCeiling, limits, working, type Job, type Route } from './contracts.ts'
 import { checkout, combine, integrate, issues } from './integration.ts'
 
 export class Engine {
@@ -62,7 +63,10 @@ export class Engine {
   }
   verify(job: Job) {
     check(!this.closed, 'disabled')
-    if (working(job.status) || job.status === 'waiting') checkAssignment(this.state, job.roleId, job)
+    if (working(job.status) || job.status === 'waiting') {
+      checkAssignment(this.state, job.roleId, job)
+      if (isBotRole(job.roleId)) check(withinCeiling(this.state, job.policy?.route ?? job.route), 'route')
+    }
     if (job.room && (working(job.status) || job.status === 'waiting')) {
       const room = this.state.team?.rooms.find((r) => r.id === job.room)
       const spaces = this.host.list()
@@ -99,7 +103,7 @@ export class Engine {
   }
   private restrict(job: Job, agent: Agent) {
     const policy = job.policy
-    if (policy && (policy.review || policy.tools.length) && this.host.restrict && !this.masks.has(job.id)) {
+    if (policy && restricted(policy) && this.host.restrict && !this.masks.has(job.id)) {
       this.masks.set(job.id, this.host.restrict(agent, policy))
     }
   }
@@ -256,7 +260,10 @@ export class Engine {
     }
     const active = current()
     check(this.host.local?.(agent, active.tree?.path ?? active.root) !== false, 'checkout')
-    const msg = brief(active, context)
+    const options = (policy.skills.length || policy.calls?.length) ? await this.host.capabilities?.(agent, signal) : undefined
+    current()
+    const msg = brief(active, context, policy.skills.filter(id => options?.skills.includes(id)),
+      options?.calls.filter(row => allowsCall(policy, row.id)).map(row => row.id))
     signal.throwIfAborted()
     if (resume && agent.status === 'running' && agent.whenIdle) {
       await Promise.race([
@@ -381,7 +388,7 @@ export class Engine {
       return false
     }
   }
-  guard(agent: Agent, name: string) {
+  guard(agent: Agent, name: string, nested = false) {
     const job = this.assigned(agent.id)
     if (!job) return
     try {
@@ -392,7 +399,7 @@ export class Engine {
         job.policy &&
         job.status === 'running' &&
         this.host.local?.(agent, job.tree?.path ?? job.root) !== false &&
-        permitted(job.policy, name)
+        (nested || permitted(job.policy, name))
       )
         return
     } catch {

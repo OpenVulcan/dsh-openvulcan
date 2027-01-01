@@ -235,7 +235,7 @@
 .ov-bot-chat-preview time { color: var(--ov-bot-muted); font-size: 11px; font-weight: 400 }
 .ov-bot-chat-snippet { grid-column: 1 / -1; font-size: 12px; font-weight: 400; color: var(--ov-bot-muted); line-height: 16px }
 .ov-bot-chat-snippet[data-attention] { color: var(--ov-bot-accent); font-weight: 550 }
-.ov-bot-launch [data-memory=cobot-launch] [role=status] { flex: none; width: 7px; height: 7px; margin-left: auto; background: var(--ov-bot-accent); border-radius: 50% }
+.ov-bot-launch :is([data-memory=cobot-launch],[data-memory=crew-launch]) [role=status] { flex: none; width: 7px; height: 7px; margin-left: auto; background: var(--ov-bot-accent); border-radius: 50% }
 .ov-bot-launch[data-wide=false] { flex: none; width: 36px; gap: 8px }
 .ov-bot-launch[data-wide=false] > div { flex-direction: column }
 .ov-bot-launch[data-wide=false] > button { padding: 4px; justify-content: center }
@@ -3938,3 +3938,16 @@ div.ov-bot-use-row > span:last-child { padding-inline-end: 24px; font-weight: 45
 
 
 .ov-bot-home-columns:has(> section:only-child) { grid-template-columns: 1fr }
+
+.ov-watch-project { padding-block: 6px; overflow-wrap: anywhere }
+.ov-watch-project + .ov-watch-project { border-top: 1px solid var(--ov-bot-line) }
+.ov-watch-rows { max-height: 220px; overflow: auto; scrollbar-gutter: stable }
+.ov-watch-rows > div, button.ov-watch-feedback { display: flex; align-items: center; gap: 8px; min-width: 0; text-align: start }
+.ov-watch-rows .ov-bot-crew-link { display: grid; flex: 1; min-width: 0; padding-block: 6px; text-align: start; gap: 3px }
+.ov-watch-rows span, .ov-watch-feedback span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+button.ov-watch-feedback { margin: 4px auto; font-size: 12px; max-width: 95%; padding: 5px 8px; color: var(--ov-bot-muted) }
+.ov-watch-feedback > :is(strong, svg) { flex: none }
+.ov-watch-feedback > span { flex: 1 1 auto; min-width: 0 }
+.ov-watch-feedback strong { color: var(--ov-bot-accent); white-space: nowrap }
+
+.ov-bot-crew-capability label[data-stale-skill=true] { opacity: .58; overflow-wrap: anywhere }

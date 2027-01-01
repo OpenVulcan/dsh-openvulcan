@@ -1336,6 +1336,10 @@ test('linked profiles survive reload without storing another Bot, overriding ide
   member.route = {provider:'other',model:'new'}
   assert.deepEqual(db.state.roles.find(r=>r.id===id)?.route, member.route)
   assert.deepEqual(f.e.row(job.id).policy, current)
+  // The live member still has a route, but the in-flight job uses the original account.
+  Object.assign(source, { ceiling: [member.route] })
+  assert.throws(() => f.e.verify(f.e.row(job.id)), /route/)
+  Object.assign(source, { ceiling: undefined })
   member.targets = []
   assert.match(f.e.guard(f.agents.get(job.session!)!, 'read')!, /unavailable/)
   f.e.dispose()

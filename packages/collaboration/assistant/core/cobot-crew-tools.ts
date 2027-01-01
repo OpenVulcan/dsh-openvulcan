@@ -26,6 +26,7 @@ type Turn = {
   direct: boolean
   personal?: PersonalContext
   sessionAccess: boolean
+  watch?: import('./workspace-sessions.ts').WatchLookup
   groupDelegate?: boolean
   forwarded?: boolean
   files?: { workspace: string; path: string }[]
@@ -310,7 +311,7 @@ export function crewTools(memory: ProjectMemory, store: CrewStore, turn: Turn) {
     }
     if (turn.sessionAccess) {
       tool('ovbot_sessions', sessionGuide, ['action'], sessionFields, args => workspaceSessions(memory, {
-        workspaces: () => workspaces().filter(w => initial.some(i => i.id === w.id && i.path === w.path)),
+        watch: turn.watch, workspaces: () => workspaces().filter(w => initial.some(i => i.id === w.id && i.path === w.path)),
         track: path => origins.add(path),
       }, args, () => { validate(); return !signal.aborted }, signal))
       tools.ovbot_sessions.page = true

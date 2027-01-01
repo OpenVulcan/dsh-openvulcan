@@ -1,7 +1,7 @@
 import { projectToolOutput, receiptSources, toolIdentifier } from './cobot-crew-details.ts'
 import { assignmentFields, assignmentPart, executionOptions } from './cobot-crew-tools.ts'
 import { executionFields, type OwnerRequest } from './cobot-execution.ts'
-import { dispatchGuide, dispatchPolicy } from './cobot-dispatch-policy.ts'
+import { allowedModel, dispatchGuide, dispatchPolicy, memberDefault } from './cobot-dispatch-policy.ts'
 import { resumePrompt } from './bot-prompts.ts'
 import { botAllows, content, crewUsageRun, type CrewBot, type CrewStore } from './cobot-crew-store.ts'
 import { foreignInput } from './cobot-archive.ts'
@@ -983,7 +983,8 @@ export function crewProjects(memory: ProjectMemory, ledger: Ledger, api: ReturnT
             actions.push('integrate')
           if (next.length) actions.push('delegate')
         }
-        const route = bot.model ?? memory.route(botId === 'cobot' ? 'cobot' : 'default')
+        const route = bot.model ?? (botId === 'cobot' ? memory.route('cobot') :
+          memberDefault(state, memory.route('default'), memory.route('cobot')))
         const quota = results.filter(r => r.issue === 'model_quota')
         if (quota.length) {
           const providers = [...new Set(quota.map(r => r.provider).filter(Boolean))]
@@ -992,12 +993,14 @@ export function crewProjects(memory: ProjectMemory, ledger: Ledger, api: ReturnT
           if (quota.length === results.length) check(!providers.includes(route?.provider), 'model_quota')
         }
         check(route, 'model_unavailable')
+        const checkRoute = () => check(botId === 'cobot' || allowedModel(dispatchPolicy(state, 'cobot'), route), 'model_unavailable')
+        checkRoute()
         check(sameBlockers())
         check(spend(), 'daily_budget')
         const { name, role, instructions } = bot
         const previousReply = supplements.length && card.replyId && taskReply(room, card.replyId, request.id, paths)
         const summarize = async () => memory.model({
-          kind: 'chat', route, signal, check: validate, draft, progress,
+          kind: 'chat', route, signal, check: () => { validate(); checkRoute() }, draft, progress,
           stopAfterTools: () => dispatched,
           usageOrigin: { bot: bot.id, room, run: crewUsageRun(room, request.id), purpose: 'followup', task: taskId },
           onPlainReply() {

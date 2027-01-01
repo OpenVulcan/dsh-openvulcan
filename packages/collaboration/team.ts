@@ -1,3 +1,4 @@
+import { allowsCall } from './tool-access.ts'
 import { advisorPrompt, leadPrompt, pass } from './assistant/core/bot-prompts.ts'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
@@ -768,6 +769,8 @@ export class Team {
     }
     current()
     checkLimits()
+    const catalog = await this.engine.host.capabilities?.(undefined, signal)
+    current()
     const roles = workers.map((b) => ({
       id: b.id,
       name: b.name,
@@ -775,8 +778,9 @@ export class Team {
       model: (!b.route || b.allowPool) && pool.length ? undefined : (b.route ?? lead.route!).model,
       usePool: (!b.route || b.allowPool) && !!pool.length,
       USDperThousand: (!b.route || b.allowPool) && pool.length ? undefined : quote(b.route ?? lead.route!),
-      skills: b.skills,
-      tools: b.tools,
+      skills: b.skills.filter(id => catalog?.skills.includes(id)),
+      tools: b.tools.filter(id => catalog?.tools.includes(id)),
+      calls: catalog?.calls.filter(row => allowsCall(b, row.id)).map(row => row.id),
     }))
     const context = {
       goal: g.question,
@@ -803,7 +807,7 @@ export class Team {
       availableSkills: skills()
         .slice(0, 40)
         .map((n) => ({ id: n.id, title: n.title, workspace: n.workspace })),
-      requestedSkills: lead.skills,
+      requestedSkills: lead.skills.filter(id => catalog?.skills.includes(id)),
       priorDecisions: r.memory ? r.digests?.slice(0, 5) : undefined,
       modelPool: pool.map((route) => ({ model: route.model, USDperThousand: quote(route) })),
       approvedRoomMemory: memory(r),

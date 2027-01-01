@@ -1,3 +1,4 @@
+import { allowsCall, restricted, type CallOption } from '../../collaboration/tool-access.ts'
 import { mkdirSync } from 'node:fs'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import { join, relative } from 'node:path'
@@ -19,12 +20,13 @@ import { botModel } from '../../collaboration/bot-model.ts'
 import { caps } from '../../collaboration/team-types.ts'
 import { Engine } from '../../collaboration/engine.ts'
 import { permitted, sameRoute, routeQuotes, type Agent, type Services } from '../../collaboration/execution.ts'
-import { endpoint, limits, toolName, working, type Workspace } from '../../collaboration/contracts.ts'
+import { botRole, endpoint, limits, toolName, working, type Workspace } from '../../collaboration/contracts.ts'
 import { exposeFeature } from './feature.ts'
 export { Config } from './feature.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
+    openvulcanAssistantSkills: { actions(): CallOption[] }
     openvulcanBotActor: import('../../usage/history.ts').BotActor
     openvulcanBotUsage: (id: string, row: import('../../usage/prices.ts').Sample) => void
     openvulcanTaskPrices: () => Promise<Pricing>
@@ -95,11 +97,34 @@ export function apply(ctx: Context) {
         !!session && !ctx.workingDirectory.host(session) && relative(path, ctx.workingDirectory.get(session)) === ''
       )
     },
+    async capabilities(a, signal) {
+      const worker = a ? ctx.agents.get(a.id as SessionId) : undefined
+      check(!a || worker, 'revoked')
+      const skills = await ctx.get('skills')?.list({ signal, scope: worker,
+        cwd: worker && ctx.workingDirectory.get(worker.session) }) ?? []
+      const names = new Set(ctx.tools.getAll(worker).map(t => t.name))
+      if (!worker) {
+        const sessions = new Set(this.list().flatMap(w => w.sessions))
+        for (const id of sessions) {
+          const live = ctx.agents.get(id as SessionId)
+          if (!live || live.session.header.origin === 'subagent' || engine.assigned(id)) continue
+          if (ctx.get('agentPresets')?.presetForSession(live.session) !== 'standard') continue
+          for (const tool of ctx.tools.getAll(live)) names.add(tool.name)
+        }
+      }
+      const ops = await ctx.get('openvulcanToolbox')?.catalog() ?? []
+      const actions = ctx.get('openvulcanAssistantSkills')?.actions() ?? []
+      const calls = [...ops, ...actions.filter(row => skills.some(s => s.name === row.skill && s.invocation.modelInvocable))]
+      signal.throwIfAborted()
+      return { tools: [...names].filter(name => name !== 'run_code').sort(), calls,
+        skills: skills.filter(s => s.invocation.modelInvocable && s.source !== 'bundled').map(s => s.name).sort() }
+    },
     restrict(a, policy) {
       const worker = ctx.agents.get(a.id as SessionId)
       check(worker && worker === agent(a.id), 'revoked')
       const names = ctx.tools.getAll(worker).map((t) => t.name)
       check(!names.includes('run_code') && names.some((name) => permitted(policy, name)), 'unsupported')
+      check(!policy.tools.length || policy.tools.some(name => names.includes(name) && permitted(policy, name)), 'unsupported')
       const deny = names.filter((name) => !permitted(policy, name))
       return worker.ctx.tools.restrict({ deny })
     },
@@ -152,7 +177,7 @@ export function apply(ctx: Context) {
       const sessionId = job.session!
       // PTC exposes a single executable program. Tool-scoped work requires individual declarations.
       // 限制工具的角色使用原生逐工具声明，避免将整个编程入口视为只读工具。
-      const agentPreset = job.policy?.review || job.policy?.tools.length ? 'standard' : undefined
+      const agentPreset = job.policy && restricted(job.policy) ? 'standard' : undefined
       check((await controller.create({ workspaceId: job.workspace, sessionId, agentPreset })).sessionId === sessionId)
       const target = agent(sessionId) ?? (await controller.resolveAgent(sessionId)).agent
       check(target?.id === sessionId && target === agent(sessionId) && target.session.header.origin !== 'subagent')
@@ -172,6 +197,26 @@ export function apply(ctx: Context) {
     },
   }
   const engine = new Engine(db, host)
+  function policyFor(scope: object) {
+    const id = (scope as Agent).id
+    if (!id) return
+    const assigned = engine.assigned(id)
+    if (assigned) return assigned.policy
+    const owner = ctx.get('openvulcanBotOwner')?.(id)
+    if (owner) return db.state.profiles?.[botRole(owner)]
+  }
+  ctx.provide('openvulcanBotAccess', {
+    tool(room, name) {
+      const policy = db.state.profiles?.[botRole(room)]
+      return !policy || permitted(policy, name)
+    },
+    allows(scope, key) {
+      const policy = policyFor(scope)
+      if (key === 'media_run' && policy?.calls) return !policy.review && policy.calls.some(id => id.startsWith('media_run/'))
+      return allowsCall(policy, key)
+    },
+  })
+
   const log = () => ctx.logger.warn('OpenVulcan collaboration could not reconcile an assignment.')
   const team = new Team(
     engine,
@@ -203,7 +248,15 @@ export function apply(ctx: Context) {
     },
     { prepend: true }
   )
-  ctx.tools.guard(({ agent, name }) => (agent ? engine.guard(agent as unknown as Agent, name) : undefined))
+  ctx.tools.guard(({ agent, name, parent }) => {
+    if (!agent) return
+    const policy = policyFor(agent)
+    const nested = !!parent && !!policy && ctx.get('openvulcanAssistantSkills')?.actions()
+      .some(row => row.target === name && allowsCall(policy, row.id))
+    if (engine.assigned(agent.id)) return engine.guard(agent as unknown as Agent, name, nested)
+    if (policy && !nested && !name.startsWith('ovbot_') && !name.startsWith('ovmemory_') && !permitted(policy, name))
+      return 'Tool unavailable for this Bot.'
+  })
 
   const enabled = (scope?: object) => {
     const a = scope as Agent | undefined
@@ -353,15 +406,7 @@ export function apply(ctx: Context) {
               .map((r) => r.id + r.revision)
             return Response.json({ key: [key, ...unread].filter(Boolean).join(',') })
           }
-          if (input.action === 'skills') {
-            const rows = await ctx.get('skills')?.list({ signal: controllerSignal.signal })
-            return Response.json(
-              rows
-                ?.filter((r) => r.invocation.modelInvocable)
-                .map((r) => r.name)
-                .sort() ?? []
-            )
-          }
+          if (input.action === 'skills') return Response.json(await host.capabilities!(undefined, controllerSignal.signal))
           if (input.action === 'quote') {
             const provider = field(input.provider, 512)
             const model = field(input.model, 512)

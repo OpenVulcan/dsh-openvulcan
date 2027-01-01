@@ -1,3 +1,4 @@
+import { dispatchPolicy, setDispatchPolicy } from '../packages/collaboration/assistant/core/cobot-dispatch-policy.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
@@ -147,4 +148,175 @@ test('A queued or stale model call cannot issue a task after the parent loses ac
   await assert.rejects(pending,/revoked|workspace_unavailable|task_unavailable/)
   assert.equal(f.deliveries.length,0)
   assert.deepEqual(f.store.messages(f.bot.id,10),[])
+})
+
+test('Group sends deduplicate by id and room, never by content, and roll back failed receipts', async t => {
+  const { state, store, bot, crew } = fixture(t)
+  const group = store.saveGroup({name:'Review',members:['cobot',bot.id]})
+  const data = {action:'send', room:group.id, text:'announcement', announceOnly:true, requestId:crypto.randomUUID()}
+  const send = change => crew.call({...data,...change}, new AbortController().signal)
+  const receipt = await send()
+  assert(receipt.accepted)
+  assert.deepEqual(await send(), receipt)
+  assert.equal(store.messages(group.id, 10).length, 1)
+  await assert.rejects(send({text:'changed'}), /conflict/)
+  await send({requestId:crypto.randomUUID()})
+  assert.equal(store.messages(group.id, 10).length, 2)
+  assert(!store.unread(group.id))
+  const fresh = new CrewStore(state)
+  const fail = () => {
+    fresh.append(bot.id, 'user', 'temporary')
+    throw new Error('not committed')
+  }
+  assert.throws(() => fresh.acceptSend(bot.id, data.requestId, [], fail), /not committed/)
+  assert.equal(fresh.messages(bot.id, 10).length, 0)
+  const queued = {accepted:true,queued:true,id:15}
+  assert.deepEqual(store.acceptSend(bot.id, data.requestId, [], () => queued), queued)
+  assert.deepEqual(fresh.acceptSend(bot.id, data.requestId, [], () => assert.fail()), queued)
+})
+
+test('Member and group replies stay unread until their exact latest reply is viewed', async t => {
+  const { state, store, bot, crew } = fixture(t)
+  const group = store.saveGroup({name:'Review',members:['cobot',bot.id]})
+  const read = (room, id) => crew.call({action:'readReply', room, id}, new AbortController().signal)
+  const first = store.append(bot.id, bot.id, 'one')
+  const second = store.append(bot.id, bot.id, 'two')
+  const post = store.append(group.id, bot.id, 'group')
+  store.append(group.id, 'user', 'outgoing')
+  const fresh = new CrewStore(state)
+  assert.equal(fresh.recent().filter(row => row.unread).length, 2)
+  await read(bot.id, first.id)
+  await read(bot.id, post.id)
+  assert.equal(fresh.unread(bot.id), second.id)
+  await read(bot.id, second.id)
+  assert.equal(fresh.unread(bot.id), undefined)
+  assert.equal(fresh.unread(group.id), post.id)
+  await read(group.id, post.id)
+  assert.equal(fresh.recent().filter(row => row.unread).length, 0)
+})
+
+test('Replaying a queued private send reuses the receipt and cannot resurrect a withdrawn message', async t => {
+  const started = Promise.withResolvers()
+  const gate = Promise.withResolvers()
+  const { crew, bot, store } = fixture(t, async () => {
+    started.resolve()
+    await gate.promise
+    return { text:'Advice' }
+  })
+  const signal = new AbortController().signal
+  const busy = crew.ask({ name:bot.name, question:'Check this' }, signal, () => {})
+  const send = {action:'send', room:bot.id, text:'follow-up', requestId:crypto.randomUUID()}
+  try {
+    await Promise.race([started.promise, busy])
+    const first = await crew.call(send, signal)
+    assert(first.queued)
+    assert.deepEqual(await crew.call(send, signal), first)
+    await crew.call({action:'withdraw', room:bot.id, id:first.id}, signal)
+    assert.deepEqual(await crew.call(send, signal), first)
+    const chat = await crew.call({action:'chat', room:bot.id}, signal)
+    assert.equal(chat.queued?.length ?? 0, 0)
+  } finally {
+    gate.resolve()
+    await busy
+  }
+  assert.equal(store.messages(bot.id,10).filter(m => m.text === send.text).length, 0)
+})
+
+test('consultation exposes ready public search without private execution and inherits the primary model ceiling', async t => {
+  const allowed = { provider: 'allowed', model: 'member' }
+  const denied = { provider: 'fixture', model: 'member' }
+  const seen = []
+  const f = fixture(t, async req => {
+    seen.push(req)
+    const result = await req.tools.web_search.run({ query: 'public news' })
+    assert.equal(result.sources.length, 1)
+    assert(!req.tools.ovbot_execute)
+    assert(!req.tools.ovbot_sessions)
+    return { text: 'ok' }
+  })
+  const prior = f.memory.ctx.get
+  f.memory.ctx.get = key => key === 'web' ? {
+    searchReady: provider => provider === allowed.provider,
+    search: async () => ({sources:[{title:'Test',url:'https://example.org/', summary:'public'}]})
+  } : prior(key)
+  const policy = { mode:'auto', models:[allowed], preference:'balanced' }
+  setDispatchPolicy(f.state, 'cobot', policy)
+  assert.deepEqual(dispatchPolicy(f.state, f.bot.id), policy)
+  const ask = name => f.crew.ask({name, question:'Look up public news'}, new AbortController().signal, () => {})
+  f.crew.setup({action:'create', bots:[{ name:'Briefing', role:'News', instructions:'Verify sources' }]})
+  await ask('Briefing')
+  assert.deepEqual(seen[0].route, allowed)
+  f.store.saveBot({id:f.bot.id, model:denied})
+  await assert.rejects(ask(f.bot.name),/model_unavailable/)
+  assert.equal(seen.length,1)
+  setDispatchPolicy(f.state, f.bot.id, {...policy,models:[denied]})
+  assert.deepEqual(dispatchPolicy(f.state,f.bot.id).models,[])
+})
+
+test('a group lead cannot ask a peer on an excluded account when the host web service is absent', {timeout:5000}, async t => {
+  const calls = []
+  const answer = Promise.withResolvers()
+  const f = fixture(t, async req => {
+    calls.push(req.route)
+    if (req.tools.ovbot_ask_member) {
+      try {
+        answer.resolve(await req.tools.ovbot_ask_member.run({name:'Peer',question:'Verify the summary'}))
+      } catch (error) { answer.reject(error) }
+    }
+    return {text:'ack'}
+  })
+  const allowed = {provider:'fixture', model:'member'}
+  const peer = f.store.saveBot({name:'Peer',model:{...allowed,provider:'excluded'}})
+  const group = f.store.saveGroup({name:'Briefings',members:[f.bot.id,peer.id]})
+  setDispatchPolicy(f.state, 'cobot', {mode:'auto',models:[allowed],preference:'balanced'})
+  const send = text => f.crew.call({action:'send',room:group.id,text,requestId:crypto.randomUUID()},new AbortController().signal)
+  await assert.rejects(send('@Peer Please review'),/model_unavailable/)
+  await send('@Helper Please check with the peer')
+  const result = await answer.promise
+  while (f.crew.isRunning()) await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(calls, [allowed])
+  assert.equal(result.error, 'member_unavailable')
+})
+
+test('member menus and saves use the same account ceiling as dispatch, including inherited defaults and stale choices', async t => {
+  const {crew, bot, memory, store} = fixture(t, () => assert.fail('Configuration must not send a model request'))
+  const original = memory.ctx.get
+  memory.ctx.get = name => name === 'llm'
+    ? {isModelInCatalog: async () => true, resolveCallConfig: async route => route}
+    : original(name)
+  const allowed = { provider:'authorized', model:'member' }
+  const excluded = { provider:'fixture', model:'member' }
+  const call = (action, args={}) => crew.call({action,room:bot.id,...args}, new AbortController().signal)
+  const policy = models => ({mode:'auto',models,preference:'balanced'})
+  await call('saveDispatchPolicy', {policy:policy([allowed, excluded])})
+  await call('saveDispatchPolicy', {room:'cobot',policy:policy([allowed])})
+  const view = await call('dispatchPolicy')
+  assert.deepEqual(view.ceiling,[allowed])
+  assert.deepEqual(view.policy.models,[allowed])
+  const menu = await call('chat')
+  assert.deepEqual(menu.modelCeiling,view.ceiling)
+  assert.deepEqual(menu.defaultModel,allowed)
+  await assert.rejects(call('saveDispatchPolicy',{policy:policy([excluded])}),/model_unavailable/)
+  await assert.rejects(call('saveBot',{bot:{id:bot.id,model:excluded}}),/model_unavailable/)
+  store.saveBot({id:bot.id,model:excluded})
+  const worker = () => crew.workflowDirectory().bots.find(b=>b.id===bot.id)
+  assert.equal(worker().route, undefined)
+  assert.deepEqual(store.bots().find(b=>b.id===bot.id).model,excluded)
+  await call('saveDispatchPolicy',{room:'cobot',policy:null})
+  assert.deepEqual(worker().route, excluded)
+  assert.deepEqual((await call('dispatchPolicy')).policy.models,[allowed,excluded])
+})
+
+test('consultations respect per-member web choices without hiding public search from other Bots', async t => {
+  const seen = []
+  const {crew, bot, memory, store} = fixture(t, async req => {
+    seen.push([!!req.tools.web_search, !!req.tools.web_fetch])
+    return {text:'ok'}
+  })
+  const second = store.saveBot({name:'Reporter'})
+  const original = memory.ctx.get
+  memory.ctx.get = key => key === 'web' ? {search() {}, fetch() {}} :
+    key === 'openvulcanBotAccess' ? {tool:(id,name) => id !== bot.id || name !== 'web_search'} : original(key)
+  for (const {name} of [bot,second]) await crew.ask({name,question:'Find public news'},new AbortController().signal,()=>{})
+  assert.deepEqual(seen, [[false,true],[true,true]])
 })

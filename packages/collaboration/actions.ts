@@ -49,6 +49,7 @@ export function view(engine: Engine) {
   const { profiles: _profiles, team: _private, ...data } = state
   return {
     ...data,
+    roles: data.directory ? data.roles.filter(r => isBotRole(r.id)) : data.roles,
     spaces,
     jobs: state.jobs.filter(
       (j) =>
@@ -85,10 +86,10 @@ export async function action(engine: Engine, input: Input) {
         && r.active.roleSnapshots.some(b => b.id === id)), 'busy')
       // Accept execution constraints only, even if a client submits identity or permissions.
       // 只接受执行限制，不接受客户端提交的身份、授权和模型。
-      const { review, tools, skills, parallel, steps, tokens, cost } =
+      const { review, tools, calls, skills, parallel, steps, tokens, cost } =
         role({ ...value, name: current.name, instruction: '', route: undefined })
       const profiles = s.profiles ??= {}
-      profiles[id] = { review, tools, skills, parallel, steps, tokens, cost, ...(value.allowPool === true && {allowPool: true}) }
+      profiles[id] = { review, tools, ...(calls && {calls}), skills, parallel, steps, tokens, cost, ...(value.allowPool === true && {allowPool: true}) }
       for (const j of s.jobs) if (j.roleId === id && j.status === 'draft') touch(j)
     })
     return

@@ -1,4 +1,6 @@
-export function createCrew({ ctx, visitSkills, React, h, t, date, Markdown, createReplyText, Problem, useView, useAction, call, avatars, createComposerMenus,
+import { consumeEscape } from '../window-state.js'
+
+export function createCrew({ ctx, visitSession, visitSkills, React, h, t, date, Markdown, createReplyText, Problem, useView, useAction, useRoomRead, useDraft, discardDraft, call, avatars, createComposerMenus,
   openCrew, openCoBot, openHub, openWorkflows, createCrewForms, crewTargets, createMentions, hasFileMention, explain }) {
   const { useState, useRef, useLayoutEffect } = React
   const { reveal, ReplyText } = createReplyText({ React, h, Markdown })
@@ -6,15 +8,12 @@ export function createCrew({ ctx, visitSkills, React, h, t, date, Markdown, crea
   const label = (key, args) => t('crew.' + key, args)
   const normalize = value => value.normalize('NFKC').trim().replace(/\s+/gu, ' ').toLowerCase()
   const tagKey = value => normalize(value).replace(/^[#\s]+/u, '')
-  // Keep unsent text and attachments local to this connection. A room switch, opening the
-  // task center or a temporary panel unmount must not overwrite the draft.
-  const drafts = new Map()
   const folded = new Set()
   const generation = ctx?.connection?.generation
-  if (generation) ctx.effect(() => generation.subscribe(() => { drafts.clear(); folded.clear() }))
+  if (generation) ctx.effect(() => generation.subscribe(() => folded.clear()))
   async function request(action, params) {
     const result = await call('cobot', { op: 'crew', action, ...params })
-    if (action === 'remove') { drafts.delete(params.room); folded.delete(params.room) }
+    if (action === 'remove') { discardDraft(params.room); folded.delete(params.room) }
     return result
   }
   const enter = id => id === 'cobot' ? openCoBot() : openCrew('chat', id)
@@ -334,6 +333,44 @@ export function createCrew({ ctx, visitSkills, React, h, t, date, Markdown, crea
       onClick: () => openWorkflows(room.id, group) }, icon('controls', 16), label(group ? 'orchestrate' : 'execution'))
   }
 
+  function Watch({ room, readOnly, summary = false }) {
+    const { data, error } = useView('cobot', { op: 'crew', action: 'watch', room }, 4000)
+    const { busy, error: failed, run } = useAction('cobot')
+    const projects = data?.projects ?? []
+    const change = (g, action, args) => run('cobot', { op: 'crew', action, room, workspace: g.id, path: g.path, ...args })
+    const toggle = (g, action, title, checked, locked) => h('label', { className: 'ov-bot-switch-row' },
+      h('span', null, label(title)),
+      h('input', { type: 'checkbox', role: 'switch', checked, disabled: readOnly || busy || locked,
+        'data-memory': action, onChange: e => change(g, action, { enabled: e.target.checked }) }))
+    const rows = projects.flatMap(g => g.rows.map(r => ({ ...r, project: g }))).sort((a,b) => b.updatedAt - a.updatedAt)
+    const status = r => [label('watch.' + r.status), r.maintenance && label('watch.' + r.maintenance), r.model].filter(Boolean).join(' · ')
+    const visit = r => run(() => visitSession(r.sessionId))
+    if (summary) {
+      const latest = rows[0]
+      return latest && h('button', { type: 'button', className: 'ov-watch-feedback', onClick: () => visit(latest),
+        title: latest.sessionId, 'data-memory': 'watch-feedback' },
+        h('strong', null, label('watch.feedback')), h('span', null, [latest.project.title, latest.title, status(latest), shortDate(latest.updatedAt)].filter(Boolean).join(' · ')), icon('right', 14))
+    }
+    return h(Section, { id: 'watch', icon: 'clock', title: label('watch.title'), summary: String(rows.length) },
+      h(Problem, { error: error || failed }),
+      !error && !projects.length && h('small', null, data ? label('watch.grants') : t('loading')),
+      projects.map(g => h('div', { className: 'ov-watch-project', key: g.id },
+        h('label', { className: 'ov-bot-switch-row', title: g.path },
+          h('span', { dir: 'auto' }, g.title),
+          h('input', { type: 'checkbox', role: 'switch', checked: g.enabled, disabled: readOnly || busy,
+            'data-memory': 'watchProject', onChange: e => change(g, 'watchProject', { enabled: e.target.checked }) })),
+        g.enabled && h(React.Fragment, null,
+          toggle(g, 'watchAuto', 'watch.auto', g.auto, g.occupied),
+          h('small', null, label(g.occupied ? 'watch.occupied' : 'watch.hint')),
+          h('div', { className: 'ov-watch-rows' }, g.rows.map(r =>
+            h('div', { key: r.sessionId },
+              h('button', { type: 'button', className: 'ov-bot-crew-link', onClick: () => visit(r), title: r.sessionId },
+                h('span', null, r.title || r.sessionId), h('small', null, status(r) + ' · ' + date(r.updatedAt))),
+              h('button', { type: 'button', 'data-memory': 'unwatchSession', disabled: readOnly || busy,
+                title: label('watch.remove'), 'aria-label': label('watch.remove'),
+                onClick: () => change(g, 'unwatchSession', { sessionId: r.sessionId }) }, icon('close', 14)))))))))
+  }
+
   function Overview({ room, data, settings, close, wide, overview, Automations, open, toggle, hidden }) {
     const region = React.useId()
     const [editing, edit] = useState(false)
@@ -367,6 +404,7 @@ export function createCrew({ ctx, visitSkills, React, h, t, date, Markdown, crea
           h('div', { id: region, hidden: !!open.folded },
             h(AccessState.Provider, { value: { open, toggle, visible: !hidden && !editing && !open.folded } },
               h(Access, { room, data, Section }),
+              h(Watch, { key: room.id, room: room.id, readOnly: data.readOnly }),
               !data.readOnly && h('div', { className:'ov-bot-profile-actions' }, executionLink(room)),
               h(Automations.Inline, { owner: room.id, name: room.name, readOnly: data.readOnly, Section })))),
         overview?.tree(configure)),
@@ -898,14 +936,15 @@ export function createCrew({ ctx, visitSkills, React, h, t, date, Markdown, crea
 
   const { AddMenu, ModelMenu, useImages, MessageImages, QueuedMessage } = createComposerMenus({ React, h, t, icon, useView, crew: true })
   function BotModel({ room, data, disabled, field, run }) {
-    return h(ModelMenu, { field, model: room.model, inherited: data.defaultModel, bot: true, disabled: disabled || data.running,
+    return h(ModelMenu, { field, model: room.model, inherited: data.defaultModel, ceiling: data.modelCeiling, bot: true, disabled: disabled || data.running,
       onModel: choice => run(() => request('saveBot', { bot: { id: room.id, model: choice || null } })) })
   }
 
   const { usePicker, serialize } = createMentions({ React, h, t, icon, call, useView, hasFileMention })
-  function Composer({ room, members, data, field, draft, write, sent, model, locating, answering }) {
-    const { busy, error, run } = useAction()
-    const locked = busy || data.readOnly
+  function Composer({ room, members, data, field, draft, write, submission, sent, model, locating, answering }) {
+    const { busy, error: actionError, run, clearError } = useAction()
+    const error = actionError || submission.error
+    const locked = busy || !!submission.pending || data.readOnly
     const group = !!room.members
     const target = !group && draft.reference
     const selected = target && model.byId.get(target.id)
@@ -934,11 +973,11 @@ export function createCrew({ ctx, visitSkills, React, h, t, date, Markdown, crea
       if (!canSend) return
       picker.close()
       const images = draft.images.map(img => img.src)
-      if (await run(() => request('send', { room: room.id, text, ...(target && { taskId: target.id }),
+      clearError()
+      if (await submission.submit({ op: 'crew', action: 'send', text, ...(target && { taskId: target.id }),
         ...(announceOnly && { announceOnly }),
         ...(target?.sessionId && { referenceSessionId: target.sessionId }),
-        ...(files.length && { files }), ...(images.length && { images }) }))) {
-        if (drafts.get(room.id) === draft) write('', [], [], null, false)
+        ...(files.length && { files }), ...(images.length && { images }) })) {
         media.clearError()
         sent()
         field.current?.focus()
@@ -1181,12 +1220,11 @@ export function createCrew({ ctx, visitSkills, React, h, t, date, Markdown, crea
     // A message may be delivered before the withdrawal reaches the host.
     // Its queue row will disappear, so keep the error with the conversation.
     const [withdrawError, reportWithdrawal] = useState()
-    const [draft, setDraft] = useState(drafts.get(room.id) || { text: '', files: [], images: [] })
+    const submission = useDraft(room.id)
+    const { draft } = submission
     function write(text, files = draft.files, images = draft.images, reference = draft.reference, announceOnly = draft.announceOnly) {
       const next = { text, files, images, reference, announceOnly }
-      if (text || files.length || images.length || reference || announceOnly) drafts.set(room.id, next)
-      else drafts.delete(room.id)
-      setDraft(next)
+      submission.write(next)
     }
     const [modal, setModal] = useState()
     const [tasks, showTasks] = useState()
@@ -1296,6 +1334,8 @@ export function createCrew({ ctx, visitSkills, React, h, t, date, Markdown, crea
         returnToChat()
         seek(data.messages.length ? { id: task.id, origin: String(task.origin) } : { failed: true })
       } })
+    useRoomRead(room.id, data.unreadId, !data.readOnly && !modal && !panel && !away && (wide || !details) &&
+      !!data.unreadId && data.messages.some(m => m.id === data.unreadId))
     const question = currentQuestion(draft.reference)
     const taskLabel = [group ? t('activity') : label('overview'), model.summary].filter(Boolean).join(' · ')
     const badge = !!model.count && h('b', { 'data-badge': model.badge }, model.count)
@@ -1346,8 +1386,9 @@ export function createCrew({ ctx, visitSkills, React, h, t, date, Markdown, crea
     }, [hasLog])
     return h('div', { className: 'ov-bot-crew-chat', ref: shell, 'data-narrow-detail': !wide && details || undefined,
       onKeyDown: e => {
-        if (e.key === 'Escape' && details && !modal && !panel && !e.defaultPrevented && !e.nativeEvent.isComposing &&
-          !e.target.closest('dialog,[role=dialog],[role=menu]')) settings ? backToOverview() : setDetails(false)
+        if (modal) return
+        if (panel) consumeEscape(e, () => showTasks())
+        else if (details) consumeEscape(e, () => settings ? backToOverview() : setDetails(false))
       } },
       h('div', { className: 'ov-bot-crew-main', 'data-private': !group || undefined },
         h(Top, { title: room.name },
@@ -1391,7 +1432,8 @@ export function createCrew({ ctx, visitSkills, React, h, t, date, Markdown, crea
             h('button', { type: 'button', onClick: () => seek() }, t(jump.failed ? 'log.close' : 'cancel'))),
           !group && h(TaskStatus, { model, showTask, data, away }),
           !data.readOnly && renderApprovals?.(room.id, data.nativeSession ? { ...model, nativeSession: data.nativeSession } : model),
-          h(Composer, { room, members, data, field, draft, write, sent: latest, model,
+          !group && h(Watch, { key: room.id, room: room.id, summary: true }),
+          h(Composer, { room, members, data, field, draft, write, submission, sent: latest, model,
             locating: !!jump?.replyId, answering: !!question }))),
       panel && h(React.Fragment, { key: taskVisit }, panel),
       !group && (details || tasks) && h(Overview, { room, data, overview, Automations, open, wide, toggle: toggleRow,
@@ -1443,5 +1485,5 @@ export function createCrew({ ctx, visitSkills, React, h, t, date, Markdown, crea
     }
     return h('section', { className: 'ov-bot ov-bot-crew', lang: t('language'), 'aria-label': label('list') }, content())
   }
-  return { Panel, Overview, useSidebar, Face, icon, Connectors, AssistantPermissions, CreateMenu, CreateDialog, BotMenu, BotSelection, RoomAction, CleanupDialog, tagKey, roomFilter, taskPreview }
+  return { Panel, Watch, Overview, useSidebar, Face, icon, Connectors, AssistantPermissions, CreateMenu, CreateDialog, BotMenu, BotSelection, RoomAction, CleanupDialog, tagKey, roomFilter, taskPreview }
 }

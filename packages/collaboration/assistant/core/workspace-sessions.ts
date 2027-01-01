@@ -7,7 +7,9 @@ type Summary = {
   sessionId: string; cwd?: string; parentSessionId?: string; origin?: string; updatedAt: number
   blank: boolean; running: boolean; projections?: { values: { title?: { title: string } } }
 }
+export type WatchLookup = () => { id: string; path: string; enabled: boolean; auto: boolean; rows: {sessionId: string}[] }[]
 type Access = {
+  watch?: WatchLookup
   workspaces(): { id: string; path: string }[]
   track(path: string): void
   reader?: string
@@ -29,7 +31,7 @@ export function markPrivate(memory: ProjectMemory, id: string) {
   if (!memory.state.get(privatePrefix + id, false)) memory.state.set(privatePrefix + id, true)
 }
 export const sessionFields = {
-  action: { type: 'string', enum: ['list', 'read'] }, workspace: { type: 'string' }, sessionId: { type: 'string' },
+  action: { type: 'string', enum: ['list', 'read', 'watch'] }, workspace: { type: 'string' }, sessionId: { type: 'string' },
   query: { type: 'string' }, message: { type: 'string' },
 }
 
@@ -40,7 +42,7 @@ export async function workspaceSessions(memory: ProjectMemory, access: Access,
   if (!valid()) throw Error('owner_request_required')
   const { selected } = access
   const offset = args.offset ?? 0
-  if (typeof offset !== 'number' || !Number.isSafeInteger(offset) || offset < 0 || (args.action !== 'list' && args.action !== 'read') ||
+  if (typeof offset !== 'number' || !Number.isSafeInteger(offset) || offset < 0 || !['list','read','watch'].includes(String(args.action)) ||
     (args.action === 'read' && typeof args.sessionId !== 'string')) throw Error('invalid_input')
   if ((args.query !== undefined && (args.action !== 'list' || typeof args.query !== 'string' || args.query.length > 256)) ||
     (args.message !== undefined && (args.action !== 'read' || typeof args.message !== 'string' || !/^\d+$/.test(args.message))))
@@ -86,6 +88,15 @@ export async function workspaceSessions(memory: ProjectMemory, access: Access,
     }
   }
   const allowed = validate()
+  if (args.action === 'watch') {
+    const ids = new Set(items.filter(allowed).map(r => r.sessionId))
+    const rows = (access.watch?.() ?? []).flatMap(w => {
+      if (!w.enabled || !initial.some(g => g.id === w.id && g.path === w.path)) return []
+      access.track(w.path)
+      return w.rows.filter(row => ids.has(row.sessionId)).map(row => ({ workspace: w.id, auto: w.auto, ...row }))
+    })
+    return { feedback: rows.slice(offset, offset + listSize), nextOffset: offset + listSize < rows.length ? offset + listSize : undefined }
+  }
   if (args.action === 'list') {
     const matches = items.flatMap(row => {
       const w = allowed(row)

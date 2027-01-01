@@ -6,7 +6,8 @@ import * as sdk from '@deepseek-ai/dsh-llm'
 import { hostModel } from '../packages/collaboration/assistant/core/model.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { dockStatus, fitBox, funnel, miniBox, resizeBox, windowState } from '../packages/collaboration/assistant/window-state.js'
+import { createDrafts } from '../packages/collaboration/assistant/drafts.js'
+import { consumeEscape, dockStatus, fitBox, funnel, miniBox, resizeBox, windowState } from '../packages/collaboration/assistant/window-state.js'
 import { assistantSample } from '../packages/collaboration/bot-model.ts'
 
 test('Bots persists placement but starts hidden with no conversation preview', () => {
@@ -164,4 +165,63 @@ test('Bot Markdown keeps original delegate keys for drive paths and refuses link
   writeFileSync(join(root,'.env'),'fixture')
   attachReplyFiles(mixed,[root],join(root,'private'))
   assert.deepEqual(mixed.replyFiles,{paths:[[key,path]],unavailable:true})
+})
+
+test('A pending draft survives remount, stays isolated and keeps new edits after acceptance', async () => {
+  const drafts = createDrafts()
+  const first = { text: 'original', files: [], images: [] }
+  const next = { ...first, text: 'another draft' }
+  const gate = Promise.withResolvers()
+  const ids = []
+  drafts.write('main', first)
+  drafts.write('other', first)
+  const sent = drafts.send('main', first, id => { ids.push(id); return gate.promise })
+  assert.equal(drafts.read('main').pending.requestId, ids[0])
+  assert.equal(await drafts.send('main', drafts.read('main').draft, () => assert.fail()), false)
+  assert(await drafts.send('other', first, id => ids.push(id)))
+  assert.equal(new Set(ids).size, 2)
+  drafts.write('main', next)
+  gate.resolve()
+  assert(await sent)
+  assert.equal(drafts.read('main').draft, next)
+  assert.equal(await drafts.send('main', first, () => assert.fail()), false)
+  assert(await drafts.send('main', next, id => ids.push(id)))
+  assert.equal(drafts.read('main').draft.text, '')
+  assert.equal(new Set(ids).size, 3)
+})
+
+test('Retry retains the id only for the unedited draft and an old connection cannot erase a new draft', async () => {
+  const drafts = createDrafts()
+  const draft = { text: 'message', files: [], images: [], announceOnly: true }
+  const ids = []
+  const submit = cb => drafts.send('group', drafts.read('group').draft, id => { ids.push(id); return cb() })
+  drafts.write('group', draft)
+  assert.equal(await submit(() => { throw new Error('ack lost') }), false)
+  assert(drafts.read('group').error)
+  assert(await submit(() => {}))
+  assert.equal(ids[0], ids[1])
+  drafts.write('group', draft)
+  const gate = Promise.withResolvers()
+  const old = submit(() => gate.promise)
+  drafts.reset()
+  drafts.write('group', draft)
+  gate.resolve()
+  assert.equal(await old, false)
+  assert.equal(drafts.read('group').draft, draft)
+  assert(await submit(() => {}))
+  assert.equal(new Set(ids).size, 3)
+})
+
+test('Escape is owned by one layer and leaves menus, child dialogs and composition alone', () => {
+  let count = 0
+  const close = () => count++
+  const event = { key: 'Escape', target: {closest: () => null},
+    preventDefault() { this.defaultPrevented = true }, stopPropagation() { this.stopped = true } }
+  for (const ignored of [{key:'Enter'}, {keyCode:229}, {nativeEvent:{isComposing:true}}, {target:{closest:()=>({})}}])
+    consumeEscape({...event,...ignored}, close)
+  assert.equal(count, 0)
+  consumeEscape(event, close)
+  consumeEscape(event, close)
+  assert.equal(count, 1)
+  assert(event.stopped)
 })

@@ -49,7 +49,7 @@ export function role(input: unknown): Role {
   const r = object(input)
   const route = r.route ? object(r.route) : undefined
   const effort = route && field(route.reasoningEffort, 80, true)
-  const tools = list(r.tools, 100)
+  const tools = list(r.tools, limits.tools)
   check(typeof r.review === 'boolean')
   if (r.review) check(tools.every((t) => reviewTools.includes(t)))
   return {
@@ -63,6 +63,7 @@ export function role(input: unknown): Role {
     },
     review: r.review,
     tools,
+    ...(r.calls !== undefined && { calls: list(r.calls, limits.calls) }),
     skills: list(r.skills),
     parallel: number(r.parallel, limits.parallel, 1),
     steps: number(r.steps, limits.steps, 1),

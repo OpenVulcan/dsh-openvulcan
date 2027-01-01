@@ -1,3 +1,4 @@
+import { bridge, allowsCall, type Options } from './tool-access.ts'
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { SettingsTabs } from '../settings/tabs.tsx'
 import { Dialog } from '../usage/components.tsx'
@@ -85,11 +86,6 @@ const roleTitle = (r: Role, t: CollabText) =>
     : r.name
 const stamp = (job: Job) => ({ id: job.id, revision: job.revision })
 const at = (space: Workspace) => ({ workspace: space.id, root: space.root })
-const split = (text: string) =>
-  text
-    .split(/[,，]/)
-    .map((v) => v.trim())
-    .filter(Boolean)
 const tabs = ['execution', 'workflows', 'tasks', 'memory', 'follow'] as const
 const filters = ['all', 'pending', 'live', 'later', 'finished', 'archived'] as const
 type Filter = (typeof filters)[number]
@@ -103,7 +99,6 @@ function matches(j: Job, f: Filter) {
 }
 type Modal =
   | { kind: 'job'; job?: Job; edit?: boolean; roleId?: string; patch?: string }
-  | { kind: 'role'; role: Role }
   | { kind: 'note'; job?: Job; note?: Note; skill: boolean }
   | { kind: 'preview'; job: Job; preview: Preview }
   | { kind: 'continue'; job: Job; label: 'continue' }
@@ -202,7 +197,6 @@ export function Workflows({t, directory, form, sessions, open, back, scope}: Pro
   )
   const groups = (settings.value?.projectGroupLayout ?? initialLayout).groups.filter((g) => g.name)
   const bot = scope && !scope.group ? board?.roles.find(r => r.id === botRole(scope.id)) : undefined
-  const legacy = board?.roles.filter(r => !isBotRole(r.id)) ?? []
   const names = new Map(board?.roles.map(r => [r.id, roleTitle(r, t)]))
   for (const j of board?.jobs ?? []) if (j.roleId && !names.has(j.roleId)) names.set(j.roleId, j.policy?.name ?? j.roleId)
   const selected = groups.find((g) => g.id === group)
@@ -657,27 +651,7 @@ export function Workflows({t, directory, form, sessions, open, back, scope}: Pro
               <section className="ou-box">
                 {selectedRows.length ? selectedRows.map(card) : <p className="oc-empty">{t('empty')}</p>}
               </section>
-              {!scope && !!legacy.length && <details className="oc-box">
-                <summary>{t('previousRoles')} · {legacy.length}</summary>
-                {legacy.map((r) => (
-                  <article key={r.id} className="ou-line ou-inset">
-                    <div className="oc-title">
-                      {roleTitle(r, t)}
-                      <small>
-                        {r.route
-                          ? [r.route.provider, r.route.model, r.route.reasoningEffort].filter(Boolean).join(' / ')
-                          : t('host')}{' '}
-                        · {t('parallel')} {r.parallel} · {t('steps')} {r.steps}
-                      </small>
-                    </div>
-                    {r.review && <span className="ou-tag">{t('readOnly')}</span>}
-                    <Button onClick={() => dialog({ kind: 'role', role: r })}>{t('edit')}</Button>
-                    <Button onClick={() => confirm('remove', r.name, { action: 'removeRole', id: r.id })}>
-                      {t('remove')}
-                    </Button>
-                  </article>
-                ))}
-              </details>}
+
             </>
           )}
           {tab === 'memory' && board.memoryInstalled && (
@@ -796,8 +770,6 @@ export function Workflows({t, directory, form, sessions, open, back, scope}: Pro
                 : modal.job
                   ? 'handoff'
                   : 'newTask'
-              : modal.kind === 'role'
-                ? 'previousRoles'
                 : modal.kind === 'note'
                   ? modal.skill
                     ? 'skill'
@@ -811,7 +783,6 @@ export function Workflows({t, directory, form, sessions, open, back, scope}: Pro
           <fieldset disabled={busy}>
             {message}
             {modal.kind === 'job' && <JobForm {...modal} t={t} board={board} initial={w} title={title} save={save} />}
-            {modal.kind === 'role' && <RoleForm directory={directory} t={t} value={modal.role} save={save} board={board} />}
             {modal.kind === 'note' && <NoteForm board={board!} t={t} {...modal} save={save} />}
             {modal.kind === 'continue' && (
               <>
@@ -1087,33 +1058,74 @@ function JobForm({
 }
 
 function RoleForm({ t, value, board, save, directory }: Form & Pick<Props, 'directory'> & { value: Role }) {
-  const linked = isBotRole(value.id)
   const [original] = useState(value)
   const [r, set] = useState(original)
-  const [tools, allow] = useState(r.tools.join(', '))
-  const legacy = board.roles.filter(x=>!isBotRole(x.id))
-  const [skillOptions, loadSkills] = useState<string[]>([])
+  const [options, show] = useState<Options>()
+  const [retry, refresh] = useState(0)
+  const [failed, failure] = useState(false)
+  const [search, filter] = useState('')
+  const [custom, customize] = useState(!!r.tools.length)
+  const [resetCalls, inheritCalls] = useState(false)
+  const previousMode = useRef<{ custom: boolean; tools: string[] } | undefined>(undefined)
   useEffect(() => {
     let live = true
-    void post<string[]>({ action: 'skills' })
-      .then((rows) => {
-        if (live) loadSkills(rows)
-      })
-      .catch(() => {})
-    return () => {
-      live = false
+    failure(false)
+    void post<Options>({ action: 'skills', id: r.id })
+      .then(data => { if (live) show(data) })
+      .catch(() => { if (live) failure(true) })
+    return () => { live = false }
+  }, [retry, r.id])
+  const tools = (options?.tools ?? board.tools).filter(name => !bridge(name) && (!r.review || reviewTools.includes(name)))
+  const calls = options?.calls.map(row => row.id) ?? []
+  const active = r.calls ?? (resetCalls || original.review ? calls : calls.filter(id => allowsCall(original, id)))
+  const skills = options?.skills ?? []
+  const query = search.trim().toLowerCase()
+  function choices(key: 'tools' | 'skills' | 'calls', names: string[], selected: string[], inherited: boolean) {
+    const items = [...new Set([...names, ...selected])].sort()
+    const label = (name: string) => {
+      const id = name.replace(/^media_run\//, '')
+      const title = key === 'skills' ? undefined : ({
+        web_search: 'webSearch', web_fetch: 'webFetch', search: 'webSearch', fetch: 'webFetch', image_gen: 'imageTool',
+        media_list: 'mediaList', media_config: 'mediaConfig', speech: 'speech', video_gen: 'videos', transcribe: 'transcribe',
+        env: 'environmentTool', read: 'readFile', glob: 'globFiles', grep: 'grepFiles',
+      } as Record<string,Key>)[id]
+      return title ? t(title) + ' · ' + name : name
     }
-  }, [])
-  const [skills, suggest] = useState(r.skills.join(', '))
+    const matches = items.filter(name => label(name).toLowerCase().includes(query))
+    if (query && !matches.length) return null
+    const max = key === 'skills' ? limits.references : limits[key]
+    return <details className="oc-options" open={!!query || key === 'calls' || selected.some(id => !names.includes(id))}>
+      <summary>{t(key)} · {selected.filter(id => names.includes(id)).length}/{names.length} {inherited && t('inheritTools')}</summary>
+      <div className="oc-choices">
+        {!matches.length && <small>{t('empty')}</small>}
+        {matches.map(id => {
+          const checked = selected.includes(id)
+          const missing = !names.includes(id)
+          return <label key={id} data-unavailable={missing} title={id}>
+            <input type="checkbox" checked={checked} disabled={!checked && (missing || selected.length >= max)}
+              onChange={() => {
+                const next = checked ? selected.filter(x => x !== id) : [...selected, id]
+                if (key === 'tools') customize(true)
+                set({ ...r, [key]: next })
+              }}/>
+            <span>{label(id)} {missing && <small>· {t('unavailable')}</small>}</span>
+          </label>
+        })}
+      </div>
+      {!inherited && key !== 'skills' && <Button onClick={() => {
+        if (key === 'tools') customize(false)
+        if (key === 'calls') inheritCalls(true)
+        set({ ...r, [key]: key === 'tools' ? [] : undefined })
+      }}>{t('inheritTools')}</Button>}
+    </details>
+  }
+  const missingTools = custom && !r.tools.some(name => tools.includes(name))
   const store = directory.catalogState
   const catalog = useSyncExternalStore(fn => store.subscribe(fn), () => store.getSnapshot())
   const providers = catalog.value?.groups ?? []
   const provider = r.route?.provider
   const models = providers.find(p => p.id === provider)?.models ?? []
   const selected = models.find(m => m.id === r.route?.model)
-  const efforts = selected?.reasoning?.efforts ?? []
-  const level = r.route?.reasoningEffort
-  const staleLevel = !!level && !efforts.some(e => e.id === level)
   const [rate, update] = useState<{ provider: string; model: string; quote?: Quote }>()
   const quote = rate && rate.provider === provider && rate.model === selected?.id ? rate.quote : undefined
   const [error, fail] = useState(false)
@@ -1133,90 +1145,13 @@ function RoleForm({ t, value, board, save, directory }: Form & Pick<Props, 'dire
   }, [provider, selected?.id])
   return (
     <>
-      {linked ? <>
         <strong>{r.name} · {r.route ? [r.route.provider, r.route.model, r.route.reasoningEffort].filter(Boolean).join(' / ') : t('host')}</strong>
         <small>{t('synced')}</small>
-        {!!legacy.length && <label>{t('copyLimits')}
-          <select value="" onChange={event=>{
-            const old = legacy.find(x=>x.id===event.currentTarget.value)
-            if (!old) return
-            const { review, parallel, steps, tokens, cost } = old
-            set({...r, review, parallel, steps, tokens, cost})
-            allow(old.tools.join(', '))
-            suggest(old.skills.join(', '))
-          }}>
-            <option value="">—</option>
-            {legacy.map(x=><option value={x.id} key={x.id}>{roleTitle(x,t)}</option>)}
-          </select>
-        </label>}
+
         <label>
           <input type="checkbox" checked={!!r.allowPool} onChange={e=>set({...r,allowPool:e.target.checked || undefined})}/>
           {t('allowPool')}
         </label>
-      </> : <>
-      <label>
-        {t('roleName')}
-        <input value={r.name} maxLength={limits.title} onChange={(e) => set({ ...r, name: e.target.value })} />
-      </label>
-      <label>
-        {t('roleInfo')}
-        <textarea
-          rows={3}
-          maxLength={2000}
-          value={r.instruction}
-          onChange={(e) => set({ ...r, instruction: e.target.value })}
-        />
-      </label>
-      <label>
-        {t('route')} <small>{t('roleHint')}</small>
-        <select
-          value={provider ?? ''}
-          onChange={(e) => set({ ...r, route: e.target.value ? { provider: e.target.value, model: '' } : undefined })}
-        >
-          <option value="">{t('host')}</option>
-          {provider && !providers.some((p) => p.id === provider) && (
-            <option disabled value={provider}>
-              {provider}
-            </option>
-          )}
-          {providers.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      {r.route && (
-        <>
-          <label>
-            {t('model')}
-            <select
-              value={r.route.model}
-              onChange={(e) => set({ ...r, route: { provider: provider!, model: e.target.value } })}
-            >
-              <option value="">—</option>
-              {r.route.model && !selected && (
-                <option disabled value={r.route.model}>
-                  {r.route.model}
-                </option>
-              )}
-              {models.map((m) => (
-                <option key={m.id} value={m.id}>{m.name || m.id}</option>
-              ))}
-            </select>
-          </label>
-          {(efforts.length > 0 || staleLevel) && <label>
-            {t('effort')}
-            <select value={level ?? ''}
-              onChange={(e) => set({ ...r, route: { ...r.route!, reasoningEffort: e.target.value || undefined } })}>
-              <option value="">{t('host')}</option>
-              {staleLevel && <option disabled value={level}>{level}</option>}
-              {efforts.map(e => <option key={e.id} value={e.id}>{e.name || e.id}</option>)}
-            </select>
-          </label>}
-        </>
-      )}
-      </>}
       {quote && (
         <small>
           {t('rate')} ${Number(quote.input.toPrecision(5))} / ${Number(quote.output.toPrecision(5))}
@@ -1225,39 +1160,27 @@ function RoleForm({ t, value, board, save, directory }: Form & Pick<Props, 'dire
       )}
       {error && <p role="alert">{t('routeError')}</p>}
       <label>
-        <input
-          type="checkbox"
-          checked={r.review}
-          onChange={(e) => {
-            allow('')
-            set({ ...r, review: e.target.checked })
-          }}
-        />
+        <input type="checkbox" checked={r.review} onChange={e => {
+          const other = previousMode.current
+          previousMode.current = { custom, tools: r.tools }
+          customize(other?.custom ?? false)
+          set({ ...r, review: e.target.checked, tools: other?.tools ?? [] })
+        }}/>
         {t('readOnly')}
       </label>
-      <label>
-        {t('tools')}
-        <input value={tools} onChange={(e) => allow(e.target.value)} />
-      </label>
-      <p>{t('toolHint')}</p>
-      <details>
-        <summary>{t('tools')}</summary>
-        {(r.review ? reviewTools : board.tools).join(', ')}
-      </details>
-      <label>
-        {t('skills')}
-        <input value={skills} onChange={(e) => suggest(e.target.value)} />
-        {skillOptions.length > 0 && (
-          <select value="" onChange={(e) => suggest([...new Set([...split(skills), e.target.value])].join(', '))}>
-            <option value="">{t('add')}</option>
-            {skillOptions.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
-        )}
-      </label>
+      <small>{t('toolHint')}</small>
+      <div className="oc-tool-search">
+        <input type="search" aria-label={t('findTool')} placeholder={t('findTool')} value={search} onChange={e => filter(e.target.value)}/>
+        <Button onClick={() => refresh(retry + 1)}>{t('refresh')}</Button>
+      </div>
+      {failed && <small role="alert">{t('unavailable')}</small>}
+      {!options && !failed && <small role="status">{t('loading')}</small>}
+      {options && <>
+        {choices('tools', tools, custom ? r.tools : tools, !custom)}
+        {missingTools && <small role="alert">{t('needTool')}</small>}
+        {!r.review && choices('calls', calls, active, r.calls === undefined)}
+        {!r.review && choices('skills', skills, r.skills, false)}
+      </>}
       <div className="oc-limits">
         {(['parallel', 'steps', 'tokens', 'cost'] as const).map((k) => (
           <label key={k}>
@@ -1276,8 +1199,8 @@ function RoleForm({ t, value, board, save, directory }: Form & Pick<Props, 'dire
       <p>{t('cap')}</p>
       <Button
         primary
-        disabled={!r.name.trim() || (!linked && !!r.route && (!selected || staleLevel))}
-        onClick={() => save(linked ? 'profile' : 'role', { previous: original, value: { ...r, tools: split(tools), skills: split(skills) } })}
+        disabled={custom && (!r.tools.length || !options)}
+        onClick={() => save('profile', { previous: original, value: { ...r, calls: r.calls ?? (custom && !r.review ? active : undefined) } })}
       >
         {t('save')}
       </Button>
