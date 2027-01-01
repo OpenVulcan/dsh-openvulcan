@@ -11,4 +11,13 @@ assert.equal(root.version, manifest.version, 'Root package version must match th
 // DSH 的用户补丁同时校验条目 ID 和加载名，不能随 npm 安装名更改。
 export const primaryName = manifest.name
 export const runtimeName = '@openvulcan/' + primaryName
+assert.notEqual(root.private, true, 'The repository root must be an installable DSH bundle')
+assert.equal(root.engines.dsh, manifest.engines.dsh)
+assert.equal(new URL(root.dsh.bundle.patch, new URL('../', import.meta.url)).href,
+  new URL(manifest.dsh.bundle.patch, new URL('../packages/openvulcan/', import.meta.url)).href)
+// Test archives embed their own runtime and need no corresponding npm release.
+// 本地测试包内置运行模块，无需先发布同版本的 npm 包。
+if (!root.version.includes('-')) {
+  assert.equal(root.dependencies[runtimeName], root.version, 'Pin the GitHub bundle to the same runtime release')
+}
 export const archive = ({ name, version }) => name.replace(/^@/, '').replace('/', '-') + '-' + version + '.tgz'

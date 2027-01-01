@@ -113,13 +113,15 @@ try {
   await cp(stage, bundle + '/' + inner, { recursive: true })
   const files = ['cordis.patch.yml', 'README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'icons', 'locale']
   for (const file of files) await cp(stage + '/' + file, bundle + '/' + file, { recursive: true })
+  await copyFile('index.js', bundle + '/index.js')
   const { main, exports, ...base } = manifest
   const primary = await pack(bundle, {
-    ...base, name: primaryName, files, dsh: { bundle: manifest.dsh.bundle },
+    ...base, name: primaryName, main: './index.js', files: [...files, 'index.js'], dsh: { bundle: manifest.dsh.bundle },
     dependencies: { ...manifest.dependencies, [runtimeName]: manifest.version },
     bundledDependencies: [runtimeName],
   })
   const packed = new Set(primary.files.map(file => file.path))
+  assert(packed.has('index.js'), 'Missing primary entry point')
   for (const file of compat.files) assert(packed.has(inner + '/' + file.path), 'Missing bundled file: ' + file.path)
   const pair = [primary, compat].map(({ name, version, filename, integrity }) => ({ name, version, filename, integrity, dubias: dubias.commit }))
   await writeFile(output + '/dsh-pair.json', JSON.stringify(pair, null, 2) + '\n')

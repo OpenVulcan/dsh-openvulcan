@@ -12,7 +12,7 @@ export async function checkPackages({ cli, web, home, browser, button, modelButt
   const installed = name => JSON.parse(readFileSync(path.join(profile, 'node_modules', name, 'package.json')))
   const add = (name, version = manifest.version) => {
     const file = path.resolve('dist', archive({ name, version }))
-    const spec = name === primaryName ? name : name + '@' + version
+    const spec = name + '@' + version
     const source = process.env.OV_PUBLIC_PACKAGES === '1' ? spec : 'file:' + file.replaceAll('\\', '/')
     cli('plugin', '--profile', 'web', 'add', source)
     assert.equal(installed(name).version, version)
@@ -62,9 +62,30 @@ export async function checkPackages({ cli, web, home, browser, button, modelButt
   remove(runtimeName)
   active()
   assert(!cli('web', '--dump-config').includes(runtimeName))
-  // Reinstall by the bare name with only the original user patch remaining.
+  // No direct runtime dependency may mask an incomplete GitHub bundle.
+  // 移除显式安装的兼容包后，再验证 GitHub 入口能独立加载。
+  if (process.env.OV_GIT_SOURCE) {
+    cli('plugin', '--profile', 'web', 'add', process.env.OV_GIT_SOURCE)
+    const root = installed(primaryName)
+    assert.equal(root.version, manifest.version)
+    const dir = path.join(profile, 'node_modules', primaryName)
+    const resolve = createRequire(path.join(dir, 'package.json')).resolve
+    assert.equal(resolve(primaryName, { paths: [profile] }), path.join(dir, root.main))
+    const runtime = resolve(runtimeName + '/package.json')
+    assert.equal(JSON.parse(readFileSync(runtime)).version, root.version)
+    assert.deepEqual(parse(readFileSync(path.join(dir, root.dsh.bundle.patch), 'utf8')),
+      parse(readFileSync(path.join(path.dirname(runtime), 'cordis.patch.yml'), 'utf8')))
+    await verify(primaryName)
+    remove(primaryName)
+    active()
+    console.log('Git bundle verified:', root.version)
+  }
+  // Check the documented bare name too. pnpm may select an older release.
   // 只保留旧版用户补丁，再单独安装短包。
-  add(primaryName)
+  if (process.env.OV_PUBLIC_PACKAGES === '1') {
+    cli('plugin', '--profile', 'web', 'add', primaryName)
+    console.log('Bare npm install:', installed(primaryName).version)
+  } else add(primaryName)
   await verify(primaryName)
   remove(primaryName)
   active()

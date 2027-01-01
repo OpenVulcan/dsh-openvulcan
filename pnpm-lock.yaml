@@ -162,9 +162,16 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+overrides:
+  '@openvulcan/dsh-openvulcan': link:packages/openvulcan
+
 importers:
 
   .:
+    dependencies:
+      '@openvulcan/dsh-openvulcan':
+        specifier: link:packages/openvulcan
+        version: link:packages/openvulcan
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: 4.3.0

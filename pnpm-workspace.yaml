@@ -1,5 +1,9 @@
 packages:
   - packages/openvulcan
+# Local builds must not need the next release to already exist on npm.
+# 工作区直接使用本地实现，不要求待发布的版本已存在于 npm。
+overrides:
+  '@openvulcan/dsh-openvulcan': link:packages/openvulcan
 allowBuilds:
   esbuild: true
   protobufjs: false
