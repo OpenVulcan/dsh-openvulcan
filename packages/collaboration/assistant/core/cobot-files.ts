@@ -61,11 +61,17 @@ export function attachReplyFiles(message: { text: string; summary?: string }, ro
   const files = new Map<string, string>()
   let unavailable = false
   for (const match of text.matchAll(/\]\(\s*(?:<([^<>\n]+)>|([^)\n]+))\)/gu)) {
-    const raw = (match[1] ?? match[2]).split('#')[0].replace(/:\d+(?::\d+|-\d+)?$/u, '')
-    if (!raw || (!isAbsolute(raw) && /^[a-z][\w+.-]*:/iu.test(raw))) continue
+    const destination = match[1] ?? match[2]
+    const hash = destination.indexOf('#')
+    const raw = hash < 0 ? destination.replace(/:\d+(?::\d+|-\d+)?$/u, '') : destination.slice(0, hash)
+    if (!raw || raw.includes('?')) continue
     try {
-      const path = decodeURIComponent(raw)
-      if (files.has(path)) continue
+      // Keep the host's decoded Markdown key, but resolve /D:/... as a Windows drive path.
+      // 回调键沿用宿主解码后的原文，只有 Windows 文件校验去掉盘符前的斜杠。
+      const key = decodeURIComponent(raw)
+      if (files.has(key) || /[\x00-\x1f\x7f]/u.test(key) ||
+          (!isAbsolute(key) && /^[a-z][\w+.-]*:/iu.test(key))) continue
+      const path = process.platform === 'win32' && /^\/[a-z]:[\\/]/iu.test(key) ? key.slice(1) : key
       if (files.size >= limit) {
         unavailable = true
         break
@@ -77,7 +83,7 @@ export function attachReplyFiles(message: { text: string; summary?: string }, ro
       check(!hidden.test(relative) && !inside(stateDir, full) && projectPath({ root }, relative) === full, 'file_unavailable')
       const info = lstatSync(full)
       check(info.isFile() && info.nlink === 1, 'file_unavailable')
-      files.set(path, full)
+      files.set(key, full)
     } catch {
       // Keep the rest of the reply usable even when a file is no longer accessible.
       unavailable = true

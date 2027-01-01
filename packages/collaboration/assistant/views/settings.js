@@ -228,6 +228,7 @@ export function createHub(ui) {
       h('div', { className: 'ov-bot-pref-box' },
         h(Toggle, { name: 'cobotEnabled', label: t('cobotTitle'), hint: t(cobotEnabled ? 'assistantSummary' : 'cobotOffHint'),
           checked: cobotEnabled, disabled, onChange: value => value ? enable(true) : ask(true) }),
+        !ui.memoryOnly && h(ui.WindowPreferences),
         confirm && cobotEnabled && h('div', { className: 'ov-bot-confirm-off' },
           h('p', { role: 'alert' }, t('cobotEnabledHint')),
           h('button', { type: 'button', 'data-memory': 'cancel-disable-cobot', disabled, onClick: () => ask(false) }, t('cancel')),

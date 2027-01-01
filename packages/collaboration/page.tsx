@@ -5,7 +5,7 @@ import type { GroupForm } from '../project-groups/store.ts'
 import { initialLayout } from '../project-groups/layout.ts'
 import {
   attention,
-  emptyRole,
+  botRole, canAssign, isBotRole,
   endpoint,
   limits,
   reviewTools,
@@ -90,7 +90,7 @@ const split = (text: string) =>
     .split(/[,，]/)
     .map((v) => v.trim())
     .filter(Boolean)
-const tabs = ['bots', 'tasks', 'roles', 'memory', 'follow'] as const
+const tabs = ['execution', 'workflows', 'tasks', 'memory', 'follow'] as const
 const filters = ['all', 'pending', 'live', 'later', 'finished', 'archived'] as const
 type Filter = (typeof filters)[number]
 function matches(j: Job, f: Filter) {
@@ -103,7 +103,7 @@ function matches(j: Job, f: Filter) {
 }
 type Modal =
   | { kind: 'job'; job?: Job; edit?: boolean; roleId?: string; patch?: string }
-  | { kind: 'role'; role?: Role; bot?: boolean }
+  | { kind: 'role'; role: Role }
   | { kind: 'note'; job?: Job; note?: Note; skill: boolean }
   | { kind: 'preview'; job: Job; preview: Preview }
   | { kind: 'continue'; job: Job; label: 'continue' }
@@ -176,8 +176,9 @@ export function CollaborationPage(props: Props) {
   )
 }
 
-export function Workflows({t, directory, form, sessions, open, back}: Props & {back(): void}) {
-  const [tab, setTab] = useState<(typeof tabs)[number]>('bots')
+export function Workflows({t, directory, form, sessions, open, back, scope}: Props & {back(): void; scope?: {id: string; group: boolean}}) {
+  const [tab, setTab] = useState<(typeof tabs)[number]>(scope ? scope.group ? 'workflows' : 'execution' : 'tasks')
+  const [executor, filterBot] = useState(scope && !scope.group ? botRole(scope.id) : '')
   const [roomId, selectRoom] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
   const [board, set] = useState<View>()
@@ -200,14 +201,22 @@ export function Workflows({t, directory, form, sessions, open, back}: Props & {b
     () => form.getSnapshot()
   )
   const groups = (settings.value?.projectGroupLayout ?? initialLayout).groups.filter((g) => g.name)
+  const bot = scope && !scope.group ? board?.roles.find(r => r.id === botRole(scope.id)) : undefined
+  const legacy = board?.roles.filter(r => !isBotRole(r.id)) ?? []
+  const names = new Map(board?.roles.map(r => [r.id, roleTitle(r, t)]))
+  for (const j of board?.jobs ?? []) if (j.roleId && !names.has(j.roleId)) names.set(j.roleId, j.policy?.name ?? j.roleId)
   const selected = groups.find((g) => g.id === group)
   const spaces = board?.spaces.filter((s) => !selected || selected.projects.includes(s.id)) ?? []
   const w = spaces.find((s) => s.id === workspace) ?? spaces[0]
   const title = (id: string) => sessions.list.getSnapshot().byId[id]?.title || id
   const name = (id: string) => board?.spaces.find((s) => s.id === id)?.title ?? id
+  const activeRoom = board?.bots?.rooms.find(r => r.id === roomId)
+  const groupRooms = scope?.group ? new Set(board?.bots?.rooms.filter(r => r.crewId === scope.id).map(r => r.id)) : undefined
   const rows =
     board?.jobs.filter(
       (j) =>
+        (!groupRooms || (!!j.room && groupRooms.has(j.room))) &&
+        (!executor || j.roleId === executor) &&
         (!workspace || workspace === j.workspace) &&
         (!selected || selected.projects.includes(j.workspace)) &&
         (j.title + ' ' + j.brief + ' ' + name(j.workspace)).toLowerCase().includes(text.toLowerCase().trim())
@@ -230,7 +239,7 @@ export function Workflows({t, directory, form, sessions, open, back}: Props & {b
       if (n === seq.current) explain(e)
     }
   }
-  const inFlight = tab === 'bots' && board?.bots?.rooms.some((r) => r.active?.state === 'running')
+  const inFlight = tab === 'workflows' && board?.bots?.rooms.some((r) => r.active?.state === 'running')
   useEffect(() => {
     if (modal) return
     void refresh()
@@ -268,11 +277,13 @@ export function Workflows({t, directory, form, sessions, open, back}: Props & {b
         dialog(undefined)
         if (action === 'link' || action === 'create') {
           setTab('tasks')
+          if (body.roleId !== executor) filterBot('')
           setFilter('all')
           select('')
           choose('')
           search('')
         }
+        if (action === 'profile') back()
         if (action === 'repo') configure('')
         if (action === 'team' && (body.op === 'create' || body.op === 'adopt')) selectRoom(next.bots!.rooms[0]!.id)
         return true
@@ -314,7 +325,7 @@ export function Workflows({t, directory, form, sessions, open, back}: Props & {b
           <Button
             onClick={() => {
               selectRoom(j.room!)
-              setTab('bots')
+              setTab('workflows')
             }}
           >
             {t('openChat')}
@@ -343,7 +354,7 @@ export function Workflows({t, directory, form, sessions, open, back}: Props & {b
                           {(role.review || !!role.tools.length) && <p>{t('standard')}</p>}
                           {j.isolated && <p>{t('isolated')}</p>}
                         </>,
-                        { ...stamp(j), action: 'queue' }
+                        { ...stamp(j), action: 'queue', previous: role }
                       )
                     }
                   >
@@ -547,14 +558,14 @@ export function Workflows({t, directory, form, sessions, open, back}: Props & {b
     <section className="ou-page oc" data-ov-collaboration="" aria-busy={busy}>
       <style>{shared + css}</style>
       <SettingsTabs label={t('title')} actions={<><button onClick={refresh}>{t('refresh')}</button><button onClick={back}>{t('backSettings')}</button></>}>
-        {tabs.filter(k=>k!=='memory'||board?.memoryInstalled).map((k) => (
+        {tabs.filter(k=>(!scope || (k!=='memory' && k!=='follow')) && (k!=='execution'||(scope && !scope.group)) && (k!=='memory'||board?.memoryInstalled)).map((k) => (
           <button
             key={k}
             className="vk-dir-row"
             aria-current={tab === k ? 'page' : undefined}
             onClick={() => setTab(k)}
           >
-            {t(k)}
+            {k === 'workflows' && scope ? t('orchestrate') : t(k)}
           </button>
         ))}
       </SettingsTabs>
@@ -569,11 +580,15 @@ export function Workflows({t, directory, form, sessions, open, back}: Props & {b
       )}
       {board && (
         <fieldset disabled={busy}>
-          {tab === 'bots' && (
+          {tab === 'execution' && (bot ?
+            <section className="oc-box oc-stack oc-profile">
+              <RoleForm key={bot.id} value={bot} {...{t, directory, board, save}} />
+            </section> : <p role="status">{t('rosterUnavailable')}</p>)}
+          {tab === 'workflows' && (
             <Rooms
               {...{ board, t, roomId, selectRoom, title }}
               roleName={(r) => roleTitle(r, t)}
-              add={() => dialog({ kind: 'role', bot: true })}
+              crewId={activeRoom && activeRoom.crewId !== scope?.id ? undefined : scope?.id}
               command={async (body) => !!(await save('team', body))}
               summary={async (body) => {
                 try {
@@ -588,6 +603,7 @@ export function Workflows({t, directory, form, sessions, open, back}: Props & {b
                 select('')
                 choose('')
                 search('')
+                filterBot('')
                 expand(id)
               }}
               confirm={(label, detail, body) => confirm(label, detail, { ...body, action: 'team' })}
@@ -620,10 +636,16 @@ export function Workflows({t, directory, form, sessions, open, back}: Props & {b
                   </select>
                 )}
                 {place}
+                <select aria-label={t('allBots')} value={executor} onChange={e=>filterBot(e.target.value)}>
+                  <option value="">{t('allBots')}</option>
+                  {[...names].map(([id, label])=><option key={id} value={id}>{label}</option>)}
+                </select>
                 <span className="ou-push" />
-                <Button primary disabled={!w} onClick={() => dialog({ kind: 'job' })}>
-                  ＋ {t('newTask')}
-                </Button>
+                {!scope?.group && (
+                  <Button primary disabled={!w} onClick={() => dialog({ kind: 'job', roleId: executor || undefined })}>
+                    ＋ {t('newTask')}
+                  </Button>
+                )}
               </div>
               <div className="ou-tabs">
                 {filters.map((f) => (
@@ -635,19 +657,9 @@ export function Workflows({t, directory, form, sessions, open, back}: Props & {b
               <section className="ou-box">
                 {selectedRows.length ? selectedRows.map(card) : <p className="oc-empty">{t('empty')}</p>}
               </section>
-            </>
-          )}
-          {tab === 'roles' && (
-            <>
-              <div className="ou-line">
-                <p>{t('cap')}</p>
-                <span className="ou-push" />
-                <Button primary onClick={() => dialog({ kind: 'role' })}>
-                  ＋ {t('newRole')}
-                </Button>
-              </div>
-              <section className="ou-box">
-                {board.roles.map((r) => (
+              {!scope && !!legacy.length && <details className="oc-box">
+                <summary>{t('previousRoles')} · {legacy.length}</summary>
+                {legacy.map((r) => (
                   <article key={r.id} className="ou-line ou-inset">
                     <div className="oc-title">
                       {roleTitle(r, t)}
@@ -665,7 +677,7 @@ export function Workflows({t, directory, form, sessions, open, back}: Props & {b
                     </Button>
                   </article>
                 ))}
-              </section>
+              </details>}
             </>
           )}
           {tab === 'memory' && board.memoryInstalled && (
@@ -785,9 +797,7 @@ export function Workflows({t, directory, form, sessions, open, back}: Props & {b
                   ? 'handoff'
                   : 'newTask'
               : modal.kind === 'role'
-                ? modal.bot
-                  ? 'makeBot'
-                  : 'role'
+                ? 'previousRoles'
                 : modal.kind === 'note'
                   ? modal.skill
                     ? 'skill'
@@ -801,7 +811,7 @@ export function Workflows({t, directory, form, sessions, open, back}: Props & {b
           <fieldset disabled={busy}>
             {message}
             {modal.kind === 'job' && <JobForm {...modal} t={t} board={board} initial={w} title={title} save={save} />}
-            {modal.kind === 'role' && <RoleForm directory={directory} bot={modal.bot} t={t} value={modal.role} save={save} board={board} />}
+            {modal.kind === 'role' && <RoleForm directory={directory} t={t} value={modal.role} save={save} board={board} />}
             {modal.kind === 'note' && <NoteForm board={board!} t={t} {...modal} save={save} />}
             {modal.kind === 'continue' && (
               <>
@@ -900,7 +910,8 @@ function JobForm({
   const [brief, write] = useState(
     patch ? patch : [job?.brief, !edit && job?.result].filter(Boolean).join('\n\n').slice(0, limits.brief)
   )
-  const [role, select] = useState(roleId ?? job?.roleId ?? board.roles[0]?.id ?? '')
+  const [role, select] = useState(roleId ?? job?.roleId ?? board.roles.find(r =>
+    initial && canAssign(board, r.id, initial.id, initial.root))?.id ?? '')
   const [session, bind] = useState('')
   const [busy, wait] = useState(false)
   const [failed, error] = useState(false)
@@ -908,6 +919,8 @@ function JobForm({
   const [owner, assign] = useState('')
   const [isolated, isolate] = useState(edit ? !!job?.isolated : false)
   const w = board.spaces.find((s) => s.id === space)
+  const room = edit && job?.room ? board.bots?.rooms.find(r=>r.id===job.room) : undefined
+  const allowed = (id: string) => !!w && canAssign(board, id, w.id, w.root) && (!room || room.workers.includes(id))
   const body = w && { ...at(w), owner, roleId: role, brief, title: name, isolated, depends: deps }
   async function read() {
     if (!body) return
@@ -1011,13 +1024,15 @@ function JobForm({
       <label>
         {t('role')}
         <select value={role} onChange={(e) => select(e.target.value)}>
+          {!board.roles.some(r=>r.id===role) && <option value={role} disabled>{t('noRole')}</option>}
           {board.roles.map((r) => (
-            <option key={r.id} value={r.id}>
+            <option key={r.id} value={r.id} disabled={!allowed(r.id)}>
               {roleTitle(r, t)}
             </option>
           ))}
         </select>
       </label>
+      {!allowed(role) && <small>{t('rosterUnavailable')}</small>}
       {(board.worktrees || isolated) && (
         <label>
           <input type="checkbox" checked={isolated} onChange={(e) => isolate(e.target.checked)} />
@@ -1059,7 +1074,7 @@ function JobForm({
           brief.length > limits.brief ||
           !name.trim() ||
           !brief.trim() ||
-          !board.roles.some((r) => r.id === role)
+          !allowed(role) || !board.roles.some((r) => r.id === role)
         }
         onClick={() =>
           save(edit ? 'revise' : 'create', { ...body, ...(edit && job ? stamp(job) : { parent: job?.id }) })
@@ -1071,9 +1086,12 @@ function JobForm({
   )
 }
 
-function RoleForm({ t, value, board, save, bot, directory }: Form & Pick<Props, 'directory'> & { value?: Role; bot?: boolean }) {
-  const [r, set] = useState(value ?? emptyRole)
+function RoleForm({ t, value, board, save, directory }: Form & Pick<Props, 'directory'> & { value: Role }) {
+  const linked = isBotRole(value.id)
+  const [original] = useState(value)
+  const [r, set] = useState(original)
   const [tools, allow] = useState(r.tools.join(', '))
+  const legacy = board.roles.filter(x=>!isBotRole(x.id))
   const [skillOptions, loadSkills] = useState<string[]>([])
   useEffect(() => {
     let live = true
@@ -1115,6 +1133,27 @@ function RoleForm({ t, value, board, save, bot, directory }: Form & Pick<Props, 
   }, [provider, selected?.id])
   return (
     <>
+      {linked ? <>
+        <strong>{r.name} · {r.route ? [r.route.provider, r.route.model, r.route.reasoningEffort].filter(Boolean).join(' / ') : t('host')}</strong>
+        <small>{t('synced')}</small>
+        {!!legacy.length && <label>{t('copyLimits')}
+          <select value="" onChange={event=>{
+            const old = legacy.find(x=>x.id===event.currentTarget.value)
+            if (!old) return
+            const { review, parallel, steps, tokens, cost } = old
+            set({...r, review, parallel, steps, tokens, cost})
+            allow(old.tools.join(', '))
+            suggest(old.skills.join(', '))
+          }}>
+            <option value="">—</option>
+            {legacy.map(x=><option value={x.id} key={x.id}>{roleTitle(x,t)}</option>)}
+          </select>
+        </label>}
+        <label>
+          <input type="checkbox" checked={!!r.allowPool} onChange={e=>set({...r,allowPool:e.target.checked || undefined})}/>
+          {t('allowPool')}
+        </label>
+      </> : <>
       <label>
         {t('roleName')}
         <input value={r.name} maxLength={limits.title} onChange={(e) => set({ ...r, name: e.target.value })} />
@@ -1177,6 +1216,7 @@ function RoleForm({ t, value, board, save, bot, directory }: Form & Pick<Props, 
           </label>}
         </>
       )}
+      </>}
       {quote && (
         <small>
           {t('rate')} ${Number(quote.input.toPrecision(5))} / ${Number(quote.output.toPrecision(5))}
@@ -1236,8 +1276,8 @@ function RoleForm({ t, value, board, save, bot, directory }: Form & Pick<Props, 
       <p>{t('cap')}</p>
       <Button
         primary
-        disabled={!r.name.trim() || (!!bot && !r.route) || (!!r.route && (!selected || staleLevel))}
-        onClick={() => save('role', { previous: value, value: { ...r, tools: split(tools), skills: split(skills) } })}
+        disabled={!r.name.trim() || (!linked && !!r.route && (!selected || staleLevel))}
+        onClick={() => save(linked ? 'profile' : 'role', { previous: original, value: { ...r, tools: split(tools), skills: split(skills) } })}
       >
         {t('save')}
       </Button>

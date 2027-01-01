@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { attachReplyFiles } from '../packages/collaboration/assistant/core/cobot-files.ts'
 import * as sdk from '@deepseek-ai/dsh-llm'
 import { hostModel } from '../packages/collaboration/assistant/core/model.ts'
 import assert from 'node:assert/strict'
@@ -14,14 +18,27 @@ test('Bots persists placement but starts hidden with no conversation preview', (
   ui.open()
   ui.open()
   assert.equal(changes,1)
-  ui.minimize()
+  ui.close()
   assert.equal(ui.get().mode,'mini')
   unsubscribe()
-  const geometry = { top:true, box:{left:10,top:48,width:854,height:600},mini:{left:true,top:210} }
+  const geometry = { top:true, hideOnClose:false, box:{left:10,top:48,width:854,height:600},mini:{left:true,top:210} }
   ui.set({...geometry,unread:true,maximized:true})
   assert.deepEqual(JSON.parse(saved), geometry)
   assert.deepEqual(windowState(device).get(),{...geometry,mode:'hidden',unread:false,maximized:false})
   assert.equal(changes,2)
+  ui.set({ hideOnClose:true, status:'running', count:3 })
+  const restored = windowState(device)
+  assert.equal(restored.get().status,undefined)
+  restored.open()
+  restored.close()
+  assert.equal(restored.get().mode,'hidden')
+  restored.open()
+  restored.minimize()
+  assert.equal(restored.get().mode,'mini')
+  restored.hide()
+  assert.equal(restored.get().mode,'hidden')
+  saved = '{"hideOnClose":"true"}'
+  assert.equal(windowState(device).get().hideOnClose,false)
   saved = '{'
   assert.equal(windowState(device).get().top,false)
   const blocked = windowState(() => { throw Error('no storage') })
@@ -51,6 +68,28 @@ test('Bots drag, resize and mini snap preserve the viewport and avoid shell bars
     assert.equal(frames.at(-1).opacity,0)
     assert(!/NaN|Infinity/.test(JSON.stringify(frames)))
   }
+})
+
+test('minimized Bots ranks delegated tasks, pending replies and the selected room without message content', () => {
+  const data = {enabled:true, nickname:'Owner', preview:{text:'private preview',at:6}, crew:{recent:[
+    {room:'editor',bots:[{name:'Editor'}],running:false,at:2,text:'private message',taskState:'resuming',activeCount:2},
+    {room:'team',group:{name:'Team',members:['editor']},bots:[{name:'Editor'}],running:true,at:4},
+  ]}}
+  const active = dockStatus(data,false,'editor')
+  assert.equal(active.count,3)
+  assert.equal(active.rows[0].name,'Editor')
+  assert.equal(active.rows[0].status,'running')
+  assert.equal(active.rows[0].taskState,'resuming')
+  assert.equal(active.rows[1].name,'Team')
+  assert.equal(active.rows[1].at,undefined)
+  assert.equal(active.rows[0].at,2)
+  assert(!JSON.stringify(active).includes('private'))
+  data.crew.recent[1].attentionCount = 1
+  const waiting = dockStatus(data,true,'editor')
+  assert.equal(waiting.status,'waiting')
+  assert.equal(waiting.count,1)
+  assert.equal(waiting.rows[0].room,'team')
+  assert.equal(dockStatus({...data,enabled:false},true).rows.length,0)
 })
 
 test('mini status prioritizes pending approvals and failures over ordinary background work', () => {
@@ -104,4 +143,25 @@ test('memory inference projects a single reported sample with separate timing an
   assert.equal(row.read,5)
   assert(row.latency>=0 && row.estimatedContext>0)
   assert(!JSON.stringify(row).includes('private'))
+})
+
+test('Bot Markdown keeps original delegate keys for drive paths and refuses links outside granted workspaces', t=>{
+  const root = mkdtempSync(join(tmpdir(),'ov-files-'))
+  t.after(()=>rmSync(root,{recursive:true,force:true}))
+  const path = join(root,'review file.ts')
+  writeFileSync(path,'ok')
+  const key = (process.platform==='win32'?'/':'') + path.replaceAll('\\','/')
+  const encoded = key.replaceAll(' ', '%20')
+  const message = {
+    text:'[line](<'+encoded+'#L20-L24>) [column](<'+encoded+':20:3>) [same](<'+encoded+'#L42>)',
+  }
+  attachReplyFiles(message,[root,join(root,'other')],join(root,'private'))
+  assert.deepEqual(message.replyFiles,{paths:[[key,path]],unavailable:false})
+  const denied={...message,replyFiles:undefined}
+  attachReplyFiles(denied,[join(root,'other')],join(root,'private'))
+  assert.deepEqual(denied.replyFiles,{paths:[],unavailable:true})
+  const mixed={text:message.text+' [blocked](<'+encoded.replace('review%20file.ts','.env')+'>) [url](https://example.org)',replyFiles:undefined}
+  writeFileSync(join(root,'.env'),'fixture')
+  attachReplyFiles(mixed,[root],join(root,'private'))
+  assert.deepEqual(mixed.replyFiles,{paths:[[key,path]],unavailable:true})
 })

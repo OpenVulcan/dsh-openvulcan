@@ -484,7 +484,7 @@ globalThis.fetch = async (input, init) => {
           assert(!JSON.stringify(body.messages).includes('TEST_ACCESS_allowed'))
           assert(!JSON.stringify(body.messages).includes('ORDINARY_HISTORY_PROBE'))
         }
-        teamResult = 'Listed ' + phase + ' 0'
+        teamResult = 'Listed ' + phase + ' 0' + (phase === 'before' ? '\n\n[FILE_PROBE](missing.ts#L20-L32)' : '')
       } else if (phase) {
         assert(body.tools.some(t => t.function?.name === 'ovbot_sessions'))
         const reply = body.messages.at(-1)

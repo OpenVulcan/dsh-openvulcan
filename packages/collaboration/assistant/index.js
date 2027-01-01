@@ -16,6 +16,7 @@ export function createRuntime(ctx) {
   return { memory: runtime.memory, get memoryInstalled() { return runtime.memoryInstalled }, bots(child) {
     const bot = runtime.bots(child)
     registerActor(child, bot)
+    return bot.workflowDirectory
   } }
 }
 

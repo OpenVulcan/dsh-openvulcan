@@ -24,6 +24,7 @@ export type Target = { id: string; root: string }
 export type Preference = 'economy' | 'balanced' | 'quality'
 export type Channel = 'web' | 'feishu' | 'github'
 export type Room = {
+  crewId?: string
   grants: Partial<Record<Channel, string>>
   id: string
   title: string

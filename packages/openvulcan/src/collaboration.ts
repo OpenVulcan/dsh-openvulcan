@@ -52,12 +52,12 @@ export const inject = [
   'systemPrompt',
 ]
 export function apply(ctx: Context) {
-  ctx.openvulcanAssistantRuntime.bots(ctx)
+  const directoryOfBots = ctx.openvulcanAssistantRuntime.bots(ctx)
   exposeFeature(ctx)
   const controller = ctx.get('sessionController') as SessionController
   const directory = join(resolveDshHome(), 'openvulcan', 'collaboration')
   mkdirSync(directory, { recursive: true, mode: 0o700 })
-  const db = new Ledger(join(directory, digest(ctx.sessionPersistence.persistenceId ?? 'default') + '.sqlite'))
+  const db = new Ledger(join(directory, digest(ctx.sessionPersistence.persistenceId ?? 'default') + '.sqlite'), directoryOfBots)
   const registry = ctx.workspaceRegistry
   const access = ctx.get('remoteAccess') as
     | { allows(res: { kind: 'workspace' | 'session'; id: string }): boolean }
@@ -382,6 +382,8 @@ export function apply(ctx: Context) {
             JSON.stringify([
               db.revision,
               board.spaces,
+              board.directory,
+              board.memoryInstalled,
               board.worktrees,
               board.pricing,
               tools,

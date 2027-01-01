@@ -53,11 +53,8 @@ export function createChat({ ctx, visitSession, React, h, t, date, avatars, Mark
         enabled && h('button', { type: 'button', className: 'ov-bot-crew-tool', 'data-memory': 'chat-activity', 'aria-label': label,
           title: label, 'aria-haspopup': 'dialog', 'aria-expanded': !!activity, onClick: () => show(!activity) },
           icon('activity', 18), !!model.count && h('b', { 'data-badge': model.badge }, model.count)),
-        enabled
-          ? h('button', { type: 'button', className: 'ov-bot-crew-tool', 'data-memory': 'chat-info', title: t('crew.overview'),
-              'aria-label': t('crew.overview'), 'aria-expanded': details, onClick: () => setDetails(!details) }, crewIcon('pane'))
-          : h('button', { type: 'button', className: 'ov-bot-crew-tool', 'data-memory': 'chat-settings', title: t('assistantSettings'),
-              'aria-label': t('assistantSettings'), onClick: () => openHub('assistant') }, crewIcon('settings', 18))))
+        enabled && h('button', { type: 'button', className: 'ov-bot-crew-tool', 'data-memory': 'chat-info', title: t('crew.overview'),
+              'aria-label': t('crew.overview'), 'aria-expanded': details, onClick: () => setDetails(!details) }, crewIcon('pane'))))
   }
 
   function Welcome({ name, enabled, readOnly, fill, avatar, mood, grant }) {
@@ -1003,8 +1000,8 @@ export function createChat({ ctx, visitSession, React, h, t, date, avatars, Mark
     React.useLayoutEffect(() => {
       if (!focusPanel.current) return
       focusPanel.current = false
-      shell.current.querySelector(details ? '[data-memory=crew-close]' : '[data-memory=chat-info]')?.focus({ preventScroll: true })
-    }, [details])
+      shell.current.querySelector(details && !wide ? '[data-memory=crew-close]' : '[data-memory=chat-info]')?.focus({ preventScroll: true })
+    }, [details, wide])
     React.useEffect(() => {
       if (!top.current || !earlier) return
       // A page may contain only background events. Observe again for every
@@ -1163,7 +1160,7 @@ export function createChat({ ctx, visitSession, React, h, t, date, avatars, Mark
         openSource: task => openCrew('chat', task.room, { id: task.id, origin: task.origin }) }),
       data?.enabled && visible && h(Overview, { room: { id: 'cobot', name: title, role: t('crew.primary') },
         data, Automations, open, toggle: toggleRow, hidden: !details,
-        settings: () => openHub('assistant'), close: () => setDetails(false),
+        wide, close: () => setDetails(false),
         overview: taskOverview({ ...taskProps, showTasks: show }) }),
       data?.enabled && !data.readOnly && selected?.worktree && !selected.worktree.decision && !selected.worktree.cleaned &&
         h(Review, { key: selected.sessionId + selected.status, room: 'cobot', project: selected,

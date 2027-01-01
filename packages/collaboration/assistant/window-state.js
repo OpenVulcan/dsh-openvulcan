@@ -1,8 +1,8 @@
 const key = 'openvulcan.bots.window.v1'
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value))
 
-// Persist geometry only. Never restore a chat or a preview onto the desktop at startup.
-// 只保存几何位置。启动时不自动展示聊天或预览。
+// Persist window preferences only. Never restore a chat or a preview onto the desktop at startup.
+// 只保存窗口偏好。启动时不自动展示聊天或预览。
 export function windowState(storage) {
   const listeners = new Set()
   let saved
@@ -10,15 +10,16 @@ export function windowState(storage) {
   const box = saved?.box
   let state = {
     mode: 'hidden', maximized: false, unread: false, top: saved?.top === true,
+    hideOnClose: saved?.hideOnClose === true,
     box: box && [box.left,box.top,box.width,box.height].every(Number.isFinite) ? box : undefined,
     mini: Number.isFinite(saved?.mini?.top) ? { left: !!saved.mini.left, top: saved.mini.top } : undefined,
   }
   function set(changes) {
     if (Object.entries(changes).every(([k,v]) => state[k] === v)) return
     state = { ...state, ...changes }
-    if ('box' in changes || 'mini' in changes || 'top' in changes) {
-      const { top, box, mini } = state
-      try { storage().setItem(key, JSON.stringify({ top, box, mini })) } catch { /* Session only */ }
+    if ('box' in changes || 'mini' in changes || 'top' in changes || 'hideOnClose' in changes) {
+      const { top, box, mini, hideOnClose } = state
+      try { storage().setItem(key, JSON.stringify({ top, box, mini, hideOnClose })) } catch { /* Session only */ }
     }
     for (const notify of listeners) notify()
   }
@@ -26,6 +27,7 @@ export function windowState(storage) {
     get: () => state, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn) },
     set, open: () => set({ mode: 'full' }), hide: () => set({ mode: 'hidden' }),
     minimize: () => set({ mode: 'mini' }),
+    close: () => set({ mode: state.hideOnClose ? 'hidden' : 'mini' }),
   }
 }
 
@@ -56,17 +58,33 @@ export function miniBox(area, size, mini) {
     top: clamp(mini?.top ?? Infinity, area.top, area.top + area.height - size.height) }
 }
 
-export function dockStatus(data, unread) {
-  if (!data) return { status: 'connecting' }
-  if (!data.enabled) return { status: 'paused' }
-  const crew = data.crew?.recent?.filter(item => item.running) ?? []
-  const count = (data.activeCount ?? 0) + crew.length
-  const waiting = data.waitingCount || data.mood === 'waiting'
-  const failed = unread && (data.reply?.kind === 'replyFailed' || data.notification?.kind === 'failed')
-  const busy = count > 0 || ['working','thinking','speaking'].includes(data.mood)
-  const status = waiting ? 'waiting' : failed ? 'failed' : busy ? 'running' : unread ? 'unread' : 'idle'
-  return { status, busy: status === 'running', count: waiting ? data.waitingCount : count,
-    detail: waiting ? 'review' : failed ? 'check' : busy ? data.activity || 'working' : undefined }
+// Keep only names, approved status and navigation targets in the minimized view.
+// 小窗只展示助手身份和授权后的状态，不使用会话正文或任务内容。
+export function dockStatus(data, unread, selected) {
+  if (!data?.enabled) return { status: data ? 'paused' : 'connecting', rows: [] }
+  const waiting = data.waitingCount || Number(data.mood === 'waiting')
+  const last = [data.reply, data.notification, data.reminder].filter(Boolean).sort((a,b) => b.at - a.at)[0]
+  const failed = unread && ['replyFailed','failed'].includes(last?.kind)
+  const active = data.activeCount || Number(['working','thinking','speaking'].includes(data.mood))
+  const main = waiting ? 'waiting' : failed ? 'failed' : active ? 'running' : unread ? 'unread' : 'idle'
+  const rows = [{ room:'cobot', name:data.nickname, status:main, count:waiting || active,
+    at:data.preview?.at, taskCount:data.activeCount,
+    detail:waiting ? 'review' : failed ? 'check' : active ? data.activity || 'working' : undefined }]
+  for (const item of data.crew?.recent ?? []) {
+    const { room, bots, group, at, attentionCount, taskState, activeCount, running } = item
+    const busy = running || taskState === 'running' || taskState === 'resuming'
+    // Empty crew rooms use the creation time for sidebar sorting, not an interaction time.
+    // 空会话用创建时间排序，不把它显示为最近互动。
+    rows.push({ room, name:group?.name || bots?.[0]?.name, bots, group, at:item.text || item.imageCount ? at : undefined,
+      taskState, reviewReason:item.reviewReason, taskCount:activeCount,
+      status:attentionCount ? 'waiting' : busy ? 'running' : 'idle',
+      count:attentionCount || activeCount || Number(busy), detail: running ? 'writing' : undefined })
+  }
+  const priority = {waiting:0, failed:1, running:2, unread:3, idle:4}
+  rows.sort((a,b) => priority[a.status]-priority[b.status] || Number(b.room===selected)-Number(a.room===selected) || (b.at||0)-(a.at||0))
+  const { status } = rows[0]
+  const count = ['running','waiting'].includes(status) ? rows.reduce((n,row)=>n+(row.status===status ? row.count : 0),0) : 0
+  return { status, count, rows }
 }
 
 // Narrow the edge nearest the target before drawing the rest of the surface into it.

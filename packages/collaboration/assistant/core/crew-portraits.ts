@@ -59,7 +59,8 @@ export function crewPortraits(memory: ProjectMemory, store: CrewStore, open: () 
       const prompt = [
         'Design your own distinctive avatar as an OpenVulcan assistant. Invent a visual metaphor for your public identity.',
         'One centered, front-facing stylized emblem, square canvas, bold geometric silhouette readable at 32px, safe margins.',
-        'Use graphite black, white and vivid Vulcan orange. No text, lettering, border, watermark or mockup.',
+        'Use graphite black, white and vivid Vulcan orange. Add a thin neutral contour around the silhouette for light and dark themes.',
+        'Isolate it on transparent alpha where supported. No background tile, frame, checkerboard, text, watermark or mockup.',
         'Public name: ' + name, 'Role: ' + (role || (id === 'cobot' ? 'lead assistant and coordinator' : 'team assistant')),
         args.style.trim() && 'User design preferences: ' + args.style.trim(),
       ].filter(Boolean).join('\n')

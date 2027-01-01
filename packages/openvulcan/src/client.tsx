@@ -255,7 +255,7 @@ export function apply(ctx: Client & SettingsContext) {
     scope.effect(() => scope.locale.register(id, collabLocales), 'OpenVulcan collaboration locales')
     const text = scope.locale.bind(id)
     const assistant = installAssistant(scope, collaborationLogo, picker, (kind, body, open) => alerts?.assistant(kind, body, open),
-      back => <Workflows assistant={assistant} directory={scope.modelDirectories} sessions={scope.sessions}
+      (back, target) => <Workflows key={target?.id ?? 'all'} scope={target} assistant={assistant} directory={scope.modelDirectories} sessions={scope.sessions}
         t={text} form={scope.configForms.get(section)} back={back}
         open={id => scope.uiWorkspace.openSession(id)} />)
     scope.effect(() => bots.mount('bots'), 'OpenVulcan Bots')

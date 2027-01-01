@@ -11,8 +11,8 @@ import {
   type Services,
   type Agent,
 } from './execution.ts'
-import { check, clean, find, Ledger, ready, Rejected, touch } from './board.ts'
-import { limits, working, type Job, type Route } from './contracts.ts'
+import { checkAssignment, check, clean, find, Ledger, ready, Rejected, touch } from './board.ts'
+import { canRunRoom, limits, working, type Job, type Route } from './contracts.ts'
 import { checkout, combine, integrate, issues } from './integration.ts'
 
 export class Engine {
@@ -62,11 +62,12 @@ export class Engine {
   }
   verify(job: Job) {
     check(!this.closed, 'disabled')
+    if (working(job.status) || job.status === 'waiting') checkAssignment(this.state, job.roleId, job)
     if (job.room && (working(job.status) || job.status === 'waiting')) {
       const room = this.state.team?.rooms.find((r) => r.id === job.room)
       const spaces = this.host.list()
       check(
-        room &&
+        room && canRunRoom(this.state, room) &&
           !room.archived &&
           room.active &&
           room.active.id === job.goal &&

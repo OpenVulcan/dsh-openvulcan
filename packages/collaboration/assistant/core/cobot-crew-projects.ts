@@ -1137,7 +1137,7 @@ export function crewProjects(memory: ProjectMemory, ledger: Ledger, api: ReturnT
   }
 
   function roomProgress(store: CrewStore) {
-    const progress = new Map<string, { taskState?: string; attentionCount?: number; reviewReason?: string }>()
+    const progress = new Map<string, { activeCount: number; taskState?: string; attentionCount?: number; reviewReason?: string }>()
     const candidates = state.db.prepare(`SELECT r.room,t.id FROM ovbot_task_rooms r JOIN ovbot_tasks t ON t.id=r.taskId
       WHERE t.status='active' AND ${inProgress}`).all()
     if (!candidates.length) return progress
@@ -1159,13 +1159,14 @@ export function crewProjects(memory: ProjectMemory, ledger: Ledger, api: ReturnT
         }
       }
       const prior = progress.get(bot.id)
+      const activeCount = (prior?.activeCount ?? 0) + 1
       if (['awaiting_user', 'waiting', 'report_failed'].includes(task.phase)) {
         const attentionCount = (prior?.attentionCount ?? 0) + 1
         const taskState = task.reviewReason ? 'blocked' : task.phase === 'report_failed' ? undefined : 'waiting'
-        progress.set(bot.id, { attentionCount, ...(attentionCount === 1 && { taskState, reviewReason: task.reviewReason }) })
+        progress.set(bot.id, { activeCount, attentionCount, ...(attentionCount === 1 && { taskState, reviewReason: task.reviewReason }) })
       } else if (!prior?.attentionCount && prior?.taskState !== 'resuming') {
-        progress.set(bot.id, { taskState: task.resuming ? 'resuming' : 'running' })
-      }
+        progress.set(bot.id, { activeCount, taskState: task.resuming ? 'resuming' : 'running' })
+      } else prior.activeCount = activeCount
     }
     return progress
   }

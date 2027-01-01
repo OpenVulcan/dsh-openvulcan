@@ -207,7 +207,7 @@
   "crew.image": "Image",
   "previewImage": "View image",
   "imageFailed": "Image unavailable",
-  "openFileFailed": "Could not open this file. Check its location and workspace access.",
+  "openFileFailed": "The desktop client could not open this file. Check that it still exists.",
   "crew.addImage": "Add image",
   "crew.removeImage": "Remove image",
   "crew.mentionAll": "Members and files",
@@ -1623,5 +1623,18 @@
   "pages.limit": "Context preview limit",
   "crew.fromMain": "Assigned",
   "crew.consult": "Consultation",
-  "crew.fromMainGrant": "Via main assistant"
+  "crew.fromMainGrant": "Via main assistant",
+  "dock.closeAction": "When clicking ×",
+  "dock.minimizeHint": "Show a small status window. Click it to restore Bots.",
+  "dock.hideHint": "Hide both windows. A separate minimize button appears in the title bar.",
+  "dock.more": "Show all assistants",
+  "dock.less": "Collapse assistant list",
+  "dock.ready": "Ready for a message",
+  "dock.recent": "Last activity · {time}",
+  "dock.openRoom": "Open chat with {name}",
+  "dock.newReply": "New activity · Open chat",
+  "crew.execution": "Execution settings",
+  "crew.orchestrate": "Group workflows",
+  "fileUnavailable": "This link could not be resolved in an authorized workspace. Check the path and access.",
+  "viewerUnavailable": "File access requires a desktop client with file support."
 }

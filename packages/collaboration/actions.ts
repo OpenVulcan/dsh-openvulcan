@@ -1,6 +1,8 @@
+import { isDeepStrictEqual } from 'node:util'
 import { randomUUID } from 'node:crypto'
 import {
   check,
+  checkAssignment,
   clean,
   create,
   continueJob,
@@ -16,9 +18,9 @@ import {
   touch,
   type Input,
 } from './board.ts'
-import { limits, working, type Workspace } from './contracts.ts'
+import { isBotRole, limits, working, type Workspace } from './contracts.ts'
 import { inspect, repository } from './integration.ts'
-import { prompt, summarize, transcript } from './execution.ts'
+import { available, prompt, summarize, transcript } from './execution.ts'
 import type { Engine } from './engine.ts'
 
 function workspace(engine: Engine, input: Input) {
@@ -34,7 +36,8 @@ function session(space: Workspace, value: unknown) {
 function current(engine: Engine, input: Input) {
   const row = engine.row(field(input.id))
   check(row.revision === input.revision, 'changed')
-  engine.verify(row)
+  if (input.action === 'stop') available(engine.host, row)
+  else engine.verify(row)
   return row
 }
 export function visible(spaces: Workspace[], target: { workspace: string; root: string }) {
@@ -43,7 +46,7 @@ export function visible(spaces: Workspace[], target: { workspace: string; root: 
 export function view(engine: Engine) {
   const spaces = engine.host.list(),
     state = engine.state
-  const { team: _private, ...data } = state
+  const { profiles: _profiles, team: _private, ...data } = state
   return {
     ...data,
     spaces,
@@ -71,15 +74,36 @@ export async function action(engine: Engine, input: Input) {
   const op = input.action,
     db = engine.db
   if (op === 'list') return
+  if (op === 'profile') {
+    const value = object(input.value)
+    const id = field(value.id)
+    check(isBotRole(id), 'role')
+    db.update(s => {
+      const current = s.roles.find(r => r.id === id)
+      check(current && isDeepStrictEqual(JSON.parse(JSON.stringify(current)), input.previous), 'changed')
+      check(!s.team?.rooms.some(r => r.active && !['done','cancelled'].includes(r.active.state)
+        && r.active.roleSnapshots.some(b => b.id === id)), 'busy')
+      // Accept execution constraints only, even if a client submits identity or permissions.
+      // 只接受执行限制，不接受客户端提交的身份、授权和模型。
+      const { review, tools, skills, parallel, steps, tokens, cost } =
+        role({ ...value, name: current.name, instruction: '', route: undefined })
+      const profiles = s.profiles ??= {}
+      profiles[id] = { review, tools, skills, parallel, steps, tokens, cost, ...(value.allowPool === true && {allowPool: true}) }
+      for (const j of s.jobs) if (j.roleId === id && j.status === 'draft') touch(j)
+    })
+    return
+  }
   if (op === 'role') {
     const item = role(input.value)
+    check(!isBotRole(item.id), 'role')
     check(!item.id || !input.previous || object(input.previous).id === item.id, 'changed')
     db.update((s) => {
       const i = s.roles.findIndex((r) => r.id === item.id)
+      check(!s.directory || i >= 0, 'role')
       check(
         !s.roles.some(
           (r) =>
-            r.id !== item.id && r.name.normalize('NFKC').toLowerCase() === item.name.normalize('NFKC').toLowerCase()
+            !isBotRole(r.id) && r.id !== item.id && r.name.normalize('NFKC').toLowerCase() === item.name.normalize('NFKC').toLowerCase()
         ),
         'duplicate'
       )
@@ -109,6 +133,7 @@ export async function action(engine: Engine, input: Input) {
     return
   }
   if (op === 'removeRole') {
+    check(!isBotRole(field(input.id)), 'role')
     db.update((s) => {
       check(
         !s.jobs.some((j) => j.roleId === input.id && (working(j.status) || ['waiting', 'draft'].includes(j.status))),
@@ -294,6 +319,7 @@ export async function action(engine: Engine, input: Input) {
       j.title = clean(field(input.title))
       j.brief = clean(field(input.brief, limits.brief), limits.brief)
       j.roleId = field(input.roleId)
+      checkAssignment(engine.state, j.roleId, j)
       if (j.room) {
         const room = engine.state.team?.rooms.find((r) => r.id === j.room)
         check(room && room.active && room.active.id === j.goal, 'changed')
@@ -328,6 +354,10 @@ export async function action(engine: Engine, input: Input) {
     check(!job.isolated || engine.host.tree, 'checkout')
     db.update((s) => {
       const j = find(s, job.id)
+      if (isBotRole(j.roleId)) {
+        const bot = s.roles.find(r => r.id === j.roleId)
+        check(bot && isDeepStrictEqual(JSON.parse(JSON.stringify(bot)), input.previous), 'changed')
+      }
       queue(s, j)
     })
     engine.pump()

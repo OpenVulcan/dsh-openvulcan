@@ -2,6 +2,7 @@ import { compact } from './cobot/cobot-compact.ts'
 import { randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import {
+  botRole, canAssign, canRunRoom, isBotRole, type BotDirectory,
   emptyRole,
   limits,
   reviewTools,
@@ -113,31 +114,56 @@ export function fresh(): Board {
   }
 }
 
+function project(state: Board, directory?: BotDirectory): Board {
+  if (!directory) return state
+  const bots = directory.bots.map(({id, name, instruction, route}) => ({
+    ...emptyRole, ...state.profiles?.[botRole(id)], id: botRole(id), name, instruction, ...(route && {route}),
+  }))
+  return { ...state, directory, roles: [...bots, ...state.roles] }
+}
+
+export function checkAssignment(state: Board, id: string | undefined, target: { workspace: string; root: string }) {
+  check(canAssign(state, id, target.workspace, target.root), 'revoked')
+}
+
 // DSH can briefly overlap two plugin instances. A stale instance cannot issue a second delivery.
 // 热重载可能短时存在两个实例，旧实例不能用过期状态再次派发。
 export class Ledger {
   private db: DatabaseSync
   private version = 0
   private data: Board
-  constructor(file = ':memory:') {
+  constructor(file = ':memory:', private readonly directory?: () => BotDirectory) {
     const db = (this.db = new DatabaseSync(file))
     db.exec(
       'PRAGMA busy_timeout=3000; PRAGMA secure_delete=ON; CREATE TABLE IF NOT EXISTS board (id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, data TEXT NOT NULL)'
     )
-    db.prepare('INSERT OR IGNORE INTO board VALUES (1,0,?)').run(JSON.stringify(fresh()))
+    const initial = fresh()
+    if (directory) initial.roles = []
+    db.prepare('INSERT OR IGNORE INTO board VALUES (1,0,?)').run(JSON.stringify(initial))
     const row = db.prepare('SELECT * FROM board WHERE id=1').get()!
     this.version = Number(row.revision)
     this.data = JSON.parse(String(row.data))
   }
   get state() {
-    return this.data
+    const state = this.data
+    const load = this.directory
+    if (!load) return state
+    // Ordinary DSH session events only need jobs. Resolve grants once per workflow read.
+    // 普通会话事件只读取任务，编排读取时再按次解析实时授权。
+    let live: Board | undefined
+    const read = () => live ??= project(state, load())
+    return { ...state, get roles() { return read().roles }, get directory() { return read().directory } }
   }
   get revision() {
     return this.version
   }
   update<T>(commit: (next: Board) => T) {
-    const next = structuredClone(this.data)
+    const next = project(structuredClone(this.data), this.directory?.())
     const result = commit(next)
+    if (this.directory) {
+      delete next.directory
+      next.roles = next.roles.filter(r => !isBotRole(r.id))
+    }
     const stored = this.db
       .prepare('UPDATE board SET data=?, revision=revision+1 WHERE id=1 AND revision=?')
       .run(JSON.stringify(next), this.version)
@@ -170,6 +196,7 @@ export function create(state: Board, space: Workspace, input: Input) {
   check(!parent?.archived)
   const deps = dependencies(state, input.depends ?? [])
   const roleId = field(input.roleId, 128, true) || undefined
+  checkAssignment(state, roleId, {workspace: space.id, root: space.root})
   if (roleId) check(state.roles.some((r) => r.id === roleId))
   const job: Job = {
     id: randomUUID(),
@@ -226,6 +253,7 @@ export function queue(state: Board, job: Job) {
   check(job.status === 'draft' && !job.archived)
   const selected = state.roles.find((r) => r.id === job.roleId)
   check(selected, 'role')
+  checkAssignment(state, selected.id, job)
   job.policy = structuredClone(selected)
   delete job.issue
   job.status = 'waiting'
@@ -254,6 +282,11 @@ export function continueJob(state: Board, prior: Job, instruction: unknown) {
     ),
     'busy'
   )
+  if (prior.room && isBotRole(prior.roleId)) {
+    const room = state.team?.rooms.find(r => r.id === prior.room)
+    check(room && canRunRoom(state, room) && room.workers.includes(prior.roleId!), 'revoked')
+  }
+  checkAssignment(state, prior.roleId, prior)
   const job = create(
     state,
     { id: prior.workspace, root: prior.root, title: prior.title, sessions: [] },

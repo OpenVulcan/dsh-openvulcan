@@ -96,7 +96,7 @@ In **Settings → Archive management**, filter by project, restore conversations
 
 ## Bots and memory
 
-Open **Bots** below **New Session** or move the launcher to the top bar in the window settings. Drag, resize or maximize the window, minimize it to a status widget, or close it to hide both. The main assistant uses your DSH model. Manage members, groups, workspace grants, schedules and workflows inside the window.
+Open **Bots** below **New Session** or move the launcher to the top bar in the window settings. Drag, resize or maximize the window, then press Esc or click × to minimize. Expand the widget to jump to a Bot. Choose Hide for × in settings to show a separate minimize button. The main assistant uses your DSH model. Manage members, groups, workspace grants, schedules and workflows inside the window.
 
 **Settings → Memory** manages Markdown profiles, global notes and project notes independently of Bots. Automatic extraction is opt-in. Filter the shared **Usage statistics** overview by source to inspect Bots or memory requests. Includes selected MIT-licensed [CoBot](https://github.com/PersistentJZH/dsh-cobot) components. [Credits and licenses](THIRD_PARTY_NOTICES.md)
 

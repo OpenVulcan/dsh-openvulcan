@@ -21,6 +21,7 @@ export type Role = {
   name: string
   instruction: string
   route?: Route
+  allowPool?: true
   review: boolean
   tools: string[]
   skills: string[]
@@ -109,7 +110,18 @@ export interface Note {
   skill: boolean
   active: boolean
 }
+export type ExecutionProfile = Omit<Role, 'id' | 'name' | 'instruction' | 'route'>
+export type BotDirectory = {
+  bots: { id: string; name: string; instruction: string; route?: Route; targets: { id: string; root: string }[] }[]
+  groups: { id: string; name: string; goal: string; members: string[] }[]
+}
+export const botRole = (id: string) => 'bot:' + id
+export const isBotRole = (id?: string) => !!id?.startsWith('bot:')
 export interface Board {
+  profiles?: Record<string, ExecutionProfile>
+  // Ephemeral. Names, model selections and grants always belong to the live Bots directory.
+  // 名称、模型和授权始终读取 Bots 目录，不在编排库中保存副本。
+  directory?: BotDirectory
   team?: import('./team-types.ts').TeamData
   jobs: Job[]
   roles: Role[]
@@ -120,6 +132,28 @@ export interface Board {
   learning: boolean
   coordinators: { id: string; workspace: string; root: string }[]
 }
+export function canAssign(state: Board, id: string | undefined, workspace: string, root: string) {
+  if (!isBotRole(id)) return true
+  const bot = state.directory?.bots.find(b => botRole(b.id) === id)
+  return !!bot?.route && bot.targets.some(t => t.id === workspace && t.root === root)
+}
+
+export function roster(directory: BotDirectory | undefined, crewId: string) {
+  const group = directory?.groups.find(g => g.id === crewId)
+  if (group) return group.members.map(botRole)
+  if (directory?.bots.some(b => b.id === crewId)) return [botRole(crewId)]
+  return []
+}
+
+export function canRunRoom(state: Board, room: Pick<import('./team-types.ts').Room, 'crewId' | 'targets' | 'members' | 'workers' | 'pool'>) {
+  const participants = [...room.members, ...room.workers, ...room.pool]
+  if (!room.crewId) return !participants.some(isBotRole)
+  const members = roster(state.directory, room.crewId)
+  return !!members.length && members.length === room.members.length &&
+    members.every(id => room.members.includes(id)) && participants.every(id => members.includes(id)) &&
+    members.every(id => room.targets.every(t => canAssign(state, id, t.id, t.root)))
+}
+
 export type Workspace = { id: string; title: string; root: string; sessions: string[] }
 export type View = Omit<Board, 'team'> & {
   bots?: import('./team-types.ts').TeamView

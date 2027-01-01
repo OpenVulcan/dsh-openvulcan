@@ -18,6 +18,7 @@ import {
   type Input,
 } from './board.ts'
 import {
+  canRunRoom,
   emptyRole,
   limits,
   working,
@@ -65,10 +66,11 @@ const actions = [
   'finish',
   'block',
 ]
+const proposalHelp = 'form_team(title,params={members:[{name,instruction}]}) proposes new assistants with your model in a separate owner-approved conversation. '
 const tool = {
   name: 'openvulcan_team',
   description:
-    'Coordinate the current goal. form_team(title,params={members:[{name,instruction}]}) proposes new assistants with your model in a separate owner-approved conversation, not a worker delegation. For a user-attached prior task, use continue(id,key,text) to resume its original worker. plan(text) records your plan. delegate(key,workspace,roleId,title,text,depends?,isolated?,complex?,combine?) starts one worker. To integrate approved changes, use combine=true and isolated=true with at least two accepted same-workspace worktree task IDs as depends and a test-capable writer. This creates an isolated test candidate only. Set complex for demanding reasoning or high-risk work. read_skill(id) loads an approved project skill. Use a stable unique key per assignment. depends is an array of existing task IDs. status(id) reads the full receipt. If truncated, read it with status in a separate model step before accepting. inspect(id) reads a completed Git worktree diff. accept(id) approves evidence for dependency scheduling only. continue(id,key,text) asks the same worker to correct its last result. stop(id) cancels an assignment. consult(actor,text) asks a room member. remind(text,minutes,every?,actor?) proposes a reminder or paid read-only briefing for owner confirmation. every is a repeat interval in minutes, actor is only for briefings. remember(text) proposes a memory. recall(text) searches room history. skill(id,title,text) drafts reusable instructions after success. finish(text) summarizes verified work. block(text) asks the owner for help. Never merge or publish.',
+    'Coordinate the current goal. ' + proposalHelp + 'For a user-attached prior task, use continue(id,key,text) to resume its original worker. plan(text) records your plan. delegate(key,workspace,roleId,title,text,depends?,isolated?,complex?,combine?) starts one worker. To integrate approved changes, use combine=true and isolated=true with at least two accepted same-workspace worktree task IDs as depends and a test-capable writer. This creates an isolated test candidate only. Set complex for demanding reasoning or high-risk work. read_skill(id) loads an approved project skill. Use a stable unique key per assignment. depends is an array of existing task IDs. status(id) reads the full receipt. If truncated, read it with status in a separate model step before accepting. inspect(id) reads a completed Git worktree diff. accept(id) approves evidence for dependency scheduling only. continue(id,key,text) asks the same worker to correct its last result. stop(id) cancels an assignment. consult(actor,text) asks a room member. remind(text,minutes,every?,actor?) proposes a reminder or paid read-only briefing for owner confirmation. every is a repeat interval in minutes, actor is only for briefings. remember(text) proposes a memory. recall(text) searches room history. skill(id,title,text) drafts reusable instructions after success. finish(text) summarizes verified work. block(text) asks the owner for help. Never merge or publish.',
   parameters: {
     type: 'object',
     required: ['action'],
@@ -147,6 +149,7 @@ function group(s: Board, r: Room, g: Goal) {
   return rows
 }
 function snapshot(s: Board, r: Room) {
+  check(canRunRoom(s, r), 'revoked')
   return [...new Set([...r.members, ...r.workers, ...r.pool])].map((id) => {
     const role = s.roles.find((x) => x.id === id)
     check(role, 'role')
@@ -232,7 +235,10 @@ function roomSpec(input: Input, e: Engine) {
     return { id: space.id, root: space.root }
   })
   check(new Set(resolved.map((t) => t.id)).size === resolved.length)
+  const crewId = field(input.crewId, 128, true)
+  check(canRunRoom(e.state, { crewId, members, workers, pool, targets: resolved }), 'revoked')
   return {
+    ...(crewId && { crewId }),
     title: clean(field(input.title)),
     tags: list(input.tags ?? [], 8).map((t) => clean(field(t, 32), 32)),
     pinned: input.pinned === true,
@@ -367,7 +373,8 @@ export class Team {
     check(
       b &&
         isDeepStrictEqual({ ...b, route: j.policy.route }, j.policy) &&
-        (!b.route || isDeepStrictEqual(b.route, j.policy.route)),
+        (!b.route || isDeepStrictEqual(b.route, j.policy.route) ||
+          b.allowPool && room.pool.some(id=>isDeepStrictEqual(this.state.roles.find(r=>r.id===id)?.route, j.policy?.route))),
       'changed'
     )
     return j
@@ -530,6 +537,7 @@ export class Team {
       }
       if (action === 'list') return jobs.map((j) => ({ ...entry(j), result: undefined }))
       if (action === 'form_team') {
+        check(!r.crewId, 'revoked')
         const items = object(args.params).members
         check(Array.isArray(items) && items.length > 0 && items.length <= caps.members)
         const roster = items.map((item) => ({
@@ -687,9 +695,9 @@ export class Team {
             if (r.automatic) {
               job.status = 'waiting'
               job.policy = structuredClone(role)
-              job.policy.route ??= {
-                ...(pool.length ? chooseRoute(pool, r.preference, args.complex === true, quote) : lead.route!),
-              }
+              if (pool.length && (!role.route || role.allowPool))
+                job.policy.route = { ...chooseRoute(pool, r.preference, args.complex === true, quote) }
+              else job.policy.route ??= { ...lead.route! }
             }
           }
           job.key = key
@@ -764,14 +772,15 @@ export class Team {
       id: b.id,
       name: b.name,
       readOnly: b.review,
-      model: b.route?.model ?? (pool.length ? undefined : lead.route!.model),
-      usePool: !b.route && !!pool.length,
-      USDperThousand: !b.route && pool.length ? undefined : quote(b.route ?? lead.route!),
+      model: (!b.route || b.allowPool) && pool.length ? undefined : (b.route ?? lead.route!).model,
+      usePool: (!b.route || b.allowPool) && !!pool.length,
+      USDperThousand: (!b.route || b.allowPool) && pool.length ? undefined : quote(b.route ?? lead.route!),
       skills: b.skills,
       tools: b.tools,
     }))
     const context = {
       goal: g.question,
+      groupGoal: this.state.directory?.groups.find(group => group.id === r.crewId)?.goal,
       sessionExcerpt: g.context,
       attachedTask: g.previousTask ? entry(this.priorTask(r, g.previousTask)) : undefined,
       memberOpinions: Object.fromEntries([...peerReplies].map(([key, value]) => [key, excerpt(value, 800).text])),
@@ -831,7 +840,12 @@ export class Team {
               },
             },
           ]
-        : [tool],
+        : r.crewId ? [{
+            ...tool,
+            description: tool.description.replace(proposalHelp, ''),
+            parameters: { ...tool.parameters, properties: { ...tool.parameters.properties,
+              action: {type: 'string', enum: actions.filter(action => action !== 'form_team')} } },
+          }] : [tool],
       invoke,
       needsDecision: () => !decision && missingDecision(current().jobs, r.automatic),
       replayed: (callId) => {
@@ -892,7 +906,7 @@ export class Team {
       for (const alarm of this.state.team?.alarms ?? []) {
         if (alarm.due > now || alarm.fail) continue
         const r = get(this.state, alarm.room)
-        if (!permitted(r, spaces) || r.archived) continue
+        if (!permitted(r, spaces) || r.archived || !canRunRoom(this.state, r)) continue
         if (alarm.actor && ((r.active && !['done', 'cancelled'].includes(r.active.state)) || this.streams.has(r.id)))
           continue
         if (
@@ -973,6 +987,7 @@ export class Team {
     if (['memo','forget','personal','forgetDigest'].includes(op)) check(this.engine.memoryInstalled, 'disabled')
     if (op === 'create') {
       const spec = roomSpec(input, this.engine)
+      check(!this.state.directory || spec.crewId, 'revoked')
       const id = randomUUID()
       this.update((s) => {
         const ts = team(s)
@@ -983,6 +998,8 @@ export class Team {
     }
     const r = get(this.state, input.room)
     check(permitted(r, this.engine.host.list()), 'revoked')
+    if (!['read', 'remove', 'cancel', 'clear', 'stop', 'pauseReply', 'cancelAlarm'].includes(op))
+      check(canRunRoom(this.state, r), 'revoked')
     if (op === 'source') {
       const channel = field(input.channel) as Channel
       check(['web', 'github', 'feishu'].includes(channel) && this.sources)
@@ -1037,6 +1054,7 @@ export class Team {
       this.update((s) => {
         const source = get(s, r.id)
         if (op === 'adopt') {
+          check(!source.crewId, 'revoked')
           check(team(s).rooms.length < caps.rooms && s.roles.length + proposal.members.length <= limits.roles, 'full')
           const lead = s.roles.find((x) => x.id === proposal.actor)
           check(lead && source.members.includes(lead.id) && isDeepStrictEqual(lead.route, proposal.route), 'changed')
@@ -1251,6 +1269,7 @@ export class Team {
     }
     if (op === 'update') {
       const spec = roomSpec(input, this.engine)
+      check(r.crewId === spec.crewId, 'revoked')
       check(r.revision === input.revision && isDeepStrictEqual(spec.targets, r.targets), 'changed')
       check(!r.active || ['cancelled', 'done'].includes(r.active.state), 'busy')
       this.update((s) => {

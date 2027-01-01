@@ -100,6 +100,25 @@
   .ou-dialog summary {
     cursor: pointer;
   }
+  .oc-profile {
+    max-width: 760px;
+    width: 100%;
+    margin-inline: auto;
+    box-sizing: border-box;
+  }
+  .oc-profile > label, .oc-profile .oc-limits label {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .oc-profile :is(input:not([type='checkbox']), select) {
+    flex: 1;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+  .oc-profile > button { align-self: flex-end }
   .oc-limits {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));

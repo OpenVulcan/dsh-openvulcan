@@ -207,7 +207,7 @@
   "crew.image": "图片",
   "previewImage": "放大查看图片",
   "imageFailed": "图片加载失败",
-  "openFileFailed": "无法打开文件，请检查文件位置和工作区授权。",
+  "openFileFailed": "桌面端未能打开文件，请检查文件是否仍存在。",
   "crew.addImage": "添加图片",
   "crew.removeImage": "移除图片",
   "crew.mentionAll": "成员和文件",
@@ -1623,5 +1623,18 @@
   "pages.limit": "注入字符上限",
   "crew.fromMain": "派发任务",
   "crew.consult": "咨询",
-  "crew.fromMainGrant": "主助手转授"
+  "crew.fromMainGrant": "主助手转授",
+  "dock.closeAction": "点击 × 时",
+  "dock.minimizeHint": "收起为状态小窗，点击小窗可恢复。",
+  "dock.hideHint": "隐藏完整窗口和小窗，并在标题栏显示独立的最小化按钮。",
+  "dock.more": "展开助手列表",
+  "dock.less": "收起助手列表",
+  "dock.ready": "随时可以开始对话",
+  "dock.recent": "最近互动 · {time}",
+  "dock.openRoom": "打开与{name}的会话",
+  "dock.newReply": "有新动态，点击查看",
+  "crew.execution": "高级执行设置",
+  "crew.orchestrate": "群聊高级编排",
+  "fileUnavailable": "未能在已授权的工作区定位此文件，请检查链接和访问范围。",
+  "viewerUnavailable": "当前客户端不支持打开本地文件。"
 }

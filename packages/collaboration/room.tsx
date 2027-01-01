@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, type ReactNode } from 'react'
-import { limits, type Role, type View } from './contracts.ts'
+import { canAssign, canRunRoom, isBotRole, roster, limits, type Role, type View } from './contracts.ts'
 import { caps, type ChatView, type Memo, type Preference } from './team-types.ts'
 import type { CollabText, Key } from './locales.ts'
 
@@ -11,7 +11,7 @@ interface Props {
   selectRoom: (id: string) => void
   title: (id: string) => string
   roleName: (r: Role) => string
-  add: () => void
+  crewId?: string
   showJob: (id: string) => void
   command: (body: Body) => Promise<boolean>
   summary: (body: Body) => Promise<string | undefined>
@@ -22,13 +22,18 @@ const toggle = (ids: string[], id: string) => (ids.includes(id) ? ids.filter((v)
 function Setup({ p, close, room }: { p: Props; close: () => void; room?: ChatView }) {
   const { board: b, t, command } = p
   const locked = !!room?.active && !['done', 'cancelled'].includes(room.active.state)
-  const bots = b.roles.filter((r) => r.route)
-  const [name, setName] = useState(room?.title ?? '')
+  const crewId = room?.crewId ?? p.crewId
+  const ids = crewId ? roster(b.directory, crewId) : []
+  const candidates = b.roles.filter(r => crewId ? ids.includes(r.id) : !isBotRole(r.id))
+  const bots = candidates.filter(r => r.route)
+  const spaces = b.spaces.filter(s => !crewId || ids.every(id => canAssign(b,id,s.id,s.root)))
+  const crew = b.directory?.groups.find(g => g.id === crewId) ?? b.directory?.bots.find(x => x.id === crewId)
+  const [name, setName] = useState(room?.title ?? crew?.name ?? '')
   const [pinned, pin] = useState(room?.pinned ?? false)
   const [tags, tag] = useState(room?.tags?.join(', ') ?? '')
-  const [members, setMembers] = useState(room?.members ?? bots.slice(0, 1).map((x) => x.id))
+  const [members, setMembers] = useState(room?.members ?? ids)
   const [workers, setWorkers] = useState<string[]>(room?.workers ?? [])
-  const [targets, setTargets] = useState(room?.targets.map((t) => t.id) ?? b.spaces.slice(0, 1).map((x) => x.id))
+  const [targets, setTargets] = useState(room?.targets.map((t) => t.id) ?? spaces.slice(0, 1).map((x) => x.id))
   const [preference, pref] = useState<Preference>(room?.preference ?? 'balanced')
   const [automatic, auto] = useState(room?.automatic ?? false)
   const [memory, remember] = useState(room?.memory ?? true)
@@ -46,6 +51,7 @@ function Setup({ p, close, room }: { p: Props; close: () => void; room?: ChatVie
     if (
       await command({
         op: room ? 'update' : 'create',
+        crewId,
         room: room?.id,
         revision: room?.revision,
         title,
@@ -56,7 +62,7 @@ function Setup({ p, close, room }: { p: Props; close: () => void; room?: ChatVie
           .filter(Boolean),
         members,
         workers,
-        targets: b.spaces.filter((s) => targets.includes(s.id)).map(({ id, root }) => ({ id, root })),
+        targets: spaces.filter((s) => targets.includes(s.id)).map(({ id, root }) => ({ id, root })),
         preference,
         automatic,
         memory,
@@ -120,19 +126,20 @@ function Setup({ p, close, room }: { p: Props; close: () => void; room?: ChatVie
         'members',
         bots.map((b) => ({ id: b.id, name: p.roleName(b) + ' · ' + b.route!.model })),
         members,
-        setMembers
+        setMembers,
+        !!crewId
       )}
       {(room || members.length > 1) && <small>{t('shareHistory')}</small>}
       {choices(
         'targets',
-        b.spaces.map((w) => ({ id: w.id, name: w.title })),
+        spaces.map((w) => ({ id: w.id, name: w.title })),
         targets,
         setTargets,
         !!room
       )}
       {choices(
         'workers',
-        b.roles.map((r) => ({ id: r.id, name: p.roleName(r) + ' · ' + (r.route?.model ?? t('assistant')) })),
+        candidates.map((r) => ({ id: r.id, name: p.roleName(r) + ' · ' + (r.route?.model ?? t('assistant')) })),
         workers,
         setWorkers
       )}
@@ -221,6 +228,8 @@ function Setup({ p, close, room }: { p: Props; close: () => void; room?: ChatVie
           className="ou-btn oc-primary"
           disabled={
             locked ||
+            (!!crewId && (!members.length || !canRunRoom(b,{crewId, members, workers, pool: order,
+              targets: spaces.filter(s=>targets.includes(s.id))}) || targets.some(id=>!spaces.some(w=>w.id===id)))) ||
             !title ||
             !members.length ||
             !targets.length ||
@@ -261,22 +270,23 @@ function Setup({ p, close, room }: { p: Props; close: () => void; room?: ChatVie
 
 export function Rooms(p: Props) {
   const { board: b, t, selectRoom } = p
-  const rows = b.bots?.rooms ?? []
+  const rows = (b.bots?.rooms ?? []).filter(room => !p.crewId || room.crewId === p.crewId)
   const r = rows.find((r) => r.id === p.roomId) ?? rows[0]
-  const [newRoom, set] = useState(false)
+  const [newRoom, set] = useState(!!p.crewId && !rows.length)
   const [search, query] = useState('')
-  const ready = b.roles.some((b) => !!b.route)
+  const ids = p.crewId ? roster(b.directory, p.crewId) : []
+  const members = b.roles.filter(r => ids.includes(r.id))
+  const missing = members.filter(r => !r.route)
+  const ready = !!ids.length && b.spaces.some(s => ids.every(id => canAssign(b,id,s.id,s.root)))
+  const name = b.directory?.groups.find(g => g.id === p.crewId)?.name ?? b.directory?.bots.find(x => x.id === p.crewId)?.name
+  if (!p.crewId && !rows.length) return <p className="oc-empty">{t('startRoom')}</p>
   return (
     <div className="oc-rooms">
       <aside className="oc-stack">
-        <button className="ou-btn oc-primary" onClick={() => (ready ? set(true) : p.add())}>
-          {t(ready ? 'newRoom' : 'makeBot')}
-        </button>
-        {ready && (
-          <button className="ou-btn" onClick={p.add}>
-            {t('makeBot')}
-          </button>
-        )}
+        {name && <strong>{name}</strong>}
+        {p.crewId && <button className="ou-btn oc-primary" disabled={newRoom || !ready} onClick={() => set(true)}>
+          {t('newRoom')}
+        </button>}
         {!!rows.length && (
           <input type="search" placeholder={t('findChat')} value={search} onChange={(e) => query(e.target.value)} />
         )}
@@ -317,13 +327,15 @@ export function Rooms(p: Props) {
         </div>
       </aside>
       {newRoom && ready ? (
-        <Setup p={p} close={() => set(false)} />
+        <Setup key={p.crewId} p={p} close={() => set(false)} />
       ) : r ? (
         <Conversation key={r.id} {...{ p, r }} />
       ) : (
         <div className="oc-empty">
-          <strong>{t(ready ? 'startRoom' : 'emptyBots')}</strong>
-          <p>{t('automaticHelp')}</p>
+          <strong>{t(ready ? 'newRoom' : 'rosterUnavailable')}</strong>
+          {ready ? <p>{t('automaticHelp')}</p> : !!members.length && (
+            <p>{t(missing.length ? 'missingModel' : 'sharedWorkspace')} · {(missing.length ? missing : members).map(r => r.name).join(', ')}</p>
+          )}
         </div>
       )}
     </div>
@@ -361,6 +373,7 @@ function PrivateNotes({ p, r, b }: { p: Props; r: ChatView; b: Role }) {
 function Conversation({ p, r }: { p: Props; r: ChatView }) {
   const { board: b, t, command, showJob, confirm } = p
   const [page, go] = useState<'chat' | 'timer' | 'localMemory' | 'privateRoom'>('chat')
+  const allowed = canRunRoom(b, r)
   const [previousTask, attach] = useState('')
   const followups = b.jobs.filter(
     (j) =>
@@ -415,6 +428,7 @@ function Conversation({ p, r }: { p: Props; r: ChatView }) {
     if (el && pinned.current) el.scrollTop = el.scrollHeight
   }, [page, r.messages.at(-1)?.id, r.preview])
   const submit = async (op: string) => {
+    if (!allowed) return
     if (
       await call(op, {
         previousTask: op === 'send' && followups.some((j) => j.id === previousTask) ? previousTask : undefined,
@@ -454,6 +468,7 @@ function Conversation({ p, r }: { p: Props; r: ChatView }) {
   }
   return (
     <div className="oc-stack">
+      {!allowed && <p role="status">{t('rosterUnavailable')}</p>}
       <div className="ou-line oc-bar">
         <strong className="oc-title">
           {r.title}{' '}
@@ -889,13 +904,13 @@ function Conversation({ p, r }: { p: Props; r: ChatView }) {
                 <div className="ou-line">
                   <small className="oc-title">{discuss ? t('discussHelp') : t('costHint')}</small>
                   {!busy && members.length > 1 && (
-                    <button className="ou-btn" disabled={!text.trim()} onClick={() => submit('announce')}>
+                    <button className="ou-btn" disabled={!allowed || !text.trim()} onClick={() => submit('announce')}>
                       {t('announce')}
                     </button>
                   )}
                   <button
                     className="ou-btn oc-primary"
-                    disabled={!text.trim() || loading || !selected}
+                    disabled={!allowed || !text.trim() || loading || !selected}
                     onClick={() => submit(canResume ? 'resume' : busy ? 'steer' : 'send')}
                   >
                     {t(canResume ? 'resumeGoal' : busy ? 'steer' : 'say')}

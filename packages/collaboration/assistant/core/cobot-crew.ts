@@ -1242,6 +1242,15 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
     isRunning: () => running.size > 0,
     mobileTeam, mobileRevision: () => [nextKey, running.size],
     rememberReview: projects.rememberReview,
+    workflowDirectory() {
+      const available = projects.workspaces()
+      const bots = store.bots(memory.settings().workspaces).map(bot => ({
+        id: bot.id, name: bot.name, instruction: [bot.role, bot.instructions].filter(Boolean).join('\n'),
+        route: bot.model ?? memory.route(bot.id === 'cobot' ? 'cobot' : 'default'),
+        targets: available.filter(w => botAllows(bot, w.id)).map(({ id, path }) => ({ id, root: path })),
+      }))
+      return { bots, groups: store.groups().map(({id, name, goal, members}) => ({id, name, goal, members})) }
+    },
     usageCatalog() {
       const bots = store.bots().filter(b => b.id !== 'cobot').map(({ id, name, avatar }) => ({ id, name, avatar }))
       const rooms = [...bots.map(({ id, name }) => ({ id, name, type: 'direct' as const })),

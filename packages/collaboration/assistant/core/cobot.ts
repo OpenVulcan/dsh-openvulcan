@@ -3174,6 +3174,7 @@ export function registerCoBot(ctx: Host, memory: ProjectMemory, experiments: Exp
     mainSkill,
     crewSkillScope: crew.native.skillScope,
     crewUsage: crew.native.usage,
+    workflowDirectory: () => enabled() && memory.permits() ? crew.workflowDirectory() : { bots: [], groups: [] },
     // A native draft starts with an owner message. A later Goal in the same
     // session may belong to someone else. Match the exact delivery in both cases.
     usageActor(sessionId: string, message: Message) {

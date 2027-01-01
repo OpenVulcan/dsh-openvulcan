@@ -1137,7 +1137,7 @@ div.ov-bot-use-row > span:last-child { padding-inline-end: 24px; font-weight: 45
   width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px;
   color: var(--hue); background: color-mix(in srgb, var(--hue) 10%, var(--ov-bot-paper))
 }
-.ov-bot-journal-node .ov-bot-avatar { width: 90%; height: 90% }
+.ov-bot-journal-node:has(.ov-bot-cobot-mark) { background: none }
 .ov-bot-journal-status, .ov-bot-journal-meta > span, .ov-bot-journal-pages, .ov-bot-journal-footer > span {
   display: flex; align-items: center; gap: 6px
 }
@@ -1281,7 +1281,6 @@ div.ov-bot-use-row > span:last-child { padding-inline-end: 24px; font-weight: 45
 .ov-bot-message[data-author=assistant] {
   display: grid; grid-template-columns: 31px minmax(0, 1fr); gap: 11px; align-items: start
 }
-.ov-bot-message > .ov-bot-avatar { border-radius: 10px; background: color-mix(in srgb, #477bff 9%, var(--ov-bot-paper)) }
 .ov-bot-message[data-author=assistant] > .ov-bot-message-content { grid-column: 2; padding-top: 2px }
 .ov-bot-message[data-continued] { margin-top: -11px }
 .ov-bot-message[data-author=user] {
@@ -2811,7 +2810,6 @@ div.ov-bot-use-row > span:last-child { padding-inline-end: 24px; font-weight: 45
   grid-template-columns: 25px minmax(108px,16%) minmax(0,1fr) auto minmax(68px,auto) 14px; gap: 9px;
   min-height: 40px; padding: 5px 6px; border-radius: 6px
 }
-.ov-bot-run-face { background: var(--ov-bot-paper); box-shadow: 0 0 0 3px var(--ov-bot-paper) }
 .ov-bot-run-name { font-weight: 530 }
 .ov-bot-run-purpose { flex-wrap: wrap; gap: 4px }
 .ov-bot-run-step .ov-bot-run-amount { min-width: 0; font-size: 13px; font-weight: 560 }
@@ -3246,13 +3244,12 @@ div.ov-bot-use-row > span:last-child { padding-inline-end: 24px; font-weight: 45
 
 /* crew */
 .ov-bot-crew-face, .ov-bot-crew-cluster {
-  flex: none; border-radius: 30%; background: color-mix(in srgb, #fa9d54 21%, var(--ov-bot-paper))
+  flex: none; background: transparent
 }
 .ov-bot-crew-cluster {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: center; align-content: center;
-  background: var(--ov-bot-tint); overflow: hidden
+  overflow: hidden
 }
-.ov-bot-crew-cluster .ov-bot-crew-face { background: none }
 .ov-bot-crew, .ov-bot-crew-modal, .ov-bot-crew-queue-status {
   --crew-blue: color-mix(in srgb, var(--ov-bot-accent) 80%, var(--ov-bot-text));
 }
@@ -3285,7 +3282,7 @@ div.ov-bot-use-row > span:last-child { padding-inline-end: 24px; font-weight: 45
 .ov-bot-crew .ov-bot-chat-reviews button:is(:hover,:focus-visible) { text-decoration-color: currentColor }
 :is(.ov-bot-crew,.ov-bot-chat) .ov-bot-crew-tool[aria-expanded=true] { background: var(--ov-bot-tint); color: var(--ov-bot-text) }
 .ov-bot-crew .ov-bot-crew-faces { gap: 0 }
-.ov-bot-crew-faces > :not(:first-child,small) { margin-inline-start: -6px; box-shadow: 0 0 0 2px var(--ov-bot-paper) }
+.ov-bot-crew-faces > :not(:first-child,small) { margin-inline-start: -2px }
 .ov-bot-crew-faces small { margin: 0 0 0 8px }
 .ov-bot-crew-body, .ov-bot-profile-body, .ov-bot-crew-modal { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin }
 .ov-bot-crew-body {
@@ -3522,8 +3519,8 @@ div.ov-bot-use-row > span:last-child { padding-inline-end: 24px; font-weight: 45
 }
 .ov-bot-crew-overview[hidden], .ov-bot-crew-overview > [hidden], .ov-bot-capabilities [hidden], .ov-bot-crew-info .ov-bot-profile-body[hidden] { display: none }
 .ov-bot-crew-overview .ov-bot-profile-bar { padding-inline: 18px 12px; border-color: var(--ov-bot-line); gap: 6px }
-.ov-bot-crew-overview button.ov-bot-crew-identity {
-  display: flex; text-align: start; justify-content: flex-start; gap: 10px; min-width: 0; max-width: calc(100% - 76px);
+.ov-bot-crew-overview .ov-bot-crew-identity {
+  display: flex; align-items: center; text-align: start; justify-content: flex-start; gap: 10px; min-width: 0; flex: 1;
   margin-inline-start: -5px; padding: 4px 6px 4px 5px; background: transparent
 }
 .ov-bot-crew-identity > span {
@@ -3533,7 +3530,6 @@ div.ov-bot-use-row > span:last-child { padding-inline-end: 24px; font-weight: 45
 .ov-bot-crew-identity strong { font-size: 15.5px; font-weight: 600 }
 .ov-bot-crew-identity small { grid-column: 1/-1; margin-top: 1px; font-size: 12px; min-width: 0 }
 .ov-bot-crew-overview .ov-bot-profile-bar .ov-bot-crew-tool { flex: none }
-.ov-bot-crew-overview :is([data-memory=crew-settings],[data-memory=chat-settings]) { margin-inline-start: auto }
 .ov-bot-settings-tabs {
   display: flex; align-items: stretch; gap: 20px; padding-inline: 17px; flex: none;
   border-bottom: 1px solid var(--ov-bot-line)

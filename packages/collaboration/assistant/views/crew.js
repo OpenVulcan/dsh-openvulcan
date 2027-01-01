@@ -1,5 +1,5 @@
 export function createCrew({ ctx, visitSkills, React, h, t, date, Markdown, createReplyText, Problem, useView, useAction, call, avatars, createComposerMenus,
-  openCrew, openCoBot, openHub, createCrewForms, crewTargets, createMentions, hasFileMention, explain }) {
+  openCrew, openCoBot, openHub, openWorkflows, createCrewForms, crewTargets, createMentions, hasFileMention, explain }) {
   const { useState, useRef, useLayoutEffect } = React
   const { reveal, ReplyText } = createReplyText({ React, h, Markdown })
   const Body = React.memo(Markdown)
@@ -73,7 +73,7 @@ export function createCrew({ ctx, visitSkills, React, h, t, date, Markdown, crea
     const props = { 'aria-hidden': true, style: { width: size, height: size } }
     if (group) return h('span', { ...props, className: 'ov-bot-crew-cluster' },
       group.members.slice(0, 4).map(id => h(Face, { key: id, size: Math.floor(size * .45), bot: find(bots, id) })))
-    return h('img', { ...props, className: 'ov-bot-crew-face', src, alt: '', draggable: false })
+    return h('img', { ...props, className: 'ov-bot-crew-face', 'data-cutout': avatars.isCutout(src), src, alt: '', draggable: false })
   }
 
   const { Modal, Dialog, Access, Editor, BotNote, RemoveBots, CleanupDialog } = createCrewForms({ RoomMemory, React, h, t, label, Face, Problem, useView, useAction, request, enter,
@@ -328,7 +328,13 @@ export function createCrew({ ctx, visitSkills, React, h, t, date, Markdown, crea
       h('div', { className: 'ov-bot-capability-body', hidden: !expanded, id: region }, children))
   }
 
-  function Overview({ room, data, settings, close, overview, Automations, open, toggle, hidden }) {
+  function executionLink(room) {
+    const group = !!room.members
+    return h('button', { type:'button', 'data-memory':'crew-execution',
+      onClick: () => openWorkflows(room.id, group) }, icon('controls', 16), label(group ? 'orchestrate' : 'execution'))
+  }
+
+  function Overview({ room, data, settings, close, wide, overview, Automations, open, toggle, hidden }) {
     const region = React.useId()
     const [editing, edit] = useState(false)
     const trigger = useRef(null)
@@ -343,16 +349,16 @@ export function createCrew({ ctx, visitSkills, React, h, t, date, Markdown, crea
       edit(true)
     }
     const main = room.id === 'cobot'
-    const title = main ? t('assistantSettings') : label('botInfo')
+    const title = label('botInfo')
     return h('aside', { className: 'ov-bot-crew-info ov-bot-crew-overview', hidden, 'aria-label': label('overview') },
       h('div', { className: 'ov-bot-crew-line ov-bot-profile-bar', hidden: editing },
-        h('button', { type: 'button', 'data-memory': 'crew-identity', className: 'ov-bot-crew-identity',
-          'aria-label': title + ' · ' + room.name, title, onClick: settings },
+        !wide && tool('close', 'back', t('back'), close),
+        h(main ? 'div' : 'button', { className: 'ov-bot-crew-identity', ...(!main && {
+          type: 'button', 'data-memory': 'crew-identity', 'aria-label': title + ' · ' + room.name, title, onClick: settings }) },
           h(Face, { bot: room, size: 36 }),
           h('span', null, h('strong', { dir: 'auto' }, room.name),
             room.role && h('small', { dir: 'auto', title: room.role }, room.role))),
-        tool('settings', 'settings', title, settings, main && { 'data-memory': 'chat-settings' }),
-        tool('close', 'close', t('log.close'), close)),
+        !main && tool('settings', 'settings', title, settings)),
       h('div', { className: 'ov-bot-overview-body', hidden: editing }, overview?.all,
         h('section', { className: 'ov-bot-capabilities' },
           h('button', { type: 'button', className: 'ov-bot-overview-label', 'data-memory': 'crew-capabilities', 'aria-expanded': !open.folded,
@@ -361,6 +367,7 @@ export function createCrew({ ctx, visitSkills, React, h, t, date, Markdown, crea
           h('div', { id: region, hidden: !!open.folded },
             h(AccessState.Provider, { value: { open, toggle, visible: !hidden && !editing && !open.folded } },
               h(Access, { room, data, Section }),
+              !data.readOnly && h('div', { className:'ov-bot-profile-actions' }, executionLink(room)),
               h(Automations.Inline, { owner: room.id, name: room.name, readOnly: data.readOnly, Section })))),
         overview?.tree(configure)),
       editing && overview?.policy(() => edit(false)))
@@ -425,9 +432,11 @@ export function createCrew({ ctx, visitSkills, React, h, t, date, Markdown, crea
               'aria-label': label('editTags'), title: label('editTags'), onClick: () => edit({ kind: 'tags' }) },
               tags.length > 3 && '+' + (tags.length - 3), icon(tags.length ? 'edit' : 'plus', 13),
               !tags.length && label('addTags'))),
-          group && h('div', { className: 'ov-bot-profile-actions' },
+          h('div', { className: 'ov-bot-profile-actions' },
+            !readOnly && executionLink(room),
+            group && h(React.Fragment, null,
             shortcut('automations', 'clock', t('auto.title')),
-            shortcut('connectors', 'apps', t('connectors.title')))),
+            shortcut('connectors', 'apps', t('connectors.title'))))),
         group && h('section', null,
           heading(label('members'), members.length),
           h(ProfileList, { items: members, kind: 'members', render: bot =>
@@ -1273,7 +1282,7 @@ export function createCrew({ ctx, visitSkills, React, h, t, date, Markdown, crea
     useLayoutEffect(() => {
       if (!focusPanel.current) return
       const target = !details ? 'info' : settings ? 'overview-back' :
-        typeof focusPanel.current === 'string' ? focusPanel.current : 'close'
+        typeof focusPanel.current === 'string' ? focusPanel.current : wide ? 'info' : 'close'
       focusPanel.current = false
       const node = shell.current.querySelector('.ov-bot-crew-info:not([hidden]) [data-memory=crew-' + target + '], .ov-bot-crew-head [data-memory=crew-' + target + ']')
       node?.focus({ preventScroll: true })
@@ -1385,7 +1394,7 @@ export function createCrew({ ctx, visitSkills, React, h, t, date, Markdown, crea
           h(Composer, { room, members, data, field, draft, write, sent: latest, model,
             locating: !!jump?.replyId, answering: !!question }))),
       panel && h(React.Fragment, { key: taskVisit }, panel),
-      !group && (details || tasks) && h(Overview, { room, data, overview, Automations, open, toggle: toggleRow,
+      !group && (details || tasks) && h(Overview, { room, data, overview, Automations, open, wide, toggle: toggleRow,
         hidden: !details || settings, close: closePanel, settings: () => { focusPanel.current = true; configure(true) } }),
       details && (group || settings) && h(Details, { room, data, members, edit, close: closePanel, noteDraft, setNoteDraft,
         inProgress: !!model.current.length || !!data.tasks?.some(active), back: !group && backToOverview }),

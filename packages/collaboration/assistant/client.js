@@ -1,4 +1,4 @@
-import { windowState } from './window-state.js'
+import { windowState, dockStatus } from './window-state.js'
 import { floatingBots } from './window.js'
 import { createPortraits } from './views/portraits.js'
 import { attention, foldedKey, isWatching } from './attention.js'
@@ -194,7 +194,7 @@ export function installAssistant(ctx, logo, picker, deliver = () => {}, workflow
     })
     const imagePath = /\.(png|jpe?g|gif|webp|avif|bmp)$/i
     function ReplyFiles({ files, children }) {
-      const [failed, setFailed] = useState(false)
+      const [failed, setFailed] = useState('')
       const paths = new Map(files.paths)
       const fileDrag = ctx.get('fileDrag')?.actions
       const fileImages = fileDrag && {
@@ -209,18 +209,20 @@ export function installAssistant(ctx, logo, picker, deliver = () => {}, workflow
       }
       async function openFile(path) {
         const full = paths.get(path)
+        if (!full) return setFailed('fileUnavailable')
+        if (!desktopFiles?.open) return setFailed('viewerUnavailable')
         try {
           // The CoBot panel has no session sidebar. Use the host desktop's
           // viewer for documents and reveal other files without launching them.
           const reveal = !imagePath.test(full) && !/\.(html?|pdf|txt|md)$/i.test(full)
-          const result = full && await desktopFiles?.open({ path: full, ...(reveal && { action: 'reveal' }) })
-          setFailed(!result?.ok)
-        } catch { setFailed(true) }
+          const result = await desktopFiles.open({ path: full, ...(reveal && { action: 'reveal' }) })
+          setFailed(result?.ok ? '' : 'openFileFailed')
+        } catch { setFailed('openFileFailed') }
       }
-      const content = MarkdownDelegateProvider && paths.size
+      const content = MarkdownDelegateProvider
         ? h(MarkdownDelegateProvider, { openFile, fileImages }, children) : children
       return h(React.Fragment, null, content,
-        (files.unavailable || !MarkdownDelegateProvider || failed) && h('small', { role: 'alert' }, t('openFileFailed')))
+        failed && h('small', { role: 'alert' }, t(failed)))
     }
     function Markdown({ text, render, running = false, replyFiles }) {
       const fallback = h('div', { className: 'ov-bot-plain' }, text)
@@ -282,10 +284,11 @@ export function installAssistant(ctx, logo, picker, deliver = () => {}, workflow
       request = { tab, destination, back: back ?? (() => navigate(previous)) }
       navigate({hub:true, request, sequence: ++sequence})
     }
-    const crew = createCrew({ ...ui, avatars, call, openCrew, openCoBot, openHub, createCrewForms, crewTargets,
+    const crew = createCrew({ ...ui, avatars, call, openWorkflows, openCrew, openCoBot, openHub, createCrewForms, crewTargets,
       createMentions, hasFileMention, createComposerMenus, explain })
     const Automations = createAutomations({ ...ui, icon: crew.icon, explain })
-    const Hub = createHub({ ...ui, avatars, createLibrary, createActivity, createDashboard, createSkills, call, openCoBot,
+    const { Window, Entry, useWindow, WindowPreferences } = floatingBots(store, {icon:crew.icon, Face:crew.Face, MainFace:avatars.Sidebar, taskPreview:crew.taskPreview, t, elapsed, openCrew, openHub, advanced:openWorkflows})
+    const Hub = createHub({ ...ui, avatars, WindowPreferences, createLibrary, createActivity, createDashboard, createSkills, call, openCoBot,
       version, crewIcon: crew.icon, Permissions: crew.Connectors, AssistantPermissions: crew.AssistantPermissions,
       getRequest: () => route.request ?? request, consume: current => { if (request === current) request = undefined } })
     const openLibrary = target => openHub('manage', target)
@@ -636,7 +639,6 @@ export function installAssistant(ctx, logo, picker, deliver = () => {}, workflow
             h('span', null, t('assistantGroup')), h('span', null, '· ' + rooms.count),
             !show && unread && h('i', { className: 'ov-bot-folded-unread', role: 'status', 'aria-label': t('unread', { name: title }) }),
             crew.icon('right', 13)) : t('assistantGroup'),
-          h('button', {type:'button','data-memory':'open-hub', title:t('assistantSettings'), 'aria-label':t('assistantSettings'), onClick:()=>openHub('assistant')}, crew.icon('settings',15)),
           rooms && h('button', { type: 'button', ref: listSearch, 'data-memory': 'crew-list', title: t('crew.search'),
             'aria-label': t('crew.searchChats'), 'aria-expanded': searching,
             onClick: () => { fold(false); search(searching ? undefined : '') } }, crew.icon('search', 16)),
@@ -693,20 +695,18 @@ export function installAssistant(ctx, logo, picker, deliver = () => {}, workflow
       const destination = useRoute()
       return h(ModelRuntime.Provider, {value:{ctx, picker, t, useMobile: props.useMobile, useDocumentPortal: props.useDocumentPortal}},
         h('div', { className:'ov-assistant-home', 'data-hub': destination.hub || undefined },
-        destination.workflows ? workflows(() => navigate(destination.previous)) :
+        destination.workflows ? workflows(() => navigate(destination.previous), destination.scope) :
         destination.hub ? h(Hub, { ...props,key:destination.sequence }) : h(Assistant, props)))
     }
-    function openWorkflows() {
-      if (route.workflows) return store.open()
-      navigate({workflows:true,previous:route})
+    function openWorkflows(id, group = false) {
+      if (route.workflows && !route.scope) return store.open()
+      navigate({workflows:true,previous:route.workflows ? route.previous : route,scope:typeof id === 'string' ? { id, group } : undefined})
     }
-    const {Window,Entry,useWindow} = floatingBots(store,{icon:crew.icon,t,openHub,advanced:openWorkflows})
     function Dock(props) {
       const destination = useRoute()
       const { mode } = useWindow()
       const active = mode === 'full' && !destination.page && !destination.hub && !destination.workflows
-      const wide = true
-      const { data } = useView('cobot', { op: 'status', ...(wide && { crew: true }) }, 3000)
+      const { data } = useView('cobot', { op: 'status', crew: true }, 3000)
       // Batch mounted rows only when an archive changes. Polling all rows
       // with every status refresh would repeatedly read unrelated sessions.
       useEffect(() => {
@@ -729,11 +729,13 @@ export function installAssistant(ctx, logo, picker, deliver = () => {}, workflow
       }, [active, data])
       const hide = data?.sessionId && h('style', null,
         '[role="treeitem"][data-row-key="session:' + CSS.escape(data.sessionId) + '"] { display:none !important }')
-      const unread = !!data?.enabled && (data.latest > seen || !!data.crew?.recent.some(row=>row.attentionCount))
-      useEffect(()=>store.set({unread}),[unread])
+      const unread = !!data?.enabled && data.latest > seen
+      const summary = dockStatus(data, unread, destination.room || 'cobot')
+      const { status, count } = summary
+      useEffect(()=>store.set({unread,status,count}),[unread,status,count])
       const Portal = props.useDocumentPortal()
       return h(React.Fragment,null,hide,
-        h(Portal,null,h(Window,{data,destination,navigation:h(Directory,{data,seen})},h(Home,props))))
+        h(Portal,null,h(Window,{summary,destination,navigation:h(Directory,{data,seen})},h(Home,props))))
     }
     ctx.slots.inject('sidebar.session.action', () => ctx.slots.register({
       name:'sidebar.session.action', id:panel, order:-100, locale:section,

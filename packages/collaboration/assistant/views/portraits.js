@@ -8,6 +8,9 @@ import { mainPortrait, portraitId, portraitIds } from '../core/portrait-ids.ts'
 
 const presets = new Map(portraitIds.map((id, index) => [id, [forge, scout, sage, guard, spark, pilot][index]]))
 
+const cutouts = new Set(presets.values())
+const isCutout = src => cutouts.has(src) || undefined
+
 // DSH mounts the sidebar, conversation and settings under independent roots.
 // 头像按需读取并跨视图共享，不把图片放进聊天或任务轮询。
 export function createPortraits({ ctx, React, h, call }) {
@@ -65,7 +68,7 @@ export function createPortraits({ ctx, React, h, call }) {
   }
   function Mark({ size = 20 }) {
     const src = useSource('cobot', mainPortrait)
-    return h('img', { className: 'ov-bot-cobot-mark', src, width: size, height: size, alt: '', draggable: false })
+    return h('img', { className: 'ov-bot-cobot-mark', 'data-cutout': isCutout(src), src, width: size, height: size, alt: '', draggable: false })
   }
   function useAvatar() {
     const idle = useSource('cobot', mainPortrait)
@@ -78,5 +81,5 @@ export function createPortraits({ ctx, React, h, call }) {
       if (!value) void item.load()
     }
   }
-  return { Avatar: Mark, Still: Mark, Sidebar: Mark, useAvatar, useMood: () => ({}), useSource, usePortrait, refresh, portraitIds }
+  return { Avatar: Mark, Still: Mark, Sidebar: Mark, useAvatar, useMood: () => ({}), useSource, isCutout, usePortrait, refresh, portraitIds }
 }

@@ -7,6 +7,7 @@ import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import { action, planner, view } from '../packages/collaboration/actions.ts'
 import {
   clean,
+  continueJob,
   create,
   dependencies,
   fresh,
@@ -16,7 +17,7 @@ import {
   ready,
   role,
 } from '../packages/collaboration/board.ts'
-import { attention, emptyRole, type Job, type Workspace } from '../packages/collaboration/contracts.ts'
+import { attention, botRole, isBotRole, emptyRole, type Job, type Workspace } from '../packages/collaboration/contracts.ts'
 import { Engine } from '../packages/collaboration/engine.ts'
 import {
   allowsStep,
@@ -105,7 +106,7 @@ function fixture(db = new Ledger()) {
   }
   const dispatch = async (extra: object = {}) => {
     const job = await draft(extra)
-    await action(e, { action: 'queue', ...stamp(job) })
+    await action(e, { action: 'queue', ...stamp(job), previous:e.state.roles.find(r=>r.id===job.roleId) })
     await new Promise((resolve) => setImmediate(resolve))
     return e.row(job.id)
   }
@@ -1298,4 +1299,178 @@ test('assistant asks for a worker decision at most once and keeps initial reply 
   } as unknown as Parameters<typeof botModel>[0], () => {})
   await model({route:{provider:'fake',model:'test'},system:'test',input:'{}',signal:new AbortController().signal,check(){},needsDecision:()=>true})
   assert.deepEqual(sizes,[1,3])
+})
+
+function directoryFixture() {
+  const route = { provider: 'fake', model: 'test' }
+  const bots = ['cobot', 'helper', 'other'].map(id => ({
+    id, name: id, instruction: id + ' instructions', route,
+    targets: [{id: space.id, root: space.root}],
+  }))
+  return { bots, groups: [{id: 'group', name: 'Room', goal: 'Group objective', members: ['cobot','helper']}] }
+}
+
+test('linked profiles survive reload without storing another Bot, overriding identity or rebinding by name', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'ov-profiles-'))
+  const file = join(dir, 'board.sqlite')
+  const source = directoryFixture()
+  const live = () => source
+  const db = new Ledger(file, live)
+  const f = fixture(db)
+  const id = botRole('helper')
+  const previous = db.state.roles.find(r=>r.id===id)!
+  assert.equal(db.state.roles.length, source.bots.length)
+  assert.equal(db.revision, 0)
+  const value = {...previous, review:true, name:'spoofed', instruction:'spoofed', route:{provider:'bad',model:'bad'},steps:8,tools:['read']}
+  await action(f.e, {action:'profile', previous, value})
+  const current = db.state.roles.find(r=>r.id===id)!
+  assert.deepEqual(current, {...previous, review:true, steps:8, tools:['read']})
+  await assert.rejects(action(f.e, {action:'profile', previous, value}), /changed/)
+  await assert.rejects(action(f.e, {action:'role', previous:current, value}), /role/)
+  await assert.rejects(action(f.e, {action:'removeRole', id}), /role/)
+  await assert.rejects(action(f.e, {action:'profile', previous:current, value:{...value,tools:['write']}}))
+  const job = await f.dispatch({roleId:id})
+  assert.equal(job.status, 'running')
+  const member = source.bots.find(b=>b.id==='helper')!
+  member.name = 'Renamed'
+  member.route = {provider:'other',model:'new'}
+  assert.deepEqual(db.state.roles.find(r=>r.id===id)?.route, member.route)
+  assert.deepEqual(f.e.row(job.id).policy, current)
+  member.targets = []
+  assert.match(f.e.guard(f.agents.get(job.session!)!, 'read')!, /unavailable/)
+  f.e.dispose()
+  const raw = new Ledger(file)
+  assert.equal(raw.state.roles.length,0)
+  assert.equal(raw.state.directory,undefined)
+  assert.deepEqual(Object.keys(raw.state.profiles![id]!).sort(), ['cost','parallel','review','skills','steps','tokens','tools'])
+  raw.close()
+  const reopened = new Ledger(file,live)
+  t.after(()=>{reopened.close();rmSync(dir,{recursive:true,force:true})})
+  assert.equal(reopened.state.roles.find(r=>r.id===id)?.steps,8)
+  member.id = 'replacement'
+  assert.equal(reopened.state.roles.find(r=>r.id===botRole(member.id))?.steps,emptyRole.steps)
+  assert.equal(reopened.state.roles.some(r=>r.id===id),false)
+  assert.deepEqual(reopened.state.jobs.find(j=>j.id===job.id)?.policy,current)
+})
+
+test('adopting the live Bot directory preserves legacy sessions, roles and workflow history by ID', async t=>{
+  const dir = mkdtempSync(join(tmpdir(), 'ov-previous-'))
+  const file = join(dir,'board.sqlite')
+  const old = new Ledger(file)
+  old.update(s=>{
+    const reviewer = s.roles.find(r=>r.id==='review')!
+    reviewer.name = 'helper'
+    reviewer.route = {provider:'fake',model:'test'}
+    const j = create(s,space,request)
+    queue(s,j)
+    Object.assign(j,{status:'done',session:'first',end:8,result:'accepted',route:reviewer.route})
+    s.team={rooms:[{id:'old',title:'Earlier project',created:1,revision:2,targets:[space],members:['review'],
+      workers:['review'],pool:[],rounds:4,assignments:4,automatic:true,memory:false,preference:'balanced',
+      messages:[],notes:[],grants:{}}],alarms:[]}
+  })
+  const snapshot = JSON.parse(JSON.stringify(old.state))
+  const revision = old.revision
+  old.close()
+  const db = new Ledger(file, directoryFixture)
+  const f=fixture(db)
+  t.after(()=>{f.e.dispose();rmSync(dir,{recursive:true,force:true})})
+  assert.equal(db.revision,revision)
+  assert.deepEqual(db.state.jobs,snapshot.jobs)
+  assert.deepEqual(db.state.team,snapshot.team)
+  assert.deepEqual(db.state.roles.filter(r=>!isBotRole(r.id)),snapshot.roles)
+  const j = db.state.jobs[0]!
+  db.update(s=>continueJob(s,s.jobs[0]!,'Again'))
+  const follow = db.state.jobs.find(row=>row.parent===j.id)!
+  assert.equal(follow.session,j.session)
+  assert.equal(follow.roleId,'review')
+  assert.deepEqual(follow.policy,j.policy)
+  const team = new Team(f.e,async()=> 'ok')
+  t.after(()=>team.dispose())
+  assert.equal(team.view().rooms.find(r=>r.id==='old')?.members[0],'review')
+})
+
+test('advanced group workflows enforce exact membership, shared grants and live revocation during dispatch', async t=>{
+  const source=directoryFixture()
+  const f=fixture(new Ledger(':memory:',()=>source))
+  const actor=botRole('cobot'), worker=botRole('helper'), outsider=botRole('other')
+  const team=new Team(f.e,async req=>{
+    assert.equal(JSON.parse(req.input).groupGoal,source.groups[0]!.goal)
+    await assert.rejects(req.invoke!({...work,roleId:outsider},'bad'),/revoked/)
+    await req.invoke!({...work,roleId:worker},'ok')
+    return 'Waiting'
+  })
+  t.after(()=>{team.dispose();f.e.dispose()})
+  const spec={op:'create',crewId:'group',title:'Check',members:[actor,worker],workers:[worker],pool:[],targets:[space],
+    rounds:3,assignments:3,memory:false,preference:'balanced',automatic:true}
+  for (const bypass of [{members:[actor]},{workers:[outsider]},{pool:[outsider]},{crewId:undefined},{crewId:'other'}])
+    await assert.rejects(team.command({...spec,...bypass}),/revoked/)
+  const helper=source.bots.find(b=>b.id==='helper')!
+  const targets=helper.targets
+  helper.targets=[]
+  await assert.rejects(team.command(spec),/revoked/)
+  await assert.rejects(f.draft({roleId:worker}),/revoked/)
+  helper.targets=targets
+  await team.command(spec)
+  const r = team.view().rooms[0]!
+  const input = {op:'send',room:r.id,actor,revision:r.revision,text:'Run'}
+  source.groups[0]!.members=['cobot','other']
+  await assert.rejects(team.command(input),/revoked/)
+  source.groups[0]!.members=['cobot','helper']
+  await team.command(input)
+  await flushTeam()
+  assert.equal(f.sent.length,1)
+  const job=f.e.state.jobs[0]!
+  assert.equal(job.roleId,worker)
+  assert.equal(job.room,r.id)
+  const prior: Job = {...job, status:'done', result:'Done', end:3}
+  source.groups[0]!.members=['helper','other']
+  assert.throws(()=>continueJob({...f.e.state, jobs:[prior]},prior,'Again'),/revoked/)
+  source.groups[0]!.members=['cobot','helper']
+  helper.targets=[{id:'w',root:'/different'}]
+  assert.throws(()=>f.e.verify(job),/revoked/)
+  assert.equal(team.view().rooms[0]!.messages.length>0,true)
+})
+
+test('a linked draft requires confirmation of its live model and permits cancellation after a grant is removed',async t=>{
+  const source=directoryFixture()
+  const f=fixture(new Ledger(':memory:',()=>source))
+  t.after(()=>f.e.dispose())
+  const id=botRole('helper')
+  const job=await f.draft({roleId:id})
+  const previous=f.e.state.roles.find(r=>r.id===id)!
+  const helper=source.bots.find(b=>b.id==='helper')!
+  const original=helper.route
+  helper.route={provider:'other',model:'new'}
+  await assert.rejects(action(f.e,{action:'queue',...stamp(job),previous}),/changed/)
+  assert.equal(f.e.row(job.id).status,'draft')
+  helper.route=original
+  await action(f.e,{action:'queue',...stamp(job),previous})
+  await flushTeam()
+  helper.targets=[]
+  await action(f.e,{action:'stop',...stamp(f.e.row(job.id))})
+  assert.ok(['stopping','cancelled'].includes(f.e.row(job.id).status))
+})
+
+test('Bot model pools are opt-in and never change the stored chat model',async t=>{
+  for(const allowPool of [false,true]){
+    const source=directoryFixture()
+    const helper=source.bots.find(b=>b.id==='helper')!
+    helper.route={provider:'fake',model:'pinned'}
+    const f=fixture(new Ledger(':memory:',()=>source))
+    const actor=botRole('cobot'),worker=botRole('helper')
+    const previous=f.e.state.roles.find(r=>r.id===worker)!
+    await action(f.e,{action:'profile',previous,value:{...previous,allowPool}})
+    const team=new Team(f.e,async req=>{
+      await req.invoke!({...work,roleId:worker},'worker')
+      return 'wait'
+    })
+    t.after(()=>{team.dispose();f.e.dispose()})
+    await team.command({op:'create',crewId:'group',title:'Room',members:[actor,worker],workers:[worker],pool:[actor],
+      targets:[space],rounds:3,assignments:3,memory:false,preference:'quality',automatic:true})
+    const r=team.view().rooms[0]!
+    await team.command({op:'send',room:r.id,actor,revision:r.revision,text:'Run'})
+    await flushTeam()
+    assert.equal(f.e.state.jobs[0]?.policy?.route?.model,allowPool?'test':'pinned')
+    assert.equal(f.e.state.roles.find(x=>x.id===worker)?.route?.model,'pinned')
+  }
 })
