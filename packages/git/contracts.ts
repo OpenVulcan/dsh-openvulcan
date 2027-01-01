@@ -15,7 +15,18 @@ export type Status = Update & {
   model?: string
   version: string
 }
-export type History = { id: string; subject: string; author: string; date: string }
+export type GitRef = { kind: 'local' | 'remote' | 'tag'; name: string }
+export type History = {
+  id: string
+  subject: string
+  body: string
+  author: string
+  email: string
+  date: string
+  parents: string[]
+  refs: GitRef[]
+}
+export type HistoryPage = { commits: History[]; next?: string }
 export type Action =
   | 'repositories'
   | 'wait'
@@ -47,6 +58,7 @@ export interface Query {
   force?: boolean
   resume?: boolean
   offset?: number
+  headOnly?: boolean
 }
 export interface Preview {
   patch: string

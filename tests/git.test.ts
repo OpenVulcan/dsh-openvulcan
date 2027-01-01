@@ -1,14 +1,15 @@
 import test, { type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { execFile } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { promisify } from 'node:util'
 import { mkdtemp, writeFile, rm, rename } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { setTimeout as pause } from 'node:timers/promises'
+import { layoutGraph } from '../packages/git/graph-layout.ts'
 import { Monitor } from '../packages/git/monitor.ts'
 import { GitPreferences } from '../packages/git/preferences.ts'
-import { syncDefaults } from '../packages/git/contracts.ts'
+import { syncDefaults, pageSize } from '../packages/git/contracts.ts'
 import { fetchUpstream, history, metadata, operate, preview, status, type Git } from '../packages/git/repository.ts'
 import { official, type Query } from '../packages/git/contracts.ts'
 import { RefreshGate, CheckoutCache, RecentLookups, type Watch } from '../packages/git/cache.ts'
@@ -52,6 +53,7 @@ test('real Git: empty index, literal pathspecs, preview, stale selection and his
   const git = repository(root)
   await git('init', ['init', '-b', 'main'])
   assert.equal((await metadata(git))?.branch, 'main')
+  assert.deepEqual((await history(git, 0, false, true)).commits, [])
   const path = '[a] 空格.md'
   await writeFile(join(root, path), 'hello')
   await writeFile(join(root, 'a 空格.md'), 'private')
@@ -87,7 +89,7 @@ test('real Git: empty index, literal pathspecs, preview, stale selection and his
   const after = await status(git)
   assert.equal(after.changes.find((c) => c.path === 'next.md')?.old, path)
   await apply('unstage', { path: 'next.md' })
-  assert.equal((await history(git)).at(0)?.subject, 'first')
+  assert.equal((await history(git)).commits.at(0)?.subject, 'first')
   await assert.rejects(apply('create', { text: '--detach' }), /invalid-branch/)
   await apply('create', { text: 'feature/one' })
   assert.equal((await metadata(git))?.branch, 'feature/one')
@@ -116,7 +118,7 @@ test('linked worktrees share a common directory, not HEAD; pull and push use the
     const snapshot = await status(git)
     await operate(git, { action, sessionId: 'a', repo: 0, version: snapshot.version }, snapshot)
   }
-  assert.equal((await history(repository(remote)))[0]?.subject, 'second')
+  assert.equal((await history(repository(remote))).commits[0]?.subject, 'second')
   await git('switch', ['switch', '--detach'])
   assert.equal((await metadata(git))?.branch, null)
 })
@@ -412,6 +414,12 @@ test('a shared worktree reuses reads, tracks missed revisions, and only fetches 
   assert.notEqual((await monitor.wait(initial, controller.signal)).revision.work, initial.work)
   await Promise.all([monitor.status(), monitor.branches(), monitor.history(0)])
   assert.deepEqual(calls, ['status', 'for-each-ref', 'log', 'status'])
+  await monitor.history(0, true)
+  await monitor.history(0)
+  assert.equal(calls.filter((c) => c === 'log').length, 2)
+  monitor.written('refs')
+  await Promise.all([monitor.history(0), monitor.history(0)])
+  assert.equal(calls.filter((c) => c === 'log').length, 3)
   const waits = [subscriber(), subscriber()]
   t.mock.timers.tick(60000)
   await Promise.resolve()
@@ -473,4 +481,103 @@ test('slow checkouts survive idle expiry and combine invalidations into a single
   assert.equal(reads, 2)
   t.mock.timers.tick(15000)
   assert.equal(expired, 1)
+})
+
+test('graph lanes cross a page boundary and meet at the shared ancestor', () => {
+  const commits = [
+    { id: 'merge', parents: ['main', 'side', 'third'] },
+    { id: 'third', parents: ['fork'] },
+    { id: 'side', parents: ['fork'] },
+    { id: 'main', parents: ['fork'] },
+    { id: 'fork', parents: [] },
+    { id: 'other', parents: [] },
+  ]
+  const whole = layoutGraph(commits)
+  const first = layoutGraph(commits.slice(0, 2))
+  const second = layoutGraph(commits.slice(2), first.next)
+  assert.deepEqual(first.next, ['main', 'side', 'fork'])
+  assert.deepEqual([...first.rows, ...second.rows], whole.rows)
+  assert.deepEqual(second.next, [])
+  function row(id: string) {
+    return whole.rows[commits.findIndex((c) => c.id === id)]!
+  }
+  assert.deepEqual(row('merge').outgoing, [0, 1, 2])
+  assert.deepEqual(row('fork').incoming, [0, 1, 2])
+  assert.deepEqual(row('side').through, [0, 2])
+  assert.equal(row('other').lane, 0)
+  assert.equal(row('other').incoming.length, 0)
+})
+
+test('graph distinguishes HEAD, similarly named refs, detached commits and remote-only tips', async (t) => {
+  const git = repository(await folder(t))
+  await git('init', ['init', '-b', 'main'])
+  await git('commit', ['commit', '--allow-empty', '-m', 'initial'])
+  const initial = (await status(git)).head
+  async function commit(...parents: string[]) {
+    return (
+      await git('commit-tree', [
+        'commit-tree',
+        'HEAD^{tree}',
+        ...parents.flatMap((p) => ['-p', p]),
+        '-m',
+        'merge ' + parents.length,
+        '-m',
+        '正文\n\nmultiple lines',
+      ])
+    ).stdout.trim()
+  }
+  const side = await commit(initial)
+  const remote = await commit()
+  const merge = await commit(initial, side)
+  await git('branch', ['branch', 'feature/part,one', side])
+  await git('tag', ['tag', '-a', 'feature/part,one', side, '-m', 'annotated'])
+  await git('update-ref', ['update-ref', 'refs/remotes/origin/next', remote])
+  await git('switch', ['switch', '--detach', merge])
+  const all = (await history(git)).commits
+  assert.equal(all.length, 4)
+  const find = (id: string) => all.find((c) => c.id === id)!
+  assert.deepEqual(find(merge).parents, [initial, side])
+  assert.equal(find(merge).body, '正文\n\nmultiple lines')
+  assert.equal(find(merge).email, 'a@example.invalid')
+  for (const c of all) for (const parent of c.parents) assert(all.indexOf(c) < all.indexOf(find(parent)))
+  assert.deepEqual(find(remote).refs, [{ kind: 'remote', name: 'origin/next' }])
+  assert.deepEqual(
+    find(side)
+      .refs.map((r) => r.kind)
+      .sort(),
+    ['local', 'tag'],
+  )
+  assert(find(side).refs.every((r) => r.name === 'feature/part,one'))
+  const current = await history(git, 0, true)
+  assert(!current.commits.some((c) => c.id === remote))
+  assert(current.commits.some((c) => c.id === merge))
+  await assert.rejects(history(git, -1), /invalid-page/)
+})
+
+test('graph queries one page plus lookahead without a separate count', async (t) => {
+  const root = await folder(t)
+  const git = repository(root)
+  await git('init', ['init', '-b', 'main'])
+  const commits = Array.from(
+    { length: pageSize },
+    (_, i) =>
+      'commit refs/heads/main\ncommitter Test <a@example.invalid> ' + (1700000000 + i) + ' +0000\ndata 1\nx\n\n',
+  ).join('')
+  execFileSync('git', ['fast-import', '--quiet'], { cwd: root, input: commits + 'done\n', windowsHide: true })
+  assert.equal((await history(git)).next, undefined)
+  await git('commit', ['commit', '--allow-empty', '-m', 'tip'])
+  const calls: string[] = []
+  const runner: Git = async (...args) => {
+    calls.push(args[0])
+    return git(...args)
+  }
+  const first = await history(runner)
+  const second = await history(runner, pageSize)
+  assert.deepEqual(calls, ['log', 'log'])
+  assert.equal(first.commits.length, pageSize)
+  assert(first.next)
+  assert.equal(second.commits.length, 1)
+  assert.equal(second.commits[0]?.id, first.next)
+  assert.deepEqual(layoutGraph(first.commits).next, [first.next])
+  assert.equal(second.next, undefined)
 })

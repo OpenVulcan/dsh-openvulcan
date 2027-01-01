@@ -217,7 +217,7 @@ export class GitService {
         if (q.resume === true) monitor.change('head')
         return monitor.wait(q.since, signal)
       }
-      if (q.action === 'history') return monitor.history(q.offset)
+      if (q.action === 'history') return monitor.history(q.offset, q.headOnly)
       if (q.action === 'branches') return monitor.branches()
       const mutation = writes.has(q.action)
       if (mutation && (this.busy.has(info.commonDir) || this.fetching.has(info.commonDir))) throw Error('busy')

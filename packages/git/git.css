@@ -55,3 +55,65 @@ html[data-ov-skin] dialog.ovg {--ovg-radius:0px}
 .ovg-options input[role=switch]:checked {background:var(--ovg-accent)}
 .ovg-options input[role=switch]:checked::before {margin-inline-start:auto}
 .ovg-options p {color:var(--ovg-muted);font-size:12px;line-height:1.6}
+
+dialog.ovg[data-graph] {width:min(1020px,96vw);box-sizing:border-box;overflow:auto}
+.ovg[data-graph] nav {overflow-x:auto}
+.ovg[data-graph] header {flex-wrap:wrap}
+html[data-ov-skin="vulcan-dark"] .ovg-graph {color-scheme:dark}
+html[data-ov-skin="vulcan-light"] .ovg-graph {color-scheme:light}
+.ovg-graph {
+  --ovg-track-0:light-dark(#3567d4,#89b5ff);
+  --ovg-track-1:light-dark(#07866c,#49d7af);
+  --ovg-track-2:light-dark(#9952c7,#d49bff);
+  --ovg-track-3:light-dark(#c1690b,#ffbc60);
+  --ovg-track-4:light-dark(#c6406c,#fd8fb5);
+  --ovg-track-5:light-dark(#0089ac,#66d4ec);
+  container-type:inline-size;
+}
+.ovg-graph-tools,.ovg-key,.ovg-detail-title,.ovg-ref,.ovg-summary {display:flex;align-items:center;gap:6px;min-width:0}
+.ovg-graph-tools {margin:10px 0}
+.ovg-key,.ovg-graph footer,.ovg-graph-columns,.ovg-commit>time,.ovg-graph-author,.ovg-detail dt {color:var(--ovg-muted);font-size:12px}
+.ovg-key i {width:9px;height:9px;box-sizing:border-box;border:2px solid var(--ovg-track-0);background:var(--ovg-track-0);border-radius:50%}
+.ovg-key i[data-merge] {background:none;margin-inline-start:8px}
+.ovg-graph-scroll {max-height:clamp(172px,calc(84vh - 247px),550px);overflow:auto;overscroll-behavior:contain;border:1px solid var(--ovg-line);scroll-padding-top:32px}
+.ovg-graph:has(.ovg-detail) .ovg-graph-scroll {max-height:clamp(132px,calc(84vh - 415px),420px)}
+.ovg-graph-scroll p {padding:16px;text-align:center}
+.ovg-graph-table {min-width:calc(var(--ovg-tree) + 580px);--ovg-cols:var(--ovg-tree) minmax(0,1fr) minmax(90px,14%) 86px 78px}
+.ovg .ovg-commit,.ovg-graph-columns {
+  box-sizing:border-box;display:grid;grid-template-columns:var(--ovg-cols);align-items:center;column-gap:12px;
+  width:100%;height:var(--ovg-row);text-align:start;padding:0 10px;border:none;border-radius:0;
+}
+.ovg-graph-columns {position:sticky;z-index:1;top:0;background:var(--ovg-soft);border-bottom:1px solid var(--ovg-line);height:31px}
+.ovg-graph-columns>span:first-child {text-align:center}
+.ovg .ovg-commit {box-shadow:inset 0 -1px color-mix(in srgb,var(--ovg-line) 62%,transparent)}
+.ovg .ovg-commit:not(:disabled):hover,.ovg .ovg-commit[aria-expanded=true] {color:var(--ovg-ink);background:color-mix(in srgb,var(--ovg-accent) 7%,var(--ovg-surface))}
+.ovg .ovg-commit[aria-expanded=true] {box-shadow:inset 2px 0 var(--ovg-accent)}
+.ovg .ovg-commit:focus-visible {outline:1px solid var(--ovg-accent);outline-offset:-2px}
+.ovg-tracks {display:block;justify-self:center;overflow:visible}
+.ovg-summary {overflow:hidden}
+.ovg-graph-author,.ovg-message,.ovg-ref>span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ovg-message {min-width:5em;flex:1}
+.ovg-ref {max-width:24%;gap:3px;flex:0 1 auto;border-radius:min(var(--ovg-radius),4px);background:color-mix(in srgb,currentColor 10%,transparent);color:var(--ovg-track-0);font-size:11px;padding:2px 5px}
+.ovg-ref svg {flex-shrink:0}
+.ovg-ref[data-kind=head] {flex:none;background:var(--ovg-track-0);color:light-dark(white,#131f34);font-weight:600;font-size:10px;letter-spacing:.3px}
+.ovg-ref[data-kind=tag] {color:var(--ovg-track-3)}
+.ovg-ref[data-kind=remote] {color:var(--ovg-track-1)}
+.ovg-detail {padding:8px 12px;border:1px solid var(--ovg-line);border-top:none;max-height:152px;overflow:auto;overflow-wrap:anywhere;user-select:text}
+.ovg-detail-title {justify-content:space-between;align-items:flex-start}
+.ovg-detail-title button {padding:0 6px}
+.ovg-detail-body {font-size:12px;white-space:pre-wrap;margin:5px 0}
+.ovg-detail dl {display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 15px;align-items:baseline;font-size:12px;margin:4px 0 0}
+.ovg-detail dd {margin:0;display:flex;gap:6px;align-items:center;flex-wrap:wrap;min-width:0}
+.ovg-detail dd .ovg-ref {max-width:100%}
+.ovg-detail dd button {padding:0;border:0}
+.ovg .ovg-detail dd button code {color:var(--ovg-track-0);text-decoration:underline;text-underline-offset:2px}
+@container (max-width:760px) {
+  .ovg-graph-table {min-width:calc(var(--ovg-tree) + 380px);--ovg-cols:var(--ovg-tree) minmax(0,1fr) 86px 74px}
+  .ovg-graph-author,.ovg-graph-columns>span:nth-child(3) {display:none}
+}
+@container (max-width:540px) {
+  .ovg-graph-table {min-width:calc(var(--ovg-tree) + 246px);--ovg-cols:var(--ovg-tree) minmax(0,1fr) 68px}
+  .ovg-graph-columns>span:nth-child(4),.ovg-commit time,.ovg-key {display:none}
+  .ovg-ref:not([data-kind=head]) {max-width:18%}
+  .ovg-graph-tools select {max-width:100%}
+}

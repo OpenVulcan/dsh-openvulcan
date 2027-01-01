@@ -28,7 +28,7 @@ export class Monitor {
   private lastFetch = Date.now()
   private snapshot?: Promise<Snapshot>
   private localBranches?: Promise<string[]>
-  private log?: { key: string; value: ReturnType<typeof history> }
+  private log = new Map<string, ReturnType<typeof history>>()
   private git: Git
   constructor(
     public info: Metadata,
@@ -76,6 +76,7 @@ export class Monitor {
     }
     this.snapshot = undefined
     if (refs) this.localBranches = undefined
+    if (refs || changes.has('upstream')) this.log.clear()
     changes.clear()
     this.wake()
   }
@@ -111,7 +112,7 @@ export class Monitor {
     if (force) {
       this.snapshot = undefined
       this.localBranches = undefined
-      this.log = undefined
+      this.log.clear()
     }
     // An invalidation during a slow read queues at most one new snapshot.
     // 慢查询期间收到变更时，等上一次结束后合并补读，避免并行扫描。
@@ -137,16 +138,19 @@ export class Monitor {
       throw e
     }
   }
-  async history(offset: number | undefined) {
+  async history(offset: number | undefined, headOnly = false) {
     const { head } = await this.status()
-    if (head === '(initial)') return []
-    const key = head + '-' + (offset ?? 0)
-    if (this.log?.key !== key) this.log = { key, value: history(this.git, offset) }
-    const result = this.log
+    const key = JSON.stringify([head, offset ?? 0, headOnly])
+    let result = this.log.get(key)
+    if (!result) {
+      result = history(this.git, offset, headOnly, head === '(initial)')
+      if (this.log.size >= 4) this.log.delete(this.log.keys().next().value!)
+      this.log.set(key, result)
+    }
     try {
-      return await result.value
+      return await result
     } catch (e) {
-      if (this.log === result) this.log = undefined
+      if (this.log.get(key) === result) this.log.delete(key)
       throw e
     }
   }

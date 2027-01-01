@@ -7,11 +7,11 @@ import {
   type Phase,
   type Query,
   type Status,
-  type History,
   type Preview,
 } from './contracts.ts'
 import { gitLocales, type Text, type TextKey } from './locales.ts'
 import { api, useUpdates } from './updates.ts'
+import { GitGraph } from './graph.tsx'
 import { Options } from './options.tsx'
 import styles from './git.css'
 
@@ -124,8 +124,7 @@ function Panel({ phase, sessionId, t, close }: Props & { phase: Phase; close(): 
   const [status, setStatus] = useState<Status>()
   const [tab, setTab] = useState<Tab>('changes')
   const [error, setError] = useState<TextKey>()
-  const [history, setHistory] = useState<History[]>([])
-  const [offset, setOffset] = useState(0)
+  const [graphRefresh, refreshGraph] = useState(0)
   const [limit, setLimit] = useState(pageSize)
   const [branches, setBranches] = useState<string[]>([])
   const [diff, setDiff] = useState<{ title: string; patch: string; index?: boolean }>()
@@ -147,7 +146,7 @@ function Panel({ phase, sessionId, t, close }: Props & { phase: Phase; close(): 
     setPreview(undefined)
     setError(undefined)
   }
-  async function run(cmd: Command, view: Tab = tab, skip = 0, auto = false) {
+  async function run(cmd: Command, view: Tab = tab, auto = false) {
     if (task.current) {
       if (!background.current) return
       task.current.abort()
@@ -196,11 +195,7 @@ function Panel({ phase, sessionId, t, close }: Props & { phase: Phase; close(): 
           if (!signal.aborted) setDiff((value) => (value === diff ? { ...diff, patch } : value))
         }
       }
-      if (view === 'history' && (!auto || current.head !== status?.head)) {
-        setHistory([])
-        setOffset(skip)
-        if (current.head !== '(initial)') setHistory(await call<History[]>({ action: 'history', offset: skip }, signal))
-      }
+      if (view === 'history' && cmd.force) refreshGraph((value) => value + 1)
       if (
         view === 'branches' &&
         (!auto || current.revision.id !== status?.revision.id || current.revision.refs !== status?.revision.refs)
@@ -243,10 +238,10 @@ function Panel({ phase, sessionId, t, close }: Props & { phase: Phase; close(): 
         setStatus((current) => (current ? { ...current, ...next } : current))
         return
       }
-      void run({ action: 'status' }, tab, offset, true)
+      void run({ action: 'status' }, tab, true)
     },
   )
-  const refresh = (view: Tab = tab, skip = 0) => void run({ action: 'status' }, view, skip)
+  const refresh = (view: Tab = tab) => void run({ action: 'status' }, view)
   const ask = (text: TextKey, cmd: Command) => {
     clear()
     setConfirm({ text, cmd })
@@ -285,6 +280,7 @@ function Panel({ phase, sessionId, t, close }: Props & { phase: Phase; close(): 
     <dialog
       ref={dialog}
       className="ovg"
+      data-graph={(tab === 'history' && !options && !confirm && !preview && !diff) || undefined}
       aria-label={t('git')}
       onCancel={(e) => {
         e.preventDefault()
@@ -329,7 +325,7 @@ function Panel({ phase, sessionId, t, close }: Props & { phase: Phase; close(): 
         {!options && (
           <button
             disabled={busy || phase !== 'active'}
-            onClick={() => void run({ action: 'status', force: true }, tab, offset)}
+            onClick={() => void run({ action: 'status', force: true }, tab)}
           >
             {t('refresh')}
           </button>
@@ -439,29 +435,7 @@ function Panel({ phase, sessionId, t, close }: Props & { phase: Phase; close(): 
                 </>
               )}
               {tab === 'history' && (
-                <>
-                  <div className="ovg-scroll">
-                    {!history.length && <p>{t('no-history')}</p>}
-                    {history.map((h) => (
-                      <div key={h.id} className="ovg-line">
-                        <code title={h.id}>{h.id.slice(0, 8)}</code>
-                        <span title={h.subject} className="ovg-path">
-                          {h.subject}
-                        </span>
-                        <small title={h.author}>{h.author}</small>
-                        <time>{h.date.slice(0, 10)}</time>
-                      </div>
-                    ))}
-                  </div>
-                  <footer>
-                    <button disabled={!offset} onClick={() => refresh(tab, offset - pageSize)}>
-                      {t('previous')}
-                    </button>
-                    <button disabled={history.length < pageSize} onClick={() => refresh(tab, offset + pageSize)}>
-                      {t('next')}
-                    </button>
-                  </footer>
-                </>
+                <GitGraph key={repo} sessionId={sessionId} repo={repo} status={status} refresh={graphRefresh} t={t} />
               )}
               {tab === 'branches' && (
                 <>

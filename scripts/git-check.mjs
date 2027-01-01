@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import path from 'node:path'
+import { pageSize } from '../packages/git/contracts.ts'
 import { checkGitScope } from './git-scope.mjs'
 import { seed } from './archive-check.mjs'
 
@@ -179,6 +180,74 @@ export async function checkGit({ home, host, browser, web, button, modelButton, 
     assert.equal(git('log', '-1', '--format=%s').trim(), 'Second revision')
     git('commit', '--allow-empty', '-m', 'outside')
     await dialog.getByText('outside', { exact: true }).waitFor()
+    const graph = dialog.locator('.ovg-graph')
+    const detail = graph.locator('[data-ovg=commit-detail]')
+    const graphRow = (id) => graph.locator('[data-commit="' + id + '"]')
+    const graphScope = graph.locator('[data-ovg=graph-scope]')
+    const tip = git('rev-parse', 'HEAD').trim()
+    const parent = git('rev-parse', 'HEAD^').trim()
+    const commit = (base, title) => git('commit-tree', 'HEAD^{tree}', '-p', base, '-m', title).trim()
+    const feature = commit(commit(parent, 'Record file changes'), 'Keep branch labels in sync')
+    const merge = git(
+      'commit-tree',
+      'HEAD^{tree}',
+      '-p',
+      tip,
+      '-p',
+      feature,
+      '-m',
+      'Merge branch previews',
+      '-m',
+      'Keep the graph up to date.',
+    ).trim()
+    git('update-ref', 'refs/heads/topic/labels', feature)
+    git('update-ref', 'refs/heads/main', merge, tip)
+    git('tag', 'v1.0', parent)
+    await graphRow(merge).locator('[data-kind=head]').waitFor()
+    await graphRow(parent).locator('[data-kind=tag]').waitFor()
+    await graphRow(external).locator('[data-kind=remote]').waitFor()
+    await graphRow(merge).click()
+    await detail.getByText('Keep the graph up to date.', { exact: true }).waitFor()
+    assert.equal(await detail.locator('dd button').count(), 2)
+    await page.screenshot({ path: path.join(home, 'git-graph.png') })
+    await detail.locator('button[title="' + feature + '"]').click()
+    await detail.getByText(feature, { exact: true }).waitFor()
+    await graphRow(feature).click()
+    await graphScope.selectOption('current')
+    await graphRow(merge).waitFor()
+    assert.equal(await graphRow(external).count(), 0)
+    await graphScope.selectOption('all')
+    await graphRow(external).waitFor()
+    git('branch', 'branch-without-head-change', feature)
+    await graphRow(feature).getByText('branch-without-head-change', { exact: true }).waitFor()
+    const reads = () => calls().filter((name) => name === 'log').length
+    await page.waitForTimeout(1200)
+    const beforeEdit = reads()
+    writeFileSync(path.join(cwd, 'test.md'), 'only a working tree edit')
+    await page.waitForTimeout(1400)
+    assert.equal(reads(), beforeEdit)
+    assert.equal(git('rev-parse', 'HEAD').trim(), merge)
+    console.log('Commit graph: merge, tag, remote, parent navigation, scope, new ref and file-only cache verified')
+    // Fill a second page on an unrelated older branch without touching the current checkout.
+    // 用较早的独立分支填充第二页，不改变当前检出内容。
+    const past = Array.from(
+      { length: pageSize },
+      (_, i) =>
+        'commit refs/heads/earlier\ncommitter Test <testing@example.invalid> ' +
+        (1700000000 + i) +
+        ' +0000\ndata 1\nx\n\n',
+    ).join('')
+    execFileSync('git', ['fast-import', '--quiet'], { cwd, input: past + 'done\n', windowsHide: true })
+    const older = graph.locator('[data-ovg=graph-next]')
+    await older.click()
+    await graph.locator('[data-commit]').first().waitFor()
+    const secondPage = await graph.locator('[data-commit]').count()
+    assert(secondPage > 0 && secondPage < pageSize)
+    const readsAfterPaging = reads()
+    await graph.locator('[data-ovg=graph-prev]').click()
+    await graphRow(merge).waitFor()
+    assert.equal(reads(), readsAfterPaging)
+    console.log('Commit graph: paged history and cached previous page verified')
     await action('branches').click()
     await dialog.locator('input').waitFor()
     git('branch', 'external-branch')
@@ -212,6 +281,9 @@ export async function checkGit({ home, host, browser, web, button, modelButton, 
     await page.locator('[data-ov-git=active]:visible').first().click()
     await action('stage').waitFor()
     await page.screenshot({ path: path.join(home, 'git-vulcan.png') })
+    await action('history').click()
+    await graphRow(merge).waitFor()
+    await page.screenshot({ path: path.join(home, 'git-graph-vulcan.png') })
     await dialog.getByLabel('Close').first().click()
     await button(page, 'Plugins').click()
     const row = page.locator('[data-plugin-row$=":openvulcan-git"]')

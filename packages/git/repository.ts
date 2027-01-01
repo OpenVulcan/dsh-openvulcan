@@ -1,5 +1,13 @@
 import { createHash } from 'node:crypto'
-import { commitLimit, pageSize, previewLimit, type Change, type History, type Query } from './contracts.ts'
+import {
+  commitLimit,
+  pageSize,
+  previewLimit,
+  type Change,
+  type GitRef,
+  type HistoryPage,
+  type Query,
+} from './contracts.ts'
 
 export type Git = (
   name: string,
@@ -104,24 +112,67 @@ export async function status(git: Git) {
   return parseStatus(stdout)
 }
 
-export async function history(git: Git, offset = 0): Promise<History[]> {
-  if (!Number.isSafeInteger(offset) || offset < 0 || offset > 1_000_000) throw Error('invalid-page')
-  const { stdout } = await git('log', [
-    'log',
-    '-z',
-    '--no-show-signature',
-    '--skip=' + offset,
-    '-n',
-    String(pageSize),
-    '--format=%H%x00%an%x00%aI%x00%s',
-  ])
-  const fields = stdout.split('\0'),
-    result: History[] = []
-  for (let i = 0; i + 3 < fields.length; i += 4) {
-    if (!hash.test(fields[i]!)) throw Error('invalid-history')
-    result.push({ id: fields[i]!, author: fields[i + 1]!, date: fields[i + 2]!, subject: fields[i + 3]! })
+// Full decorations distinguish a tag and a branch with the same short name.
+// Git forbids spaces in refs, so a comma inside a name remains unambiguous.
+// 完整引用可区分同名分支和标签。引用不含空格，仅以逗号加空格切分。
+function decorations(value: string) {
+  const result: GitRef[] = []
+  for (const item of value.split(', ')) {
+    const ref = item.replace(/^HEAD -> |^tag: /, '')
+    if (ref.startsWith('refs/heads/')) result.push({ kind: 'local', name: ref.slice(11) })
+    if (ref.startsWith('refs/remotes/') && !ref.endsWith('/HEAD')) result.push({ kind: 'remote', name: ref.slice(13) })
+    if (ref.startsWith('refs/tags/')) result.push({ kind: 'tag', name: ref.slice(10) })
   }
   return result
+}
+
+export async function history(git: Git, offset = 0, headOnly = false, unborn = false): Promise<HistoryPage> {
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset > 1_000_000 || typeof headOnly !== 'boolean')
+    throw Error('invalid-page')
+  if (headOnly && unborn) return { commits: [] }
+  // --date-order always emits children first. The look-ahead also guards
+  // against continuing a page after its reference set has changed.
+  // 按子提交优先的顺序读取，多取一条作为下一页首条的校验值。
+  const { stdout } = await git('log', [
+    'log',
+    '--date-order',
+    '--no-color',
+    '--no-show-signature',
+    '--no-patch',
+    '--no-notes',
+    '--decorate=full',
+    '-z',
+    '--skip=' + offset,
+    '--max-count=' + (pageSize + 1),
+    '--format=%H%x00%P%x00%an%x00%ae%x00%aI%x00%D%x00%s%x00%b',
+    ...(headOnly ? [] : ['--branches', '--remotes', '--tags']),
+    ...(unborn ? [] : ['HEAD']),
+    '--',
+  ])
+  const fields = stdout.split('\0')
+  if (fields.pop() !== '' || fields.length % 8 !== 0) throw Error('invalid-history')
+  const page: HistoryPage = { commits: [] }
+  for (let i = 0; i < fields.length; i += 8) {
+    const id = fields[i]!
+    const parents = fields[i + 1]!.split(' ').filter(Boolean)
+    if (!hash.test(id) || parents.some((parent) => !hash.test(parent))) throw Error('invalid-history')
+    if (page.commits.length === pageSize) {
+      page.next = id
+      break
+    }
+    const body = fields[i + 7]!.trimEnd()
+    page.commits.push({
+      id,
+      parents,
+      author: fields[i + 2]!,
+      email: fields[i + 3]!,
+      date: fields[i + 4]!,
+      refs: decorations(fields[i + 5]!),
+      subject: fields[i + 6]!,
+      body: body.length > 4096 ? body.slice(0, 4096) + '…' : body,
+    })
+  }
+  return page
 }
 
 export async function branches(git: Git) {
