@@ -22,6 +22,8 @@ import { UsagePage } from '../../usage/page.tsx'
 import { OptimizationPage, type OptimizationProps } from '../../optimization/page.tsx'
 import { optimizationLocales, type OptimizationText } from '../../optimization/locales.ts'
 import { optimizationSlot } from '../../settings/navigation.ts'
+import { mountGit, type GitClient } from '../../git/page.tsx'
+import gitLogo from '../icons/git.png'
 import optimizationLogo from '../icons/optimization.png'
 import { ArchivePage, type ArchiveHost, type ArchiveProps } from '../../archive/page.tsx'
 import { archiveLocales, type ArchiveText } from '../../archive/locales.ts'
@@ -136,6 +138,7 @@ export function apply(ctx: Client & SettingsContext) {
       ['openvulcan-skills', skillsLogo],
       [projectSection, groupsLogo],
       ['openvulcan-usage', usageLogo],
+      ['openvulcan-git', gitLogo],
       ['openvulcan-optimization', optimizationLogo],
       ['openvulcan-archive', archiveLogo],
       ['openvulcan-notifications', noticeLogo],
@@ -209,6 +212,7 @@ export function apply(ctx: Client & SettingsContext) {
       name: usageSlot, id, order: 14, label: () => text('title'), inject: () => ({ t: text }),
     }, UsagePage))
   }))
+  feature('openvulcan-git', () => ctx.inject(['slots', 'locale'], scope => mountGit(scope as unknown as GitClient)))
   feature('openvulcan-optimization', () => ctx.inject(['slots', 'locale', 'sessions'], scope => {
     const id = 'openvulcan-optimization'
     const sessions = scope.sessions
