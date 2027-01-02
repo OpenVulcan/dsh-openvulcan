@@ -1,4 +1,7 @@
 {
+  "work.received": "Follow-up received",
+  "work.unapplied": "Unconfirmed follow-up",
+  "work.restore": "Restore draft",
   "work.queued": "Instruction queued for the next step",
   "work.gateway": "Local API and IM",
   "work.network": "Grants standalone questions using this role and model. No history or tools. Up to 30 paid requests in one hour.",

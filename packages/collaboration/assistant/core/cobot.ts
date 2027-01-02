@@ -1844,6 +1844,14 @@ export function registerCoBot(ctx: Host, memory: ProjectMemory, experiments: Exp
       }
       return
     }
+    if (event.type === 'job/settled') {
+      const agent = ctx.agents.get(session.id)
+      if (agent?.session === session && projectsApi.onEvent(agent, event)) {
+        stream.notify()
+        queueMicrotask(() => void poll(true))
+      }
+      return
+    }
     if (event.type === 'request/header') {
       const agent = ctx.agents.get(session.id)
       if (agent?.session === session && projectsApi.onEvent(agent, event)) stream.notify()

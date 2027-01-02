@@ -232,7 +232,7 @@ export function createChat({ ctx, visitSession, React, h, t, date, avatars, Mark
       ? names.join(' + ') : treeLabel('integration', { count: integration.count })
   }
 
-  function Project({ sessionId, title, workspace, status, receipt, supplementToken, supplementQueued, approval, execution, worktree, actions, expanded, expand,
+  function Project({ sessionId, title, workspace, status, receipt, supplementToken, supplementQueued, supplementReceived, unapplied, approval, execution, worktree, actions, expanded, expand,
     siblings, compact, reference }) {
     const [failed, setFailed] = useState(false)
     const node = useRef(null)
@@ -307,6 +307,10 @@ export function createChat({ ctx, visitSession, React, h, t, date, avatars, Mark
         h(Execution, { execution }),
         receipt && h('small', null, t('work.proof', receipt)),
         supplementQueued && h('small', { role: 'status' }, t('work.queued')),
+        supplementReceived && h('small', null, t('work.received')),
+        unapplied && h('details', { className: 'ov-bot-work' },
+          h('summary', null, t('work.unapplied')), h('p', null, unapplied),
+          supplementToken && h('button', { type: 'button', onClick: () => updateAddition(unapplied) }, t('work.restore'))),
         supplementToken && actions.perform && h('div', { className: 'ov-bot-addition' },
           h('input', { value: addition, maxLength: 2000, disabled: actions.disabled, placeholder: t('work.nextStep'),
             'aria-label': t('work.nextStep'), onChange: e => updateAddition(e.target.value) }),

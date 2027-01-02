@@ -1,4 +1,7 @@
 {
+  "work.received": "已接收补充要求",
+  "work.unapplied": "补充要求未确认接收",
+  "work.restore": "恢复草稿",
   "work.queued": "已排队，等待本回合下一步",
   "work.gateway": "本机接口与消息桥接",
   "work.network": "仅使用当前角色和模型独立答疑，不提供历史和工具。1 小时最多 30 次，可能产生费用。",

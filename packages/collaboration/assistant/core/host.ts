@@ -34,7 +34,17 @@ export interface HostEvent {
     turn?: number
     step?: number
     callId?: string
-    message?: Message & { isError?: boolean; toolCallId?: string }
+    message?: Message & { isError?: boolean; toolCallId?: string; details?: { exitCode?: number } }
+    subCallId?: string
+    rootCallId?: string
+    jobId?: string
+    owner?: string
+    detail?: string
+    status?: string
+    producerReported?: boolean
+    cause?: string
+    isError?: boolean
+    exitCode?: number
     toolName?: string
     name?: string
     arguments?: string

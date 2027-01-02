@@ -252,3 +252,58 @@ test('worker supplement belongs to one active assignment and cannot enter later 
   assert.equal(project.receipt.outcome,'blocked')
   assert.throws(()=>f.api.supplement(row,f.target,token,'stale'))
 })
+
+test('a late job failure prevents dependent completion and a stale supplement cannot leak into a new turn',async t=>{
+  const f=fixture(t)
+  f.memory.writable=()=>true
+  f.memory.hidden=()=>false
+  await f.manage(backup)
+  f.target.status='running'
+  const started={seq:4,type:'turn/start',data:{}}
+  f.events.push(started,{seq:5,type:'user/message',data:f.calls[0].msg})
+  f.api.onEvent(f.target,started)
+  const row=f.row()
+  const view=()=>f.api.visibleTask(f.ledger.task(row.taskId),true).projects.find(p=>p.sessionId===row.sessionId)
+  f.api.supplement(row,f.target,view().supplementToken,'pending request')
+  assert.equal(view().supplementQueued,true)
+  const end={seq:8,type:'turn/end',data:{reason:{kind:'completed'}}}
+  f.events.push({seq:6,type:'job/registered',data:{jobId:'q'}},{seq:7,type:'assistant/message',data:{message:{content:[{type:'text',text:'queued'}]}}},end)
+  f.target.status='idle'
+  f.api.onEvent(f.target,end)
+  assert.equal(f.row().status,'running')
+  assert.equal(view().unapplied,'pending request')
+  const later={seq:9,type:'job/settled',data:{jobId:'q',status:'failed'}}
+  f.events.push(later)
+  f.api.onEvent(f.target,later)
+  assert.equal(view().receipt.outcome,'failed')
+  assert.equal(view().status,'failed')
+  assert.equal(f.api.takeAddition(row,f.target),undefined)
+})
+
+test('a restarted coordinator shows an unapplied draft, rotates its authority and confirms only the host echo',async t=>{
+  const f=fixture(t)
+  f.memory.writable=()=>true
+  f.memory.hidden=()=>false
+  await f.manage(backup)
+  f.target.status='running'
+  const started={seq:4,type:'turn/start',data:{}}
+  f.events.push(started,{seq:5,type:'user/message',data:f.calls[0].msg})
+  f.api.onEvent(f.target,started)
+  const row=f.row()
+  const view=api=>api.visibleTask(f.ledger.task(row.taskId),true).projects.find(p=>p.sessionId===row.sessionId)
+  const token=view(f.api).supplementToken
+  f.api.supplement(row,f.target,token,'verify again')
+  const restarted=projects(f.memory,f.ledger,()=>true)
+  assert.equal(restarted.takeAddition(row,f.target),undefined)
+  const saved=view(restarted)
+  assert.equal(saved.unapplied,'verify again')
+  assert.notEqual(saved.supplementToken,token)
+  assert.throws(()=>restarted.supplement(row,f.target,token,'verify again'))
+  restarted.supplement(row,f.target,saved.supplementToken,saved.unapplied)
+  assert.equal(restarted.takeAddition(row,f.target),'verify again')
+  assert(!view(restarted).supplementReceived)
+  f.events.push({seq:6,type:'user/message',data:{source:{kind:'ovbot-supplement'},content:[{type:'text',text:'verify again'}]}})
+  assert(view(restarted).supplementReceived)
+  assert(!view(restarted).unapplied)
+  assert.equal(restarted.takeAddition(row,f.target),undefined)
+})

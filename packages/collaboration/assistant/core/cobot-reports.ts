@@ -68,9 +68,12 @@ export function assignedAnswer(memory: ProjectMemory, row: Dispatch, agent: Agen
   const from = events[start].time
   const to = events[end].time
   const seconds = from !== undefined && to !== undefined && to >= from ? Math.round((to - from) / 1000) : undefined
-  const tools = turn.filter(e => (e.type === 'tool/call' || e.type === 'tool/result') &&
-    !memory.hidden(row.sessionId, e.seq, row.path, masks))
-  return { seq: last.seq, text: withoutMarker(text), receipt: receipt(tools, text, last.seq), ...(direct && { direct }), ...(steps && { lastTurn: { steps, seconds } }) }
+  const visibleJob = (e: HostEvent) => (e.type === 'job/registered' || e.type === 'job/settled') &&
+    (e.data.owner === undefined || e.data.owner === row.sessionId) && !memory.hidden(row.sessionId, e.seq, row.path, masks)
+  const tools = turn.filter(e => visibleJob(e) || (['tool/call', 'tool/result', 'tool/ptc-dispatch-start', 'tool/ptc-dispatch'].includes(e.type) &&
+    !memory.hidden(row.sessionId, e.seq, row.path, masks)))
+  return { seq: last.seq, text: withoutMarker(text), receipt: receipt(tools, text, last.seq, tools.some(e => e.type === 'job/registered')
+    ? events.slice(end + 1).filter(visibleJob) : []), ...(direct && { direct }), ...(steps && { lastTurn: { steps, seconds } }) }
 }
 
 const excerptGap = '\n[…]\n'

@@ -356,29 +356,47 @@ export function projects(memory: ProjectMemory, ledger: Ledger, enabled: () => b
   // Show the same outcome to the coordinator and the owner without changing
   // the dispatch lifecycle used for retry and Git review.
   const abandoned = idleWatch()
-  const additions = new WeakMap<Agent, { token: string; text: string }>()
+  // Persist the owner's intent, never authority to replay it in a new runtime.
+  // 跨重启只保留补充草稿，不继承上次运行的投递权限。
+  const processId = randomUUID()
+  type Addition = { token: string; key: string; created: number; process: string; text?: string; through: number; sent?: boolean }
+  function addition(row: Dispatch, agent: Agent) {
+    const saved = state.get<Addition | undefined>('ovAddition:' + row.sessionId, undefined)
+    if (!saved || saved.key !== deliveryKey(row) || saved.created !== agent.session.header.createdAt) return
+    if (saved.sent && saved.text && agent.session.snapshotEvents().some(e => e.seq > saved.through &&
+      e.type === 'user/message' && e.data.source?.kind === 'ovbot-supplement' && messageText(e.data) === saved.text)) {
+      delete saved.text
+      state.set('ovAddition:' + row.sessionId, saved)
+    }
+    return saved
+  }
   function turnToken(row: Dispatch, agent?: Agent) {
     if (!agent || row.status !== 'running' || agent.status !== 'running' || !ledger.active(row) ||
         !current(row, agent) || !memory.writable(agent.session)) return
     const turn = currentTurn(agent)
     if (turn.some(e => e.type === 'user/message' && (e.data.source?.principal !== undefined ||
         ['user', 'schedule'].includes(e.data.source?.kind ?? ''))) || !turn.some(event => assignmentInput(row, event))) return
-    return digest(JSON.stringify([deliveryKey(row), turn[0].seq, agent.session.header.createdAt,
+    return digest(JSON.stringify([processId, deliveryKey(row), turn[0].seq, agent.session.header.createdAt,
       state.get('ovWorkerStep:' + row.sessionId, 0)]))
   }
   function supplement(row: Dispatch, agent: Agent, token: string, text: string) {
-    check(turnToken(row, agent) === token && !additions.has(agent), 'task_unavailable')
-    additions.set(agent, { token, text })
+    state.write(() => {
+      const live = ledger.find(row.sessionId)
+      check(live && deliveryKey(live) === deliveryKey(row) && turnToken(live, agent) === token &&
+        addition(live, agent)?.token !== token && redact(text) === text, 'task_unavailable')
+      state.set('ovAddition:' + row.sessionId, { token, key: deliveryKey(live), process: processId, text,
+        created: agent.session.header.createdAt, through: agent.session.snapshotEvents().at(-1)!.seq } satisfies Addition)
+    })
   }
   function takeAddition(row: Dispatch, agent: Agent) {
-    const entry = additions.get(agent)
-    if (!entry) return
-    additions.delete(agent)
-    const live = ledger.find(row.sessionId)
-    if (live && entry.token === turnToken(live, agent)) {
+    return state.write(() => {
+      const entry = addition(row, agent)
+      const live = ledger.find(row.sessionId)
+      if (!entry?.text || entry.sent || !live || entry.process !== processId || entry.token !== turnToken(live, agent)) return
+      state.set('ovAddition:' + row.sessionId, { ...entry, sent: true })
       state.set('ovWorkerStep:' + row.sessionId, (state.get<number>('ovWorkerStep:' + row.sessionId, 0) + 1))
       return entry.text
-    }
+    })
   }
   function deliveredInput(row: Dispatch) {
     return projectStatus(row.status, workerReceipt(state, row)) === 'complete' &&
@@ -387,13 +405,29 @@ export function projects(memory: ProjectMemory, ledger: Ledger, enabled: () => b
   function settle(row: Dispatch, target: Agent, status: string, notify: boolean, approval?: Parameters<Ledger['update']>[3]) {
     const result = status === 'complete' ? assignedAnswer(memory, row, target)?.receipt ??
       { outcome: 'unverified', files: 0, tools: 0, failed: 0, missing: 1 } as Receipt : undefined
-    if (result && additions.has(target)) result.outcome = 'unverified'
+    const extra = addition(row, target)
+    const latest = ledger.find(row.sessionId)
+    if (!latest || !isLive(latest) || latest.status === 'stopping' || latest.status !== row.status ||
+        deliveryKey(latest) !== deliveryKey(row) || !ledger.active(latest)) return
+    if (result?.pendingJobs) {
+      const waitKey = 'ovJobWait:' + row.sessionId
+      const since = state.get<{ key: string; at: number } | undefined>(waitKey, undefined)
+      const now = Date.now()
+      if (since?.key !== deliveryKey(row)) state.set(waitKey, { key: deliveryKey(row), at: now })
+      // Leave the exact dispatch live for late settlement and restart reconciliation.
+      // 迟到的后台结果仍归原派发。超时转待核验，不无限阻塞。
+      if (since?.key !== deliveryKey(row) || now - since.at < 30 * 60_000) {
+        if (row.status !== 'running') ledger.update(row, 'running')
+        return
+      }
+    }
+    if (result && extra?.text && result.outcome === 'complete') result.outcome = 'unverified'
     state.write(() => {
       const live = ledger.find(row.sessionId)
       if (!live || deliveryKey(live) !== deliveryKey(row) || !isLive(live) || live.status === 'stopping') return
       if (live.status !== row.status || !ledger.active(live)) return
       ledger.update(row, status, notify, approval)
-      if (['complete', 'failed', 'uncertain'].includes(status)) additions.delete(target)
+      if (['complete', 'failed', 'uncertain'].includes(status)) state.set('ovJobWait:' + row.sessionId, undefined)
       if (result && ledger.find(row.sessionId)?.status === 'complete')
         state.set('ovWorker:' + row.sessionId, { key: deliveryKey(row), value: result })
     })
@@ -433,9 +467,12 @@ export function projects(memory: ProjectMemory, ledger: Ledger, enabled: () => b
         const config = execution(row)
         const summary = project(row, room === 'cobot' ? undefined : visible)
         const agent = ctx.agents.get(row.sessionId)
-        const queued = !!agent && additions.has(agent) && !!turnToken(row, agent)
-        const supplementToken = agent && !summary.worktree?.integration && !queued && turnToken(row, agent)
-        return { ...summary, ...(queued && { supplementQueued: true }), ...(supplementToken && { supplementToken }), ...(config && { execution: config }) }
+        const token = agent && !summary.worktree?.integration && turnToken(row, agent)
+        const extra = agent && current(row, agent) && memory.writable(agent.session) ? addition(row, agent) : undefined
+        const queued = !!extra?.text && extra.process === processId && (extra.token === token || (extra.sent && !!token))
+        const supplementToken = !queued && token
+        return { ...summary, ...(extra && !extra.text && { supplementReceived: true }),
+          ...(extra?.text && !queued && { unapplied: extra.text }), ...(queued && { supplementQueued: true }), ...(supplementToken && { supplementToken }), ...(config && { execution: config }) }
       }
       const control = goalControl(row, ctx.agents.get(row.sessionId) as Live | undefined)
       const { status, receipt } = project(row)
@@ -614,7 +651,8 @@ export function projects(memory: ProjectMemory, ledger: Ledger, enabled: () => b
           e.type === 'user/message' &&
           (e.data.id === row.messageId || (row.goalId && (e.data.source as { goalId?: string })?.goalId === row.goalId))
       )
-      if (running && ownTurn) {
+      if (running && ownTurn && !currentTurn(agent).some(e => e.type === 'user/message' &&
+          (e.data.source?.principal !== undefined || ['user','schedule'].includes(e.data.source?.kind ?? '')))) {
         agent.cancel({ kind: 'user' }, { keepInbox: true })
         // DSH settles asynchronously. Give it a bounded chance to flush
         // now, leaving the durable stopping state for later reconciliation.
@@ -1632,6 +1670,10 @@ export function projects(memory: ProjectMemory, ledger: Ledger, enabled: () => b
         (e.data.source?.principal !== undefined || ['user', 'schedule', 'cobot', 'goal'].includes(e.data.source?.kind ?? '')))
       if (!input || input.data.source?.principal !== undefined || !assignmentInput(row, input)) return
       state.set(key, { provider, model, reasoningEffort, team } satisfies Execution)
+      return true
+    }
+    if (event.type === 'job/settled' && current(row, agent) && stateOf(agent, row) === 'complete') {
+      settle(row, agent, 'complete', true)
       return true
     }
     if (event.type === 'turn/start') ledger.update(row, 'running')
