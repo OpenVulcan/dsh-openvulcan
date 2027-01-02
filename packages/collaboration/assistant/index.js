@@ -16,6 +16,7 @@ export function createRuntime(ctx) {
   return { memory: runtime.memory, get memoryInstalled() { return runtime.memoryInstalled }, bots(child) {
     const bot = runtime.bots(child)
     registerActor(child, bot)
+    child.provide('openvulcanBotGuideIds', agent => bot.isCoBot(agent.id) ? [] : bot.delegatedSkillIds(agent))
     child.provide('openvulcanBotCompression', bot.compression)
     child.provide('openvulcanBotOwner', id => bot.isCoBot(id) ? 'cobot' : bot.crewUsage(id)?.bot ?? bot.usageAssignment(id)?.bot)
     return bot.workflowDirectory

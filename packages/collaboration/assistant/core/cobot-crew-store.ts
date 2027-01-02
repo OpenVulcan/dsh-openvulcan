@@ -112,7 +112,7 @@ function saveSkillIds(state: State, key: string, ids: string[]) {
 // The skill ledger calls this inside its write transaction. Read saved grants
 // directly so a temporarily unavailable workspace cannot hide a Bot's choice.
 export function revokeCrewSkill(state: State, id: string) {
-  const rows = state.db.prepare("SELECT key, value FROM settings WHERE key GLOB 'crewSkills:*' AND json_valid(value)").all()
+  const rows = state.db.prepare("SELECT key, value FROM settings WHERE (key GLOB 'crewSkills:*' OR key GLOB 'crewPinnedSkills:*') AND json_valid(value)").all()
   for (const row of rows) {
     const ids = JSON.parse(String(row.value))
     if (Array.isArray(ids) && ids.includes(id)) saveSkillIds(state, String(row.key), ids.filter(value => value !== id))
@@ -370,7 +370,13 @@ export class CrewStore {
     return this.state.get<string[]>('crewSkills:' + id, [])
   }
 
-  setSkills(id: string, ids: string[]) {
+  pinnedSkills(id: string) {
+    const allowed = new Set(this.skillIds(id))
+    return this.state.get<string[]>('crewPinnedSkills:' + id, []).filter(key => allowed.has(key))
+  }
+
+  setSkills(id: string, ids: string[], pinned = this.pinnedSkills(id)) {
+    saveSkillIds(this.state, 'crewPinnedSkills:' + id, [...new Set(pinned.filter(key => ids.includes(key)))])
     saveSkillIds(this.state, 'crewSkills:' + id, ids)
   }
 
@@ -444,6 +450,7 @@ export class CrewStore {
     this.state.set('crewUnread:' + id, undefined)
     this.state.set('crewPaused:' + id, undefined)
     this.state.set('crewSkills:' + id, undefined)
+    this.state.set('crewPinnedSkills:' + id, undefined)
     setDispatchPolicy(this.state, id, null)
   }
 

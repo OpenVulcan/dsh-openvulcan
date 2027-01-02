@@ -1,3 +1,4 @@
+import { isolatedRequest } from './cobot-followup-context.ts'
 import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 import type { Experiments } from './cobot-context.ts'
@@ -357,7 +358,7 @@ export function registerUsage(memory: ProjectMemory, settings: Experiments = {})
   function begin(request: StreamRequest) {
     const agent = request.sessionId ? ctx.agents.get(request.sessionId) : undefined
     if (!memory.writable(agent?.session)) return
-    const isLoop = sdk?.isAgentLoopRequest?.(request) ?? (!!request.sessionId && !request.purpose)
+    const isLoop = isolatedRequest(request) || (sdk?.isAgentLoopRequest?.(request) ?? (!!request.sessionId && !request.purpose))
     const origin = sourceOf(memory, request, agent, agent && pending.get(agent), isLoop)
     if (!origin) return
     const { round: turn, attribution, ...source } = origin

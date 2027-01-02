@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module'
 import { registerCoBot } from './cobot.ts'
+import { isolatedMessages, isolatedRequest, projectRun } from './cobot-followup-context.ts'
 import { checkReferences, projectTools, pruneTools, shouldMoveContext, type Experiments } from './cobot-context.ts'
 import { contextSafety } from './context-safety.ts'
 import type { StreamRequest } from './usage-metrics.ts'
@@ -104,29 +105,19 @@ export function registerContext(ctx: Host, memory: ProjectMemory, sdk: Sdk, expe
     }
     const before = prepare(messages, step === 1)
     const history = memory.cobot?.isCoBot(agent.id) ? memory.cobot.followUpHistory : undefined
-    history?.before(agent.session, step === 1, messages, modelSelection)
+    if (history && step === 1 && safety.cobotAccess(agent)) history.shorten(agent.session)
     refresh(agent, before, false)
     if (experiments.prune === true) pruneTools(memory, agent.session)
     const decision = await next()
     if (decision.kind !== 'enter' || signal?.aborted || (step === 1 && !decision.messages.length)) return decision
     const after = prepare(decision.messages)
-    if (history?.active(agent.session) && safety.cobotAccess(agent)) history.after(agent.session, decision.messages)
     await trackSkillCatalog(memory, agent, decision.messages)
     projectTools(memory, agent.session, experiments)
     const message = refresh(agent, after, true)
     return message ? { ...decision, messages: [message, ...decision.messages] } : decision
   }, { prepend: true })
 
-  // Put the authorized original back while a turn is still open. A failed
-  // turn may skip turn-stopping, so the first pre-step also repairs its view.
-  function restoreHistory(agent?: Agent) {
-    if (!agent || !memory.cobot?.isCoBot(agent.id) || !memory.cobot.followUpHistory?.active(agent.session)) return
-    safety.prepare(agent, admission.has(agent), agent.model?.current()?.provider, foreignTurn.has(agent))
-    if (safety.cobotAccess(agent)) memory.cobot.followUpHistory.restore(agent.session)
-  }
-  ctx.on('agent/turn-stopping', ({ agent }) => restoreHistory(agent))
   ctx.on('agent/request-error', async ({ agent }, next) => {
-    restoreHistory(agent)
     const decision = await next()
     if (agent && decision?.kind === 'retry') {
       safety.prepare(agent, admission.has(agent))
@@ -140,9 +131,19 @@ export function registerContext(ctx: Host, memory: ProjectMemory, sdk: Sdk, expe
     return (async function* () {
       const confirm = safety.check(request)
       if (request.sessionId && memory.cobot?.isCoBot(request.sessionId)) {
-        if (request.purpose === 'compaction') {
-          const agent = ctx.agents.get(request.sessionId)
-          if (agent) memory.cobot.followUpHistory?.checkCompaction(agent.session, request.messages)
+        const agent = ctx.agents.get(request.sessionId)
+        const project = agent && !isolatedRequest(request) && !request.purpose
+        let input = project ? isolatedMessages(agent.session, request, memory.cobot.knownDelivery) : undefined
+        if (project && !input) {
+          const note = memory.cobot.pinnedGuidance(agent)
+          const owner = note && request.messages.findLast(m => m.role === 'user' && m.source?.kind === 'user' && m.source.principal === undefined)
+          if (owner) input = request.messages.map(m => m !== owner ? m :
+            { ...m, content: [{ type: 'text', text: note + '\n' }, ...m.content] })
+        }
+        if (input) {
+          confirm?.()
+          yield* ctx.get('llm').stream(projectRun(request, input))
+          return
         }
         checkReferences(request.messages)
       }
@@ -167,6 +168,9 @@ export function assistantRuntime(ctx: Host, config: { experiments?: Experiments;
     const sdk = createRequire(profile.installAnchor)('@deepseek-ai/dsh-llm') as Sdk
     const memory = new ProjectMemory(ctx, profile.dir, hostModel(ctx, sdk, config.record))
     memory.memoryInstalled = memory.botsInstalled = false
+    // The skill reader also serves Bots with Memory unplugged. Other readers
+    // require memory.scope(), which is unavailable until Memory is enabled.
+    registerMemoryTools(memory, ctx)
     registerContext(ctx, memory, sdk, experiments)
     registerUI(ctx, memory)
     ctx.effect(() => () => memory.close())
@@ -181,7 +185,6 @@ export function assistantRuntime(ctx: Host, config: { experiments?: Experiments;
         memory.memoryInstalled = false
         return memory.pipeline.close()
       })
-      registerMemoryTools(memory, child)
       registerLearnedSkills(child, memory)
       child.on('session/event', (session, event) => memory.capture(session, event))
       memory.pipeline.start()

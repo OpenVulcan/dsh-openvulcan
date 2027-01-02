@@ -135,7 +135,15 @@ export function createCrewForms({ React, h, t, label, Face, Problem, useView, us
           setChanges(next)
         } })
     }
-    return { ids, changed: !!pending, changes: { add, remove }, checkbox, reset: () => setChanges(new Map()) }
+    return { ids, changed: !!pending, changes: { add, remove }, checkbox, checked,
+      select(rows, value) {
+        const next = new Map(changes)
+        for (const item of rows) {
+          if (value === selected(item)) next.delete(item.id)
+          else next.set(item.id, value)
+        }
+        setChanges(next)
+      }, reset: () => setChanges(new Map()) }
   }
 
   function NewBotWorkspaces({ spaces, selection, readOnly }) {
@@ -231,8 +239,14 @@ export function createCrewForms({ React, h, t, label, Face, Problem, useView, us
     const { data: catalog, error, onExpand } = useAccessView('skills', room.id)
     const action = useAction('cobot')
     const items = catalog?.items ?? []
-    const { ids, changed, changes, checkbox, reset } = useSelection(items, item => item.selected)
+    const selection = useSelection(items, item => item.selected)
+    const pins = useSelection(items.filter(i => !i.unavailable), item => !!item.pinned)
+    const { ids, changes, checkbox } = selection
+    const changed = selection.changed || pins.changed
+    const reset = () => { selection.reset(); pins.reset() }
     const locked = !!(readOnly || catalog?.readOnly)
+    const packs = Array.from(new Set(items.map(i => i.pack).filter(Boolean)), key =>
+      [key, items.filter(i => !i.unavailable && i.pack === key)])
     const emptyHint = catalog?.memoryInstalled
       ? (catalog.host ? 'skills.noGuides' : 'skills.hostDisabled')
       : (catalog?.host ? 'skills.hostEmpty' : 'skills.memoryOff')
@@ -243,11 +257,28 @@ export function createCrewForms({ React, h, t, label, Face, Problem, useView, us
       const source = item.unavailable ? t('crew.inactiveSkill') : item.bundled ? 'VulcanSkills' : item.workspaceTitle || t('skills.personal')
       return h('label', { key: item.id, title: hint, 'data-stale-skill': !!item.unavailable },
         checkbox(item, 'skillIds', locked || action.busy), icon('skills', 16),
-        h('span', { dir: 'auto' }, name), h('small', { dir: 'auto' }, source))
+        h('span', { dir: 'auto' }, name), !item.unavailable && selection.checked(item)
+          ? h('select', { 'aria-label': name, title: source, value: pins.checked(item) ? 'always' : 'discover',
+            disabled: locked || action.busy, onChange: e => pins.select([item], e.target.value === 'always') },
+            option('discover', t('skills.discover')), option('always', t('skills.always')))
+          : h('small', { dir: 'auto' }, source))
     }
     return h(Section, { id: 'skills', icon: 'skills', title: t('skills.title'), onExpand,
       summary: error ? '' : catalog ? summary : t('loading') },
       h('small', null, label('commonSkills')),
+      !locked && !!packs.length && h('div', { className: 'ov-bot-access-actions' }, packs.map(([key, rows]) =>
+        h('label', { key, title: '/pack ' + key + ' · ' + rows.map(i => i.name).join(', ') },
+          t('work.' + key), ' ', h('select', { disabled: action.busy, value: rows.every(selection.checked)
+            ? rows.every(pins.checked) ? 'always' : rows.some(pins.checked) ? 'mixed' : 'discover'
+            : rows.some(selection.checked) ? 'mixed' : 'off', onChange: e => {
+              selection.select(rows, e.target.value !== 'off')
+              pins.select(rows, e.target.value === 'always')
+            } }, h('option', { value: 'mixed', disabled: true }, '—'),
+            option('off', t('work.off')), option('discover', t('skills.discover')), option('always', t('skills.always')))))),
+      catalog && h('small', null, t('skills.shortcuts')),
+      !locked && !!items.length && h('div', { className: 'ov-bot-access-actions' },
+        h('button', { type: 'button', disabled: action.busy, onClick: () => selection.select(items.filter(i => !i.unavailable), true) }, t('skills.selectAll')),
+        h('button', { type: 'button', disabled: action.busy, onClick: () => { selection.select(items, false); pins.reset() } }, t('skills.clear'))),
       error ? h(Problem, { error }) : !catalog ? h('small', { role: 'status' }, t('loading')) :
         items.length ? h(Options, { items, render }) : h('small', null, t(emptyHint)),
       !locked && catalog?.host && openVulcanSkills && h('button', { type: 'button', className: 'ov-bot-access-link',
@@ -258,7 +289,7 @@ export function createCrewForms({ React, h, t, label, Face, Problem, useView, us
       locked && h('small', null, t('error.read_only')),
       changed && data.running && h('small', { role: 'status' }, label('accessBusy')),
       changed && h(SaveChanges, { id: 'skills', action, cancel: reset, disabled: locked || data.running,
-        payload: { action: 'setSkills', room: room.id, changes } }))
+        payload: { action: 'setSkills', room: room.id, changes, pinChanges: pins.changes } }))
   }
 
   function BotNote({ room, data, draft, setDraft }) {

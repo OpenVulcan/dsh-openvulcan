@@ -64,3 +64,13 @@ export function bounded(text: string, tokens: number) {
   }
   return text.slice(0, length)
 }
+
+// Cursors point into the masked text. A page boundary must never split a code point.
+// 翻页游标基于脱敏后的文本，禁止从代理对中间读取。
+export function textPage(text: string, offset: unknown) {
+  if (typeof offset !== 'number' || !Number.isSafeInteger(offset) || offset < 0 || offset >= text.length ||
+    /[\uDC00-\uDFFF]/.test(text.charAt(offset))) throw Error('invalid_input')
+  let end = Math.min(offset + 6000, text.length)
+  if (end < text.length && /[\uD800-\uDBFF]/.test(text.charAt(end - 1))) end--
+  return { body: text.slice(offset, end), ...(end < text.length && { nextOffset: end }) }
+}

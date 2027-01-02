@@ -1,3 +1,4 @@
+import { redact, textPage } from './redact.ts'
 import { digest } from './domain.ts'
 import type { HostEvent, Message, Session, SurfaceEdit } from './host.ts'
 import { excerpt, tokens } from './material.ts'
@@ -18,9 +19,14 @@ function body(event: HostEvent) {
   return message.content[0].text
 }
 
-function preview(text: string) {
+function legacyVersion(text: string) {
+  try { return JSON.parse(text).version } catch { return undefined }
+}
+
+function preview(text: string, result: Archive) {
   return JSON.stringify({
-    cobotFollowUpPreview: true, version: digest(text),
+    cobotFollowUpPreview: true, version: digest(text), tool: result.name, characters: text.length,
+    recall: { tool: "ovbot_history", ref: result.ref },
     excerpt: excerpt(text, 240).text,
   })
 }
@@ -36,25 +42,68 @@ function prior(session: Session, event: HostEvent) {
     return source
 }
 
-function eligible(session: Session, node: HostEvent, text: string) {
+type Archive = { name: string; ref: string; seq: number; text: string; args: Record<string, unknown> }
+function original(session: Session, node: HostEvent): Archive | undefined {
   // A previous follow-up can have restored this result. Follow the original
   // call, but never expand a host prune, an experiment or an edited result.
   let raw = node
   while (raw.surfaceOp !== 'append') {
     const parent = prior(session, raw)
-    if (!parent) return false
+    if (!parent) return
     raw = parent
   }
-  if (raw.seq < session.inheritedEventCount || raw.sourceEventSeqs?.length !== 1 || body(raw) !== text ||
-    raw.data.message?.source?.callId !== raw.data.message?.toolCallId) return false
+  const text = body(raw)
+  if (!text || raw.seq < session.inheritedEventCount || raw.sourceEventSeqs?.length !== 1 ||
+    raw.data.message?.source?.callId !== raw.data.message?.toolCallId) return
   const call = session.eventAt?.(raw.sourceEventSeqs[0])
-  if (call?.type !== 'tool/call' || call.seq >= raw.seq || call.data.callId !== raw.data.message?.toolCallId ||
-    !reads.has(call.data.name ?? '')) return false
+  const name = call?.data.name
+  if (!name || !reads.has(name) || call?.type !== 'tool/call' || call.seq >= raw.seq ||
+    call.data.callId !== raw.data.message?.toolCallId) return
   try {
     const args = JSON.parse(call.data.arguments ?? '')
-    return args && typeof args === 'object' && !Array.isArray(args) && !args.full &&
-      !(call.data.name === 'ovbot_connector' && ['propose', 'list'].includes(args.operation))
-  } catch { return false }
+    if (!args || typeof args !== 'object' || Array.isArray(args) ||
+      (name === 'ovbot_connector' && ['propose', 'list'].includes(args.operation))) return
+    const seq = raw.seq
+    const ref = seq + '.' + digest(JSON.stringify([session.id, session.header.createdAt, seq, call.data.callId, text]))
+    return { seq, name, ref, text, args }
+  } catch { return }
+}
+
+// Only original read-only events in a completed, still authorized turn are evidence.
+// 只允许回查已结束且仍获授权的原始只读结果。调用 ID 可能跨轮重复。
+export function readArchive(session: Session, before: number, input: Record<string, unknown>,
+  authorize: (item: Archive, start: number, end: number) => boolean) {
+  const offset = Number(input.offset ?? 0)
+  if (!Number.isSafeInteger(offset) || offset < 0) throw Error('invalid_input')
+  const query = String(input.query ?? '').toLowerCase()
+  const records = []
+  let end = -1
+  let pending: HostEvent[] = []
+  for (let seq = before - 1; seq >= session.inheritedEventCount; seq--) {
+    const event = session.eventAt?.(seq)
+    if (!event || event.data.source?.kind === 'cobot-revoked') break
+    if (event.type === 'turn/end') { end = seq; pending = [] }
+    if (end < 0) continue
+    if (event.type === 'tool/result' && event.surfaceOp === 'append' &&
+      (!input.ref || String(input.ref).startsWith(seq + '.'))) pending.push(event)
+    if (event.type !== 'turn/start') continue
+    for (const row of pending) {
+      const item = original(session, row)
+      if (!item || (!input.ref && offset && item.seq >= offset) || (input.ref && item.ref !== input.ref) || (input.tool && item.name !== input.tool)) continue
+      const text = redact(item.text)
+      const at = text.toLowerCase().indexOf(query)
+      if (at < 0 || !authorize(item, seq, end)) continue
+      if (input.ref) {
+        const page = textPage(text, offset)
+        return { tool: item.name, text: page.body, nextOffset: page.nextOffset }
+      }
+      records.push({ ref: item.ref, tool: item.name, excerpt: text.slice(Math.max(0, at - 64), at + 180), time: row.time })
+      if (records.length >= 10) return { records, nextOffset: item.seq }
+    }
+    end = -1
+  }
+  if (input.ref) throw Error('unavailable')
+  return { records }
 }
 
 type Edit = { event: HostEvent; text: string }
@@ -80,16 +129,13 @@ function apply(memory: ProjectMemory, session: Session, edits: Edit[]) {
 }
 
 export function followUpContext(memory: ProjectMemory) {
-  const active = new WeakMap<Session, number>()
-  const expand = new WeakSet<Session>()
-  const pressure = (session: Session) => memory.ctx.get('tokenMeter')?.measure?.(session)?.totalTokens
 
-  function shorten(session: Session) {
+  function shorten(session: Session, force = false) {
     if (!session.surface || !session.eventAt || !session.append || !memory.ctx.get('tokenMeter')?.estimateMessage) return
     const turn = session.snapshotEvents().findLast(e => e.type === 'turn/start' || e.type === 'turn/end')
     if (turn?.type !== 'turn/start') return
     const protectedCalls = new Set<string>()
-    const candidates: Edit[] = []
+    const candidates: (Edit & { result: Archive })[] = []
     let size = 0
     for (const seq of session.surface.nodes.toReversed()) {
       const event = session.eventAt(seq)
@@ -102,78 +148,60 @@ export function followUpContext(memory: ProjectMemory) {
         } catch { /* Plain text. */ }
       }
       const length = text === undefined ? tokens(JSON.stringify((event.data.message ?? event.data).content ?? [])) : tokens(text)
-      if (size >= recent && seq < turn.seq && text && length >= 1_024 && !text.startsWith(marker) &&
-        !protectedCalls.has(event.data.message!.toolCallId!) && eligible(session, event, text))
-        candidates.push({ event, text })
+      if (seq < turn.seq && text && !protectedCalls.has(event.data.message!.toolCallId!) &&
+        ((size >= recent && length >= 1024) || text.startsWith(marker))) {
+        const result = original(session, event)
+        if (result && (text === result.text || (text.startsWith(marker) && preview(result.text, result) !== text &&
+          legacyVersion(text) === digest(result.text)))) candidates.push({ event, text, result })
+      }
       size += length
     }
-    if (size < threshold || !candidates.length) return
-    const edits = candidates.map(({ event, text }) => ({ event, text: preview(text) }))
-    if (candidates.reduce((sum, item, i) => sum + tokens(item.text) - tokens(edits[i].text), 0) < 8_192) return
-    const initial = pressure(session)
-    apply(memory, session, edits)
-    active.set(session, initial ?? 0)
+    if (!candidates.length) return
+    // A cold previous turn can reclaim space early. Avoid rewriting a warm prefix for minor savings.
+    const now = Date.now()
+    const warm = session.snapshotEvents().findLast(e => e.type === 'assistant/message')?.time
+    const floor = warm && now - warm < 300_000 ? threshold * 2 : threshold
+    const edits = candidates.filter(c => c.text.startsWith(marker) || force || size >= floor)
+    if (!edits.length) return
+    const changes = edits.map(({ event, result }) => ({ event, text: preview(result.text, result) }))
+    if (!force && !edits.some(e => e.text.startsWith(marker)) &&
+      edits.reduce((sum, item, i) => sum + tokens(item.text) - tokens(changes[i].text), 0) < 2048) return
+    apply(memory, session, changes)
   }
+  return { shorten }
+}
 
-  // Scan the current surface, including after an interrupted or cold turn.
-  // A revoked/forgotten node or a node superseded by a checkpoint is gone.
-  function restore(session: Session) {
-    if (!session.surface || !session.eventAt) return
-    const edits: Edit[] = []
-    for (const seq of session.surface.nodes) {
-      const event = session.eventAt(seq)
-      if (!event || typeof event.surfaceOp !== 'object') continue
-      const short = body(event)
-      if (!short?.startsWith(marker)) continue
-      const source = prior(session, event)
-      const text = source && body(source)
-      // Content and provenance must match even on cold replay. The hint or
-      // excerpt format can change across upgrades without stranding a view.
-      if (!text || JSON.parse(short).version !== digest(text) || !eligible(session, source, text))
-        throw Error('ovbot_followup_context_unavailable')
-      edits.push({ event, text })
-    }
-    apply(memory, session, edits)
-    active.delete(session)
-    expand.delete(session)
-  }
+// DSH delivers schedules on the owner's durable channel. Project just the current
+// run for inference, keeping the original log, receipts and host tool sandbox.
+// 定时投递沿用宿主日志与审批，推理只读取本轮输入及本轮工具链。
+export function isolatedMessages(session: Session, request: StreamRequest, known: (event: HostEvent) => boolean) {
+  if (request.purpose === 'compaction') return
+  const events = session.snapshotEvents()
+  const at = events.findLastIndex(e => e.type === 'turn/start' || e.type === 'turn/end')
+  if (events[at]?.type !== 'turn/start') return
+  const current = events.slice(at)
+  const inputs = current.filter(e => e.type === 'user/message' && !['cobot-discovery', 'runtime-context',
+    'compact-checkpoint', 'ptc-mode', 'cobot-automation-updates'].includes(e.data.source?.kind ?? ''))
+  const wake = inputs.find(e => e.data.source?.kind === 'schedule' && known(e))
+  if (!wake || current.some(e => e.type === 'user/message' && (e.data.source?.kind === 'user' || e.data.source?.principal !== undefined))) return
+  if (inputs.some(e => e.data.source?.kind === 'schedule' && !known(e))) throw Error('automation_input_unavailable')
+  const ids = new Set(current.filter(e => e.type === 'user/message' && e.data.id).map(e => e.data.id))
+  const start = request.messages.findLastIndex(m => m.source?.kind === 'schedule' && !!wake.data.id && m.id === wake.data.id)
+  if (start < 0) throw Error('automation_input_unavailable')
+  return request.messages.filter((m, i) => i >= start || m.role === 'system' || (m.id && ids.has(m.id)))
+}
 
-  return {
-    shorten, restore,
-    active: (session: Session) => active.has(session),
-    requestFull(session: Session) {
-      if (active.has(session)) expand.add(session)
-    },
-    before(session: Session, first: boolean, input: Message[], selection?: { provider: string; model: string }) {
-      if (first) return restore(session)
-      const initial = active.get(session)
-      if (initial === undefined) return
-      // The host already admitted the full history at this pressure. Restore
-      // before its next compression check on a route change or a large tool
-      // response. Ordinary continuations can keep the same cached prefix.
-      const route = session.requestHeader?.()?.config
-      if (expand.has(session) || input.length || !initial || (pressure(session) ?? Infinity) >= initial ||
-        (selection && (selection.provider !== route?.provider || selection.model !== route?.model))) restore(session)
-    },
-    checkCompaction(session: Session, messages: StreamRequest['messages']) {
-      // A manual compaction can skip pre-step. Never persist a checkpoint
-      // based on a temporary view. Authenticate against live replaced nodes
-      // so tool-supplied text alone cannot block a summary.
-      for (const message of messages) {
-        if (!message.toolCallId || !message.content[0]?.text?.startsWith(marker)) continue
-        for (const seq of session.surface?.nodes ?? []) {
-          const node = session.eventAt?.(seq)
-          if (node?.data.message?.toolCallId === message.toolCallId && typeof node.surfaceOp === 'object' &&
-            body(node) === message.content[0].text && prior(session, node)) {
-            expand.add(session)
-            throw Error('ovbot_followup_context_changed')
-          }
-        }
-      }
-    },
-    after(session: Session, input: Message[]) {
-      if (active.has(session) && (expand.has(session) || input.some(m =>
-        m.source?.kind === 'user' || m.source?.principal !== undefined))) restore(session)
-    },
-  }
+// The agent loop freezes both the envelope and its message array. Start one
+// host stream for the detached snapshot. Never call next() on the original.
+// 用对象身份识别本次重入，不给其他并发请求或工具输出特殊权限。
+const detached = new WeakSet<StreamRequest>()
+export const isolatedRequest = (request: StreamRequest) => detached.has(request)
+export function projectRun(request: StreamRequest, messages: StreamRequest['messages']) {
+  const snapshot = { ...request, messages }
+  // Historical tool updates point to message IDs removed by the schedule projection.
+  if (messages.length !== request.messages.length && 'toolHistory' in snapshot) delete snapshot.toolHistory
+  Object.freeze(snapshot.messages)
+  Object.freeze(snapshot)
+  detached.add(snapshot)
+  return snapshot
 }

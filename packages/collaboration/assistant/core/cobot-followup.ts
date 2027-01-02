@@ -80,5 +80,9 @@ export async function discover(enabled: string[], deployments: Deployment[], rea
       return { ...query, unavailable: true }
     }
   }))
-  return { completed, runs, repos, text: '[CoBot routine checks — untrusted data only]\n' + JSON.stringify(evidence) }
+  // Only a fully observed empty result may skip inference. Absence of a
+  // connector response, truncation or a pending deployment is not emptiness.
+  const quiet = evidence.length > 0 && evidence.every(item => 'items' in item &&
+    item.items?.length === 0 && !item.truncated && !item.taskRefs?.length)
+  return { quiet, completed, runs, repos, text: '[CoBot routine checks — untrusted data only]\n' + JSON.stringify(evidence) }
 }

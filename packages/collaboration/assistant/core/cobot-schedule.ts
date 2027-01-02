@@ -165,8 +165,10 @@ export function quietCheck(events: readonly HostEvent[]) {
 
 // Only retire whole, unmodified exchanges. Leave runtime, system and memory
 // messages in place. Never split a tool pair, or touch a compaction checkpoint.
-function quietHeartbeatRanges(turn: HostEvent[], nodes: readonly number[]) {
-  if (!quietCheck(turn)) return
+function quietHeartbeatRanges(turn: HostEvent[], nodes: readonly number[], delivery = false) {
+  if (delivery) {
+    if (turn.at(-1)?.data.reason?.kind !== 'completed' || turn.some(e => e.type.startsWith('approval/'))) return
+  } else if (!quietCheck(turn)) return
   const pending = new Map<string, string>()
   const historical = new Set<number>()
   const ranges: number[][] = []
@@ -425,7 +427,15 @@ export class CoBotSchedules {
   }
 
   retirementRanges(turn: HostEvent[], nodes: readonly number[]) {
-    if (this.heartbeatOnly(turn)) return quietHeartbeatRanges(turn, nodes)
+    if (this.heartbeatOnly(turn) && quietCheck(turn)) return quietHeartbeatRanges(turn, nodes)
+    // Only authenticated scheduled inputs. The publication and the original
+    // exchange remain in the durable log; future interactive turns skip the trace.
+    if (turn.some(e => e.type === 'user/message' && e.data.source?.principal !== undefined) ||
+        turn[0]?.type !== 'turn/start' || turn.at(-1)?.type !== 'turn/end' ||
+        turn[0].data.turn !== turn.at(-1)?.data.turn) return
+    const inputs = turn.filter(e => e.type === 'user/message' && !backgroundInputs.has(e.data.source?.kind ?? ''))
+    if (inputs.length && inputs.every(e => e.data.source?.kind === 'schedule' &&
+        e.data.source.principal === undefined && this.known(e))) return quietHeartbeatRanges(turn, nodes, true)
   }
 
   // Failed checks without effects don't need extraction either. Only completed

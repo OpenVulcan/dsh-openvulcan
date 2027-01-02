@@ -2,7 +2,7 @@ import { surfaceRequest } from '../../tool-access.ts'
 import { sessionWatches } from './session-watch.ts'
 import { memberPortrait } from './portrait-ids.ts'
 import { crewPortraits } from './crew-portraits.ts'
-import { currentGuide } from './bundled-skills.ts'
+import { currentGuide, guidePack } from './bundled-skills.ts'
 import { automationUpdatesPrompt, webGuide } from './bot-prompts.ts'
 import { setImmediate } from 'node:timers/promises'
 import { connectors } from './cobot-connectors.ts'
@@ -524,7 +524,7 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
       const version = access.accessVersion()
       // A single @mention in a group also counts as direct.
       const privateChat = direct && destination === bot.id && !parent && !options.forwarded && !options.assignedWorkspace
-      const personal = privateChat && (!options.queued || options.queuedWithPersonalMemory)
+      const personal = privateChat && !scheduledAt && (!options.queued || options.queuedWithPersonalMemory)
         ? memory.personalContext() : undefined
       const available = crewTools(memory, store, { room: destination, bot, request: { ...request, images }, direct, access, personal,
         sessionAccess: privateChat && !scheduledAt, watch: () => watches.configure({ action: 'watch', room: bot.id }).projects,
@@ -535,7 +535,7 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
       for (const path of paths) available.origins.add(path)
       checks.push(() => {
         if (version !== access.accessVersion()) return false
-        if (available.assigned.some(row => row.id.startsWith('vulcan:') && !currentGuide(memory, row))) return false
+        if (available.assigned.some(row => (row.id.startsWith('vulcan:') || row.id.startsWith('prompt:')) && !currentGuide(memory, row))) return false
         for (const scope of available.skillScopes) if (!memory.active(scope)) return false
         const paths = [...available.origins].filter(path => path !== personal?.origin && !connectorOrigin(path))
         if (!paths.length) return true
@@ -933,10 +933,11 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
         const rows = crewSkills(memory, projects.workspaces(bot))
         if (action === 'skills') {
           const selected = new Set(store.skillIds(room))
+          const pinned = store.pinnedSkills(room)
           return { memoryInstalled: memory.memoryInstalled, host: !!memory.ctx.get('openvulcanAssistantSkills'),
             items: [...rows.map(({ id, name, description, workspace, bundled }) =>
-            ({ id, name, description, ...(workspace && { workspaceTitle: workspace.title }),
-              ...(bundled && { bundled }), selected: selected.has(id) })),
+            ({ id, name, description, pack: guidePack(id), ...(workspace && { workspaceTitle: workspace.title }),
+              ...(bundled && { bundled }), ...(pinned.includes(id) && { pinned: true }), selected: selected.has(id) })),
             ...[...selected].filter(id => !rows.some(row => row.id === id)).map(id => ({ id, name: id, selected: true, unavailable: true }))] }
         }
         check(open() && memory.writable(), 'read_only')
@@ -947,7 +948,10 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
           const current = store.skillIds(room)
           const changes = args.changes as { add?: string[] }
           check(Array.isArray(changes?.add) && changes.add.every(id => available.has(id)), 'invalid_input')
-          store.setSkills(room, changeGrants(current, changes, new Set([...available, ...current])))
+          const ids = changeGrants(current, changes, new Set([...available, ...current]))
+          const pinned = args.pinChanges === undefined ? store.pinnedSkills(room)
+            : changeGrants(store.pinnedSkills(room), args.pinChanges, available)
+          store.setSkills(room, ids, pinned)
         } else {
           const ids = args.skillIds
           check(Array.isArray(ids) && ids.every(id => available.has(id)), 'invalid_input')

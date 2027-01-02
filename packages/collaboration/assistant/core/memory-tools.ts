@@ -135,7 +135,7 @@ function bundledOnly(memory: ProjectMemory, agent: Agent) {
 }
 
 export async function invoke(memory: ProjectMemory, agent: Agent, name: string, args: Args) {
-  if (name === 'ovmemory_skill' && args.action !== 'read' && (args.path !== undefined || args.offset !== undefined))
+  if (name === 'ovmemory_skill' && args.action !== 'read' && (args.path !== undefined || (args.action !== 'list' && args.offset !== undefined)))
     throw Error('invalid_input')
   const workspaceId = args.workspace === undefined ? undefined : input(args.workspace)
   const current = memory.scope(agent, workspaceId)
@@ -307,7 +307,7 @@ export function registerMemoryTools(memory: ProjectMemory, ctx = memory.ctx) {
     'List workflows. In main OpenVulcan Bot, read steps and resource paths by id. Add a relative path to read text. Continue with nextOffset. When learning is on, propose a draft only on user request with kebab-case name, trigger description, Markdown steps/checks and previousTurns count. No secrets or new authority.',
     {
       action: { type: 'string', enum: ['list', 'read', 'propose'] },
-      id: string, name: string, path: string, offset: number, description: string, body: string, previousTurns: number,
+      id: string, name: string, query: string, path: string, offset: number, description: string, body: string, previousTurns: number,
     },
     ['action']
   )

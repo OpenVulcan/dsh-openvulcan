@@ -3955,5 +3955,7 @@ button.ov-watch-feedback { margin: 4px auto; font-size: 12px; max-width: 95%; pa
 
 .ov-bot-crew-capability label[data-stale-skill=true] { opacity: .58; overflow-wrap: anywhere }
 
+.ov-bot-access-options [data-stale-skill] select { flex: none; max-width: 38%; padding: 2px; color: inherit; background: var(--ov-bot-paper); border: 1px solid var(--ov-bot-line) }
+
 .ov-bot-addition { display: flex; gap: 6px; align-items: center; }
 .ov-bot-addition input { flex: 1; min-width: 0; font: inherit; color: inherit; background: transparent; border: 1px solid var(--ov-line, currentColor); padding: 6px; }

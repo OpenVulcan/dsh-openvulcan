@@ -110,7 +110,7 @@ export async function crewReply(store: CrewStore, turn: Conversation,
   const author = (id: string) => id === 'user' ? 'owner' : id === 'reminder' ? 'scheduled reminder' : speaker(id)?.name ?? (id === 'cobot' ? 'main assistant' : 'former member')
   // A question from the coordinator has no access to a bot's private thread.
   const before = request.id ?? (room === 'cobot' ? undefined : (store.messages(room, 1)[0]?.id ?? 0) + 1)
-  const notes = room === 'cobot' || turn.memoryInstalled === false ? { text: '' } : store.note(room)
+  const notes = request.scheduledAt || room === 'cobot' || turn.memoryInstalled === false ? { text: '' } : store.note(room)
   const excerpt = bounded(notes.text, 900)
   const groupInfo = group && {
     name: group.name, goal: group.goal, members: members.map(b => [b.name, b.role]),
@@ -143,7 +143,7 @@ export async function crewReply(store: CrewStore, turn: Conversation,
     }
     const personalMemory = capabilities?.personal?.input
     const render = (messages: CrewMessage[]) => dialogue(messages, author, status, !!personalMemory, capabilities?.taskRefs)
-    if (turn.capabilities && room !== 'cobot') {
+    if (!request.scheduledAt && turn.capabilities && room !== 'cobot') {
       const refs = new Map<string, number>()
       tools.ovbot_conversation_search = {
         fields: [], properties: { query: { type: 'string' } }, page: true,
@@ -217,7 +217,7 @@ export async function crewReply(store: CrewStore, turn: Conversation,
     if (!independent) turn.progress?.(bot.id, {})
     const executionModel = capabilities?.currentModel && await capabilities.currentModel
     validate()
-    const send: Model = room === 'cobot' ? turn.model : req => withHistory(req, {
+    const send: Model = room === 'cobot' || request.scheduledAt ? turn.model : req => withHistory(req, {
       store, ctx: turn.ctx, room, bot: bot.id, before, allowed: permitted, track, render,
       compressing: active => turn.compressing(bot.id, active),
     }, turn.model)

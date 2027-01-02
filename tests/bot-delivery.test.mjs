@@ -11,6 +11,7 @@ import { CrewStore } from '../packages/collaboration/assistant/core/cobot-crew-s
 import { callGroups } from '../packages/collaboration/tool-access.ts'
 import { chapter } from '../packages/collaboration/continuity.ts'
 import { receipt, projectStatus, idleWatch } from '../packages/collaboration/assistant/core/worker.ts'
+import { turnPins } from '../packages/collaboration/assistant/core/bundled-skills.ts'
 
 function fixture(t) {
   const path = realpathSync(mkdtempSync(join(tmpdir(), 'ov-delivery-')))
@@ -88,6 +89,15 @@ test('chapter selection respects continuity and the explicit command', () => {
   assert(!chapter('请帮我看看','修复仓库',10,after))
   assert(!chapter('调试代码','修复仓库',10,after))
   assert(!chapter('新任务',undefined,10,after))
+})
+
+test('temporary packs select only present authorized guides, without changing defaults', () => {
+  const choices=['research','media','blast-radius'].map(name=>({id:'prompt:openvulcan-'+name,name}))
+  choices.push({id:'other',name:'openvulcan-media'})
+  const pins=['other']
+  assert.deepEqual([...turnPins(choices,pins,'/pack development+media task')].sort(),['prompt:openvulcan-blast-radius','prompt:openvulcan-media'])
+  assert.deepEqual([...turnPins(choices,pins,'/pack missing')],[])
+  assert.deepEqual([...turnPins(choices,pins,'task')],['other'])
 })
 
 test('action groups only expand registered calls and do not silently grant configuration access', () => {

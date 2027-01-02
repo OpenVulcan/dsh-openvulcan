@@ -1,6 +1,6 @@
 import { continueModelGuide } from './bot-prompts.ts'
 import { sessionGuide, sessionFields, workspaceSessions } from './workspace-sessions.ts'
-import { currentGuide, hostGuides } from './bundled-skills.ts'
+import { currentGuide, hostGuides, turnPins, guidanceBudget } from './bundled-skills.ts'
 import { cliHelp } from './cobot-cli.ts'
 import type { connectors } from './cobot-connectors.ts'
 import type { ActiveTask, CrewSkill } from './cobot-crew-chat.ts'
@@ -16,7 +16,7 @@ import type { crewAutomations } from './crew-automations.ts'
 import type { Source } from './files.ts'
 import { memoryPage, searchExcerpt, tokens } from './material.ts'
 import { chatReply, type Tool } from './model.ts'
-import { bounded } from './redact.ts'
+import { bounded, textPage } from './redact.ts'
 import type { PersonalContext, ProjectMemory } from './service.ts'
 
 type Turn = {
@@ -156,9 +156,12 @@ export function crewSkills(memory: ProjectMemory, workspaces: Workspace[], ids?:
 // Both chat paths recheck the live skill on every page. Only the native
 // DSH provider receives the absolute source directory.
 export function readCrewSkill(memory: ProjectMemory, row: SkillChoice, { path, offset }: Args = {}) {
-  check(path !== undefined || offset === undefined, 'invalid_input')
+  check(path !== undefined || row.bundled || offset === undefined, 'invalid_input')
   if (row.bundled) {
     check(path === undefined && currentGuide(memory, row), 'unavailable')
+    const content = memory.ctx.get('openvulcanAssistantSkills')?.body?.(row.id, row.version)
+    if (content) return textPage(content, offset ?? 0)
+    check(!row.id.startsWith('prompt:') && offset === undefined, 'unavailable')
     if (row.direct) return { body: 'Use the explicit tools of ' + JSON.stringify(row.name) +
       ' only if exposed by the authorized DSH workspace. Do not invoke a manual-only guide.' }
     return { body: 'In an authorized DSH workspace, load the matching vulcan-skills provider guide by name ' + JSON.stringify(row.name) +
@@ -255,39 +258,63 @@ export function crewTools(memory: ProjectMemory, store: CrewStore, turn: Turn) {
         (trigger.length >= 2 && (/^[a-z0-9-]+$/.test(trigger) ? words.has(trigger) : query.includes(trigger)))
     })
     const catalog = new Map<string, typeof rows[number]>()
-    let budget = 500
-    for (const row of new Set([...matches, ...rows])) {
+    // Identity and lookup must not depend on ranking or the prompt allowance.
+    const aliases = new Map<typeof rows[number], string>()
+    for (const row of rows) {
       const name = catalog.has(row.name) ? row.name + '#' + (catalog.size + 1) : row.name
+      catalog.set(name, row)
+      aliases.set(row, name)
+    }
+    const pinned = turnPins(rows, store.pinnedSkills?.(bot.id) ?? [], request.id ? request.text : undefined)
+    let pinBudget = guidanceBudget
+    let budget = 500
+    for (const row of new Set([...rows.filter(r => pinned.has(r.id)), ...matches, ...rows])) {
+      const name = aliases.get(row)!
       const summary = { name, description: bounded(row.description, 48),
         ...(row.workspace && { workspace: bounded(row.workspace.title, 32) }) }
       const size = tokens(JSON.stringify(summary))
       if (size > budget) continue
       budget -= size
-      catalog.set(name, row)
+      if (pinned.has(row.id) && pinBudget > 0) {
+        const value = readCrewSkill(memory, row)
+        const body = bounded('body' in value ? value.body : '', pinBudget)
+        Object.assign(summary, { body })
+        pinBudget -= tokens(body)
+      }
       skills.push(summary)
       if (!row.bundled) skillScopes.add(row.scope)
       if (row.workspace) origins.add(row.workspace.path)
     }
-    if (skills.length) {
+    if (catalog.size) {
       function read(name: string, args?: Args) {
         const row = catalog.get(name)
         check(row && store.skillIds(bot.id).includes(row.id))
         const { workspace } = row
+        if (!row.bundled) skillScopes.add(row.scope)
+        if (workspace) origins.add(workspace.path)
         if (workspace) check(workspaces().some(w => w.id === workspace.id && w.path === workspace.path))
         return { name, ...readCrewSkill(memory, row, args) }
       }
       // Long steps and skills with linked files load on demand even on an exact match.
-      if (matches.length === 1 && !matches[0].onDemand && catalog.get(skills[0].name) === matches[0]) {
+      if (skills.length && matches.length === 1 && !pinned.has(matches[0].id) && !matches[0].onDemand && catalog.get(skills[0].name) === matches[0]) {
         const skill = read(skills[0].name)
         if ('body' in skill) skills[0].body = skill.body
       }
       tool('ovmemory_skill', 'List skills or read steps and resource paths by exact name. Add a relative path to read text. Continue with nextOffset.',
-        ['action'], { action: { type: 'string', enum: ['list', 'read'] }, name: string, path: string }, args => {
+        ['action'], { action: { type: 'string', enum: ['list', 'read'] }, name: string, path: string, query: string }, args => {
           if (args.action === 'list') {
-            check(args.path === undefined && args.offset === undefined, 'invalid_input')
-            const current = new Set(choices().map(item => item.version))
-            return skills.flatMap(({ name, description, workspace }) =>
-              current.has(catalog.get(name)!.version) ? [{ name, description, workspace }] : [])
+            const offset = Number(args.offset ?? 0)
+            check(args.path === undefined && Number.isSafeInteger(offset) && offset >= 0, 'invalid_input')
+            const current = new Map(choices().map(item => [item.id, item.version]))
+            const query = String(args.query ?? '').toLowerCase()
+            const records = [...catalog].flatMap(([name, row]) => {
+              if (current.get(row.id) !== row.version || !(name + ' ' + row.description).toLowerCase().includes(query)) return []
+              if (row.workspace) origins.add(row.workspace.path)
+              if (!row.bundled) skillScopes.add(row.scope)
+              return [{ name, description: bounded(row.description, 96), ...(row.workspace && { workspace: row.workspace.title }) }]
+            })
+            const page = records.slice(offset, offset + 24)
+            return records.length <= 24 ? page : { records: page, ...(offset + 24 < records.length && { nextOffset: offset + 24 }) }
           }
           check(args.action === 'read', 'invalid_input')
           return read(field(args.name), args)
