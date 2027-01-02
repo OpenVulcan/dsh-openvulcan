@@ -500,14 +500,26 @@ export class CrewStore {
     })
   }
 
+  publishMain() {
+    // The main chat uses the DSH journal, so its receipt is a publication time, not a crew message ID.
+    // 主助手走 DSH 日志，使用递增的发布时间作为回执。升级前只有时间的旧记录不重放。
+    return this.state.write(() => {
+      const at = Math.max(Date.now(), this.state.get('cobotLatest', 0) + 1)
+      this.state.set('cobotLatest', at)
+      this.state.set('crewUnread:cobot', at)
+      return at
+    })
+  }
+
   unread(room: string) {
     const id = this.state.get<number>('crewUnread:' + room, 0)
+    if (room === 'cobot') return id || undefined
     return id && this.db.prepare('SELECT 1 FROM ovbot_crew_messages WHERE id=? AND room=?').get(id, room) ? id : undefined
   }
 
   markRead(room: string, id: number) {
     this.state.write(() => {
-      this.room(room)
+      if (room !== 'cobot') this.room(room)
       // An older page must never acknowledge a newer incoming reply.
       // 较早的页面回执不能清掉后到的新回复。
       if (this.unread(room) === positive(id)) this.state.set('crewUnread:' + room, undefined)

@@ -8,6 +8,7 @@ import { ProjectMemory } from '../packages/collaboration/assistant/core/service.
 import { Ledger } from '../packages/collaboration/assistant/core/cobot-ledger.ts'
 import { cobotCrew } from '../packages/collaboration/assistant/core/cobot-crew.ts'
 import { crewProjects } from '../packages/collaboration/assistant/core/cobot-crew-projects.ts'
+import { State } from '../packages/collaboration/assistant/core/state.ts'
 import { botWorkspaces, CrewStore } from '../packages/collaboration/assistant/core/cobot-crew-store.ts'
 
 function fixture(t, model) {
@@ -173,6 +174,35 @@ test('Group sends deduplicate by id and room, never by content, and roll back fa
   const queued = {accepted:true,queued:true,id:15}
   assert.deepEqual(store.acceptSend(bot.id, data.requestId, [], () => queued), queued)
   assert.deepEqual(fresh.acceptSend(bot.id, data.requestId, [], () => assert.fail()), queued)
+})
+
+test('Main Bot publications survive profile reopen without replaying legacy or read replies', t => {
+  const path = realpathSync(mkdtempSync(join(tmpdir(), 'ov-main-receipt-')))
+  let state = new State(path)
+  t.after(() => { state.close(); rmSync(path, {recursive:true, force:true}) })
+  function reopen() {
+    state.close()
+    state = new State(path)
+    return new CrewStore(state)
+  }
+  const legacy = Date.now() + 60000
+  state.set('cobotLatest', legacy)
+  let store = reopen()
+  assert.equal(store.unread('cobot'), undefined)
+  const first = store.publishMain()
+  assert(first > legacy)
+  store = reopen()
+  assert.equal(store.unread('cobot'), first)
+  const second = store.publishMain()
+  assert(second > first)
+  store.markRead('cobot', first)
+  assert.equal(store.unread('cobot'), second)
+  assert.throws(() => store.markRead('cobot', String(second)))
+  store.markRead('cobot', second)
+  store = reopen()
+  assert.equal(store.unread('cobot'), undefined)
+  assert.equal(state.get('cobotLatest', 0), second)
+  assert(store.publishMain() > second)
 })
 
 test('Member and group replies stay unread until their exact latest reply is viewed', async t => {

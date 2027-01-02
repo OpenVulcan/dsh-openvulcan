@@ -1,6 +1,6 @@
 import { consumeEscape } from '../window-state.js'
 
-export function createChat({ ctx, visitSession, React, h, t, date, avatars, Mark, Markdown, createReplyText, Problem, Receipt, useView, useAction, useDraft, openHub, openCrew,
+export function createChat({ ctx, visitSession, React, h, t, date, avatars, Mark, Markdown, createReplyText, Problem, Receipt, useView, useAction, useDraft, useRoomRead, openHub, openCrew,
   call, createMentions, hasFileMention, createComposer, createComposerMenus, createTimeline, parseReviewDiff, createTaskCenter, Automations, Overview, Watch, useSidebar, crewIcon }) {
   const { useState, useRef } = React
   const { reveal, ReplyText } = createReplyText({ React, h, Markdown })
@@ -939,6 +939,8 @@ export function createChat({ ctx, visitSession, React, h, t, date, avatars, Mark
     // tool may be running without a draft. Keep the row, never the old text.
     const replying = data?.running
     const hasConversation = !!(rows.length || replying || data?.queued?.length)
+    useRoomRead('cobot', data?.unreadId, data?.enabled && !data.readOnly && !activity && !review &&
+      !away && !jump && (wide || !details))
     const replyText = data?.draft?.text ?? ''
     React.useLayoutEffect(() => {
       const node = thread.current

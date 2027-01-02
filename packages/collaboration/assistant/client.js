@@ -558,7 +558,7 @@ export function installAssistant(ctx, logo, picker, deliver = () => {}, workflow
       return h('div',{className:'ov-bot-launch',ref:holder,'data-wide':wide},
         h('div',{className:'ov-native-new'},children), !state.top && h(Entry,{wide}))
     }
-    function Directory({data,seen}) {
+    function Directory({data,unread}) {
       const wide = true
       const { page, room, hub } = useRoute()
       const active = !page && !hub && !route.workflows
@@ -640,7 +640,6 @@ export function installAssistant(ctx, logo, picker, deliver = () => {}, workflow
         leaveRemovedRoom(id)
         requestAnimationFrame(() => listSearch.current?.focus({ preventScroll: true }))
       }
-      const unread = data?.enabled && data.latest > seen
       const primaryRow = show && h('button', { type: 'button', 'data-memory': 'cobot-launch', onClick: openCoBot, title,
         disabled: batch, 'aria-current': !batch && active ? 'page' : undefined, 'aria-label': title,
         'aria-description': [primary, summary].filter(Boolean).join(' · '), 'data-recent': fullRow },
@@ -745,31 +744,20 @@ export function installAssistant(ctx, logo, picker, deliver = () => {}, workflow
       useEffect(() => {
         if (assignmentLookup) changes.dispatchEvent(new CustomEvent('refresh', { detail: assignmentLookup }))
       }, [data?.archiveRevision, data?.enabled])
-      const [seen, mark] = useState(0)
       useEffect(() => {
-        function read() {
-          if (data?.enabled && data.latest && isWatching(active, document)) mark(data.latest)
-        }
-        read()
         publish(data, isWatching(active, document), kind =>
           deliver(kind, t('notice.' + kind), () => openCoBot()))
-        window.addEventListener('focus', read)
-        document.addEventListener('visibilitychange', read)
-        return () => {
-          window.removeEventListener('focus', read)
-          document.removeEventListener('visibilitychange', read)
-        }
       }, [active, data])
       const hide = data?.sessionId && h('style', null,
         '[role="treeitem"][data-row-key="session:' + CSS.escape(data.sessionId) + '"] { display:none !important }')
-      const mainUnread = !!data?.enabled && data.latest > seen
+      const mainUnread = !!(data?.enabled && data.unreadId)
       const unread = mainUnread || !!data?.crew?.recent?.some(room => room.unread)
       const summary = dockStatus(data, mainUnread, destination.room || 'cobot')
       const { status, count } = summary
       useEffect(()=>store.set({unread,status,count}),[unread,status,count])
       const Portal = props.useDocumentPortal()
       return h(React.Fragment,null,hide,
-        h(Portal,null,h(Window,{summary,destination,navigation:h(Directory,{data,seen})},h(Home,props))))
+        h(Portal,null,h(Window,{summary,destination,navigation:h(Directory,{data,unread:mainUnread})},h(Home,props))))
     }
     ctx.slots.inject('sidebar.session.action', () => ctx.slots.register({
       name:'sidebar.session.action', id:panel, order:-100, locale:section,

@@ -1295,6 +1295,7 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
   }
 
   return { call, watches, sidebar, stop, setup, ask, grant, assign, revoke, automations, removal, owners, participants, resumeQueued, native, mainSkills, readMainSkill,
+    publishMain: () => store.publishMain(), mainUnread: () => store.unread('cobot'),
     organizeRooms: notes.sweep,
     enqueue, deliver,
     isRunning: () => running.size > 0,

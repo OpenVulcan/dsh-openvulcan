@@ -87,6 +87,7 @@ type Background = {
 type Status = {
   sessionId?: string
   latest?: number
+  unreadId?: number
   mood: 'idle' | 'thinking' | 'speaking' | 'working' | 'waiting'
   activity?: 'idle' | 'thinking' | 'writing' | 'working' | 'waiting' | 'check' | 'file' | 'search' | 'memory' | 'connector'
   notification?: { at: number; kind: Report['kind'] }
@@ -656,8 +657,7 @@ export function registerCoBot(ctx: Host, memory: ProjectMemory, experiments: Exp
   let lastReply: (NonNullable<Status['reply']> & { sessionId: string }) | undefined
   let reminder: { at: number; kind: ReminderKind; sessionId: string; workspaces: string[]; skill?: string } | undefined
   function markLatest(kind?: Report['kind'], sessionId?: string) {
-    const at = Math.max(Date.now(), state.get('cobotLatest', 0) + 1)
-    state.set('cobotLatest', at)
+    const at = crew.publishMain()
     if (kind && kind !== 'delegated') state.set('cobotNotification', { at, kind, sessionId })
     if (kind === 'delegated' && sessionId) handoff = { at, sessionId }
     return at
@@ -1876,6 +1876,7 @@ export function registerCoBot(ctx: Host, memory: ProjectMemory, experiments: Exp
     const running = active && sessionId ? projectsApi.activeDispatches() : []
     return {
       sessionId, latest: active ? state.get('cobotLatest', 0) : undefined,
+      unreadId: active ? crew.mainUnread() : undefined,
       enabled: active, activeCount: new Set(running.map(item => item.taskId)).size,
       waitingCount: new Set(running.filter(row => row.status === 'waiting').map(row => row.taskId)).size,
       ...avatarState(running, active && sessionId ? ctx.agents.get(sessionId) : undefined),
@@ -2944,6 +2945,7 @@ export function registerCoBot(ctx: Host, memory: ProjectMemory, experiments: Exp
       const feedback = route && sessionId ? compression.read(sessionId, route.provider, route.model) : undefined
       return {
         sessionId, nickname: crew.nickname(), ...visible,
+        unreadId: agent && args.before === undefined ? crew.mainUnread() : undefined,
         hasWorkspaceAccess: workspaces.length > 0,
         context: { session: sessionId ?? nextSession, native: true, used: measuredContext(agent?.session), breakdown: agent && readings.get(agent.session)?.breakdown, estimated: true, feedback },
         ...(queued?.length && { queued }),
