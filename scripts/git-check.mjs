@@ -393,13 +393,27 @@ export async function checkGit({ home, host, browser, web, button, modelButton, 
     for (const enabled of [false, true]) {
       await row.getByRole('switch', { checked: !enabled }).click()
       await row.getByRole('switch', { checked: enabled }).waitFor()
-      await page.waitForTimeout(1800)
+      // The switch is acknowledged before HMR hands the sidebar to its new owner.
+      // 开关回执先于热重载完成，等实际服务和唯一的侧栏入口都就绪。
+      const until = Date.now() + 15000
+      while (active() === enabled && Date.now() < until) await page.waitForTimeout(100)
+      await row.getByRole('switch', { checked: enabled, disabled: false }).waitFor({ timeout: 15000 })
+      if (enabled) await page.waitForFunction(async () => {
+        const r = await fetch('/api/openvulcan/git', {
+          method: 'POST',
+          headers: { 'x-openvulcan': '1' },
+          body: '{"action":"state"}',
+        }).catch(() => undefined)
+        return r?.ok && (await r.json()).phase === 'active'
+      }, undefined, { timeout: 15000 })
+      await page.getByText('Code review', { exact: true }).waitFor({ timeout: 15000 })
       assert.equal(active(), !enabled)
       assert.equal(await page.getByText('Code review', { exact: true }).count(), 1)
     }
     await page.getByText('Change requests & worktrees', { exact: true }).first().click()
     await page.getByText('Enable', { exact: true }).first().click()
-    await page.waitForTimeout(1700)
+    const until = Date.now() + 15000
+    while (!active() && Date.now() < until) await page.waitForTimeout(100)
     assert(active())
     await page.getByText('OpenVulcan', { exact: true }).first().click()
     await row.getByRole('switch', { checked: false }).waitFor()

@@ -33,6 +33,7 @@ const iconsOnly = process.argv.includes('--icons')
 const optimizationOnly = process.argv.includes('--optimization')
 import { checkCollaboration } from './collaboration-check.mjs'
 const collabOnly = process.argv.includes('--collaboration')
+const lifecycleOnly = process.argv.includes('--lifecycle')
 const gitOnly = process.argv.includes('--git')
 const archiveOnly = process.argv.includes('--archive')
 const usageOnly = process.argv.includes('--usage')
@@ -47,7 +48,7 @@ const tests = contractsOnly ? args.filter(arg => /^tests\/[\w.-]+\.test\.(?:ts|m
 const selected = args.filter(arg => !tests.includes(arg) && !arg.startsWith('--'))
 const modes = args.filter(arg => arg.startsWith('--'))
 assert(modes.length <= 1 && modes.every(mode =>
-  ['--git', '--environment', '--skills', '--icons', '--qwen', '--packages', '--usage', '--optimization', '--collaboration', '--archive', '--notifications', '--updates', '--theme', '--contracts'].includes(mode)),
+  ['--git', '--environment', '--skills', '--icons', '--qwen', '--packages', '--usage', '--optimization', '--collaboration', '--archive', '--notifications', '--updates', '--theme', '--contracts', '--lifecycle'].includes(mode)),
   'Choose one supported check')
 const targets = selected.length ? selected : versions
 const manifest = JSON.parse(readFileSync('packages/openvulcan/package.json'))
@@ -65,8 +66,10 @@ const base = path.resolve('.matrix')
 mkdirSync(base, { recursive: true })
 // Run outside the source tree so Node cannot see development-only dependencies.
 // 在源码树外安装，避免宿主从开发目录误加载依赖。
-// DSH's Windows sandbox needs a writable per-user ACL on the isolated Git workspace.
-const temp = collabOnly && process.platform === 'win32' && process.env.LOCALAPPDATA
+// Workspace-write PTC calls and Git tasks both need DSH's per-user sandbox grants.
+// Windows 沙箱需要能为工作区写入模式的 PTC 和 Git 任务设置临时目录权限。
+const userTemp = (collabOnly || !modes.length) && process.platform === 'win32' && process.env.LOCALAPPDATA
+const temp = userTemp
   ? path.join(process.env.LOCALAPPDATA, 'Temp') : tmpdir()
 const run = mkdtempSync(path.join(temp, 'dsh-openvulcan-'))
 const node = process.env.MATRIX_NODE || process.execPath
@@ -78,7 +81,7 @@ function environment(home) {
     !/^DSH_|^DEEPSEEK_|^npm_|(?:KEY|SECRET|TOKEN|PASSWORD)$/i.test(key)))
   const pathKey = Object.keys(env).find(k => k.toLowerCase() === 'path') ?? 'PATH'
   env[pathKey] = path.dirname(node) + path.delimiter + env[pathKey]
-  return { ...env, ...(collabOnly && process.platform==='win32' && {TEMP:temp,TMP:temp}), VULCANSKILLS_HOME: path.join(home, 'vulcan-skills'), OPENAI_API_KEY: fixtureKey, DSH_HOME: home, DSH_AGENTS_HOME: path.join(home, 'agents'), DSH_TELEMETRY_MODE: 'DISABLED' }
+  return { ...env, ...(userTemp && { TEMP: temp, TMP: temp }), VULCANSKILLS_HOME: path.join(home, 'vulcan-skills'), OPENAI_API_KEY: fixtureKey, DSH_HOME: home, DSH_AGENTS_HOME: path.join(home, 'agents'), DSH_TELEMETRY_MODE: 'DISABLED' }
 }
 
 function harness(version) {
@@ -118,7 +121,8 @@ function harness(version) {
   }
 
   async function web(browser, test) {
-    const host = spawn(node, ['--import', new URL('../tests/plan-upstream.mjs', import.meta.url).href, bin, 'web', '--host', '127.0.0.1', '--port', '0', '--no-open'], options)
+    const probe = lifecycleOnly ? ['--expose-gc', '--import', new URL('./lifecycle-probe.mjs', import.meta.url).href] : []
+    const host = spawn(node, ['--import', new URL('../tests/plan-upstream.mjs', import.meta.url).href, ...probe, bin, 'web', '--host', '127.0.0.1', '--port', '0', '--no-open'], options)
     const exited = new Promise(resolve => host.once('exit', resolve))
     const context = await browser.newContext({ locale: 'en-US', viewport: { width: 1260, height: 800 } })
     const page = await context.newPage()
@@ -601,7 +605,8 @@ async function checkSettingsPage(page, home) {
   await panel.waitFor()
   await button(panel, 'Open configuration file').waitFor()
   assert.equal(await page.locator('[data-slot=sidebar]:visible, [data-composer-dock]').count(), 0)
-  for (const label of ['Agent presets', 'Remote connection', 'General']) {
+  const modes = await button(menu, /^(Agent presets|Session modes)$/).innerText()
+  for (const label of [modes.trim(), 'Remote connection', 'General']) {
     await button(menu, label).click()
     await panel.getByRole('heading', { level: 1, name: label, exact: true }).waitFor()
     assert.equal(await panel.getByRole('heading', { name: label, exact: true }).count(), 1)
@@ -1040,7 +1045,7 @@ async function check(version, browser) {
   const { cli, web, home } = harness(version)
   if (packagesOnly) return checkPackages({ cli, web, home, browser, button, modelButton, settings, manifest })
   if (updatesOnly) return checkUpdates({ cli, web, home, browser, button, modelButton, manifest })
-  if (!gitOnly && !environmentOnly && !skillsOnly && !iconsOnly && !qwenOnly && !usageOnly && !optimizationOnly && !archiveOnly && !collabOnly && !notificationsOnly && !themeOnly) await dynamic(path.join(base, version), path.join(home, 'test-catalog'), node)
+  if (!lifecycleOnly && !gitOnly && !environmentOnly && !skillsOnly && !iconsOnly && !qwenOnly && !usageOnly && !optimizationOnly && !archiveOnly && !collabOnly && !notificationsOnly && !themeOnly) await dynamic(path.join(base, version), path.join(home, 'test-catalog'), node)
   const config = () => cli('web', '--dump-config')
   assert(!config().includes(runtimeName))
   cli('plugin', '--profile', 'web', 'add', 'file:' + archive.replaceAll('\\', '/'))
@@ -1051,6 +1056,18 @@ async function check(version, browser) {
     assert.deepEqual(readFileSync(path.join(home, 'profiles/web/node_modules', manifest.name, 'node_modules', runtimeName, file)),
       readFileSync(path.join('packages/openvulcan', file)))
   }
+  if (lifecycleOnly) return web(browser, async page => {
+    await button(page, 'Continue').click({timeout:35000})
+    await modelButton(page).waitFor({timeout:35000})
+    writeFileSync(path.join(home,'start-probe'), 'ready')
+    const result = path.join(home,'probe.json')
+    const until = Date.now() + 1200000
+    while (!existsSync(result) && Date.now() < until) await page.waitForTimeout(200)
+    assert(existsSync(result), 'Timed out during the plugin lifecycle audit')
+    const report = JSON.parse(readFileSync(result, 'utf8'))
+    assert(!report.error, report.error)
+    console.log(version, JSON.stringify(report))
+  })
   if (themeOnly) {
     await web(browser, async page => {
       await button(page, 'Continue').click({ timeout: 35000 })

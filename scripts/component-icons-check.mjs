@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
 export async function checkComponentIcons({ page, home, button, modelButton, closeSettings }) {
-  const names = { collaboration: 'Collaboration', detection: 'Model fingerprint detection', usage: 'Usage statistics', optimization: 'Session optimization', archive: 'Archive management', notifications: 'Notifications', environment: 'Environment variables', skills: 'VulcanSkills', 'project-groups': 'Project groups' }
+  const names = { collaboration: 'Bots', memory: 'Memory', detection: 'Model fingerprint detection', usage: 'Usage statistics', optimization: 'Session optimization', archive: 'Archive management', notifications: 'Notifications', environment: 'Environment variables', skills: 'VulcanSkills', 'project-groups': 'Project groups' }
   const sidebar = page.locator('[data-slot=sidebar]')
   const nav = page.locator('[data-ov-settings] > nav')
   const row = id => page.locator('[data-plugin-row$=":openvulcan-' + id + '"]')
@@ -24,8 +24,8 @@ export async function checkComponentIcons({ page, home, button, modelButton, clo
       await page.locator('html[data-ov-skin="' + skin + '"]').waitFor()
       await closeSettings(page)
     }
-    await sidebar.locator('[data-memory=cobot-launch]').waitFor()
-    assert.equal(await button(sidebar,names.collaboration).count(),0)
+    await sidebar.locator('[data-memory=bots-open]').waitFor()
+    assert.equal(await button(sidebar,names.collaboration).count(),1)
     const shortcuts = new Map()
     for (const id of ['environment', 'skills', 'usage']) shortcuts.set(id, await outline(button(sidebar, names[id])))
     assert.equal(await button(sidebar, names['project-groups']).count(), 0)
@@ -33,7 +33,8 @@ export async function checkComponentIcons({ page, home, button, modelButton, clo
     await button(sidebar, names.skills).click()
     await page.mouse.move(page.viewportSize().width - 1, 0)
     const icons = new Set()
-    for (const label of ['General','Agent presets']) {
+    for (const label of ['General', /^(Agent presets|Session modes)$/]) {
+      await button(nav, label).waitFor()
       assert.equal(await button(nav, label).locator('.ov-settings-mark').count(), 0)
     }
     for (const label of ['Models', ...Object.values(names)]) {
@@ -185,7 +186,7 @@ export async function checkComponentIcons({ page, home, button, modelButton, clo
     const main = await row('models').locator('img').getAttribute('src')
     for (const id of Object.keys(names)) {
       const image = row(id).locator('img')
-      const ext = id === 'collaboration' ? 'svg' : 'png'
+      const ext = ['collaboration', 'memory'].includes(id) ? 'svg' : 'png'
       const expected = 'data:image/' + (ext==='svg'?'svg+xml':ext) + ';base64,' + readFileSync('packages/openvulcan/icons/' + id + '.' + ext, 'base64')
       assert.equal(await image.getAttribute('src') === expected, true, id + ' icon export')
       // Compare actual rendered pixels before and after simulating stale DSH metadata.
@@ -201,7 +202,7 @@ export async function checkComponentIcons({ page, home, button, modelButton, clo
     if (skin === 'vulcan-dark') {
       await row('collaboration').locator('[role=switch][aria-checked=true]').click()
       await row('collaboration').locator('[role=switch][aria-checked=false]').waitFor()
-      await sidebar.locator('[data-memory=cobot-launch]').waitFor({state:'detached'})
+      await sidebar.locator('[data-memory=bots-open]').waitFor({state:'detached'})
       await row('detection').locator('[role=switch][aria-checked=true]').click()
       await row('detection').locator('[role=switch][aria-checked=false]').waitFor()
       await button(sidebar, names.skills).click()

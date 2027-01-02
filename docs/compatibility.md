@@ -17,7 +17,17 @@ node scripts/matrix.mjs 0.4.1-alpha.1 --environment
 node scripts/matrix.mjs 0.4.1-alpha.1 --usage
 node scripts/matrix.mjs 0.4.1-alpha.1 --archive
 node scripts/matrix.mjs 0.4.1-alpha.1 --notifications
+node scripts/matrix.mjs 0.4.0-rc.1 0.4.1-alpha.2 --lifecycle
+node --import tsx scripts/usage-benchmark.mjs
 ```
+
+## 组件启停与性能复核
+
+修改主控依赖、子组件注册或销毁逻辑时，使用 `--lifecycle` 检查打包结果。脚本在临时 DSH Web 配置内安装本地包，只在测试进程加载观察器。每次重启主控后检查各组件的挂载与释放次数，预热后比较 Cordis 注册数量。宿主提供 `fiber.setInject` 时，再按格雷码切换依赖，逐一核对可用服务、环境变量入口和共享工具，最后关闭并恢复主控。增减子组件时一并更新 [观察器](../scripts/lifecycle-probe.mjs) 中的组件和服务清单。
+
+在输出的运行目录中查看各版本的 `probe.json`。堆内存和进程资源计数用于观察趋势，不能覆盖所有客户端监听器和未引用的定时器。开关界面、热重载和用户操作另跑相应 Web 回归。
+
+定价轮询改动可用 [用量基准](../scripts/usage-benchmark.mjs) 区分指纹计算、本地读取和定价已变更三种情况。对比时使用同一台机器、同一份内置目录，并保留原始耗时。
 
 ## 已审查至 dsh-v0.4.1-alpha.2（361c7c02f1）
 

@@ -44,6 +44,24 @@ export async function imageAPI(request, log) {
   } })
 }
 
+// The PTC host exposes one executable tool and lists its children in the prompt.
+// PTC 宿主只直接提供 run_code，子工具通过提示词中的 tools 命名空间调用。
+export function fixtureCall(tools, response, id, tool, args) {
+  if (tools.some(t => t.name === 'run_code')) {
+    return toolRequest(response, id, 'run_code', JSON.stringify({
+      code: 'inspect(JSON.stringify(await tools.' + tool + '(' + JSON.stringify(args) + ')))',
+      description: 'Verify integration using ' + tool,
+    }))
+  }
+  return toolRequest(response, id, tool, JSON.stringify(args))
+}
+
+// inspect() emits one JSON line. DSH may append a separate sandbox notice.
+// inspect() 输出一行 JSON，DSH 可能在其后附加独立的沙箱提示。
+function fixtureResult(tools, output) {
+  return JSON.parse(tools.some(t => t.name === 'run_code') ? output.split('\n', 1)[0] : output)
+}
+
 export function imageTurn(body, tools, response, log) {
   const history = JSON.stringify(body.input)
   if (history.includes('OpenVulcan integration disabled')) {
@@ -58,19 +76,20 @@ export function imageTurn(body, tools, response, log) {
     if (step === 2) return
     const args = step === 0 ? { name: 'image_gen', type: 'help', params: {} }
       : { name: 'image_gen', type: 'run', params: { model, action: 'generate', output: 'stale.png', prompt: 'Fixture' } }
-    return toolRequest(response, prefix + step, name, JSON.stringify(args))
+    return fixtureCall(tools, response, prefix + step, name, args)
   }
   const full = history.includes('OpenVulcan integration full')
   const prefix = full ? 'call_full_' : 'call_ov_'
   const outputs = body.input.filter(e => e.type === 'function_call_output' && e.call_id.startsWith(prefix))
   if (full && outputs.length === steps.length && body.input.some(e => e.call_id?.startsWith('call_local_'))) {
-    return localTurn(body, response, log)
+    return localTurn(body, tools, response, log)
   }
   const step = outputs.length
   const answer = JSON.stringify(outputs.at(-1)?.output ?? '')
-  const visible = JSON.stringify(tools).includes(name)
+  const program = tools.some(tool => tool.name === 'run_code')
+  const visible = program ? history.includes('tools.' + name + ':') : tools.some(tool => tool.name === name)
   const skill = history.includes('openvulcan-image-gen')
-  log({ endpoint: 'image-step', full, step, skill, visible, answer: answer.slice(0, 240) })
+  log({ endpoint: 'image-step', full, step, skill, visible, program, answer: answer.slice(0, 240) })
   assert(!history.includes(fixtureKey) && !history.includes(png))
   assert(visible && skill)
   // The active fixture model accepts images even though an external reader is selected.
@@ -78,7 +97,7 @@ export function imageTurn(body, tools, response, log) {
   assert(!history.includes('openvulcan-image-read'))
   if (step === 1) assert(answer.includes('image_gen') && answer.includes(model))
   if (step === 2) {
-    const result = JSON.parse(outputs.at(-1).output)
+    const result = fixtureResult(tools, outputs.at(-1).output)
     const chosen = result.models.find(m => m.model === model)
     assert.equal(chosen?.preferred, true)
     assert.deepEqual(result.models.map(m => m.model), [model])
@@ -88,7 +107,7 @@ export function imageTurn(body, tools, response, log) {
     assert(answer.includes(full ? 'full-access' : 'approval-required'))
   }
   if (step === 3 || step === 4) {
-    const { usage, cost } = JSON.parse(outputs.at(-1).output)
+    const { usage, cost } = fixtureResult(tools, outputs.at(-1).output)
     const price = rates(model)
     const inputs = step === 3 ? 0 : 8
     assert.equal(usage.input_tokens_details.image_tokens, inputs)
@@ -98,18 +117,18 @@ export function imageTurn(body, tools, response, log) {
   }
   if (step === 3) assert(answer.includes('ov-generated.png'))
   if (step === 4) assert(answer.includes('ov-edited.png'))
-  if (!steps[step]) return full ? localTurn(body, response, log) : undefined
+  if (!steps[step]) return full ? localTurn(body, tools, response, log) : undefined
   const [tool, args] = steps[step]
-  const payload = JSON.stringify(args)
-  return toolRequest(response, prefix + step, tool, full ? payload.replaceAll('ov-', 'full-ov-') : payload)
+  const payload = full ? JSON.parse(JSON.stringify(args).replaceAll('ov-', 'full-ov-')) : args
+  return fixtureCall(tools, response, prefix + step, tool, payload)
 }
 
 // Real bundled skills and settings, simulated model decisions and provider endpoint.
 // 实际加载内置技能，配置和执行共用隔离宿主，仅模拟模型决策和供应商接口。
-function localTurn(body, response, log) {
+function localTurn(body, tools, response, log) {
   const prefix = 'call_local_'
   const outputs = body.input.filter(e => e.type === 'function_call_output' && e.call_id.startsWith(prefix))
-  const next = (tool, args) => toolRequest(response, prefix + outputs.length, tool, JSON.stringify(args))
+  const next = (tool, args) => fixtureCall(tools, response, prefix + outputs.length, tool, args)
   const call = (name, type, params = {}) => next('vulcan_tools_call', { name, type, params })
   assert(!JSON.stringify(body.input).includes('local-test-only'))
   const last = outputs.at(-1)?.output
@@ -119,35 +138,35 @@ function localTurn(body, response, log) {
     return call('media_run', 'help', { action: 'search' })
   }
   if (outputs.length === 2) {
-    const row = JSON.parse(last).routes.find(r => r.model === 'demo-lookup')
+    const row = fixtureResult(tools, last).routes.find(r => r.model === 'demo-lookup')
     assert.equal(row.account, 'ov-fixture')
     return call('media_run', 'run', { id: row.id, prompt: 'Media fixture' })
   }
   if (outputs.length === 3) {
-    assert.equal(JSON.parse(last).result.probe, true)
+    assert.equal(fixtureResult(tools, last).result.probe, true)
     return next('skill', { name: 'openvulcan-media-config' })
   }
   if (outputs.length === 4) {
     assert(last.includes('media_config'))
     return call('media_config', 'help')
   }
-  const info = JSON.parse(outputs.find(e => e.call_id === prefix + '4').output)
+  const info = fixtureResult(tools, outputs.find(e => e.call_id === prefix + '4').output)
   const rule = info.manifest.routes.find(r => r.model === 'demo-lookup')
   assert(info.targets.some(t => t.account === rule.account))
   assert(info.manifest.routes.some(r => r.action === 'vision' && r.model === 'external-reader'))
   const patch = { revision: info.revision, upsert: [{ ...rule, id: 'lookup-two', model: 'other-lookup' }] }
   if (outputs.length === 5) return call('media_config', 'help', patch)
-  const preview = JSON.parse(outputs.find(e => e.call_id === prefix + '5').output)
+  const preview = fixtureResult(tools, outputs.find(e => e.call_id === prefix + '5').output)
   assert.deepEqual(preview.insert, ['lookup-two'])
   if (outputs.length === 6) return call('media_config', 'run', { ...patch, digest: preview.digest })
   if (outputs.length === 7) {
-    assert.equal(JSON.parse(last).saved, true)
+    assert.equal(fixtureResult(tools, last).saved, true)
     return call('media_run', 'help', { action: 'search' })
   }
   if (outputs.length === 8) {
     // A route saved by an AI cannot authorize itself.
     // AI 保存的新线路需要用户手动启用。
-    assert.deepEqual(JSON.parse(last).routes.map(r => r.model), ['demo-lookup'])
+    assert.deepEqual(fixtureResult(tools, last).routes.map(r => r.model), ['demo-lookup'])
     return next('skill', { name: 'openvulcan-media-list' })
   }
   if (outputs.length === 9) {
@@ -155,7 +174,7 @@ function localTurn(body, response, log) {
     return call('media_list', 'help', { action: 'image_gen' })
   }
   if (outputs.length === 10) {
-    const { models: choices, skills } = JSON.parse(last)
+    const { models: choices, skills } = fixtureResult(tools, last)
     assert.deepEqual(skills, { image_gen: 'openvulcan-image-gen' })
     assert(choices.every(m => m.action === 'image_gen'))
     assert.deepEqual(choices.filter(m => m.provider === 'openai').map(m => m.model), [model])
@@ -168,7 +187,7 @@ function localTurn(body, response, log) {
   log({ endpoint: 'local-skill-complete' })
 }
 
-export function toolRequest(response, id, tool, args) {
+function toolRequest(response, id, tool, args) {
   const item = { type: 'function_call', id: 'fc_' + id, call_id: id, name: tool, arguments: args, status: 'completed' }
   return [
     { type: 'response.created', response: { ...response, status: 'in_progress', output: [] } },

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { createHash, generateKeyPairSync, sign } from 'node:crypto'
 import assert from 'node:assert/strict'
 
-import { imageAPI, imageTurn, toolRequest } from './images-upstream.mjs'
+import { imageAPI, imageTurn, fixtureCall } from './images-upstream.mjs'
 import { qwenFixture } from './qwen-upstream.mjs'
 
 const home = process.env.DSH_HOME
@@ -97,13 +97,9 @@ function stream(body, headers) {
     if (program) assert(history.includes('tools.vulcan_tools_call'))
     else assert.equal(tools.filter(tool => tool.name === 'vulcan_tools_call').length, 1)
     const results = body.input.filter(x => x.type === 'function_call_output' && x.call_id.startsWith('call_environment_'))
-    const request = (name, args) => sse(toolRequest({ id: 'resp_env_' + results.length, model: body.model,
+    const next = (name, args) => sse(fixtureCall(tools, { id: 'resp_env_' + results.length, model: body.model,
       status: 'completed', usage: { input_tokens: 100, output_tokens: 10, total_tokens: 110 } },
-    'call_environment_' + results.length, name, JSON.stringify(args)))
-    const next = (name, args) => program ? request('run_code', {
-      code: 'inspect(JSON.stringify(await tools.' + name + '(' + JSON.stringify(args) + ')))',
-      description: 'Verify environment integration using ' + name,
-    }) : request(name, args)
+    'call_environment_' + results.length, name, args))
     const call = (type, params = {}) => next('vulcan_tools_call', { name: 'env', type, params })
     if (!results.length) return next('skill', { name: 'openvulcan-environment' })
     if (results.length === 1) {
@@ -140,9 +136,9 @@ function stream(body, headers) {
   }
   if (tools?.length && history.includes('Inline remote probe')) {
     assert(!history.includes('cmp_inline'), 'Stale input resent with compacted history')
-    const events = toolRequest({ id: 'resp_inline', model: body.model, status: 'completed',
+    const events = fixtureCall(tools, { id: 'resp_inline', model: body.model, status: 'completed',
       usage: { input_tokens: 240000, output_tokens: 12, total_tokens: 240012 } },
-    'call_after_compact', 'vulcan_tools_call', JSON.stringify({ name: 'image_gen', type: 'help', params: {} }))
+    'call_after_compact', 'vulcan_tools_call', { name: 'image_gen', type: 'help', params: {} })
     const marker = { type: 'compaction', id: 'cmp_inline', encrypted_content: 'sealed-inline' }
     for (const item of events) if ('output_index' in item) item.output_index++
     events.splice(1, 0, { type: 'response.output_item.done', output_index: 0, item: marker })

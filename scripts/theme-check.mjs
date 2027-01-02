@@ -166,12 +166,20 @@ async function checkDesktopUpdate(page, rail) {
 export async function checkDesktopWorkspace(page, platform) {
   await page.addInitScript(platform => {
     window.desktopUpdateOpens = 0
+    // Both DSH's update indicator and Git long polls observe the same bridge.
+    // 桌面更新指示器和 Git 长轮询分别订阅，同一状态应投递给所有仍然挂载的监听器。
+    let current = { phase: 'available', version: '0.4.1-alpha.1' }
+    const listeners = new Set()
+    window.sendDesktopUpdate = state => {
+      current = state
+      for (const listener of listeners) listener(state)
+    }
     window.dshDesktop = {
       protocolVersion: 1,
       keyboard: { subscribe: () => () => {} },
       updates: {
-        status: async () => ({phase: 'available', version: '0.4.1-alpha.1'}),
-        subscribe(listener) { window.sendDesktopUpdate = listener; return () => { delete window.sendDesktopUpdate } },
+        status: async () => current,
+        subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener) } },
         async open() { window.desktopUpdateOpens++ },
       },
     }
