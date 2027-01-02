@@ -2,7 +2,7 @@ import test, { type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFile, execFileSync } from 'node:child_process'
 import { promisify } from 'node:util'
-import { mkdtemp, writeFile, rm, rename } from 'node:fs/promises'
+import { mkdir, mkdtemp, writeFile, rm, rename } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { setTimeout as pause } from 'node:timers/promises'
@@ -711,6 +711,22 @@ test('scoped status matches a fresh Git snapshot for edits, moves, untracked and
   assert(!calls.at(-1)!.includes('--'))
 })
 
+test('a child edit keeps the deleted tracked file after a file becomes a directory', async (t) => {
+  const root = await folder(t)
+  const git = repository(root)
+  const file = join(root, 'config')
+  await git('init', ['init', '-b', 'main'])
+  await writeFile(file, 'original\n')
+  await git('add', ['add', '.'])
+  await git('commit', ['commit', '-m', 'file'])
+  await rm(file)
+  await mkdir(file)
+  const cache = new WorktreeStatus()
+  await cache.read(git)
+  await writeFile(join(file, 'setting'), 'new\n')
+  assert.deepEqual(await cache.read(git, ['config/setting']), await status(git))
+})
+
 test('journal retains missed revisions, limits stale cursors and expands rename pairs literally', () => {
   const changes = new PathJournal()
   changes.record(1, 'a')
@@ -773,7 +789,16 @@ test('worktree coalesces directory timestamps, isolates pending paths and reconc
     assert.deepEqual(calls.at(-1)?.slice(-2), ['--', ':(literal)nested/file'])
     assert(monitor.unaffected(start, 'other'))
     assert(!monitor.unaffected(start, 'nested/file'))
+    await monitor.summary('main', monitor.update.revision, async () => ({
+      local: { base: 'HEAD', files: [] },
+      limited: true,
+      untracked: { files: [], skipped: [], overflow: true, limited: true },
+    }))
     monitor.written('files', 'later')
+    await monitor.summary('main', monitor.update.revision, async (_, __, ___, prior) => {
+      assert.equal(prior, undefined, 'refresh the full listing after truncation')
+      return { local: { base: 'HEAD', files: [] }, limited: false }
+    })
     await monitor.status()
     assert.deepEqual(calls.at(-1)?.slice(-2), ['--', ':(literal)later'])
     const before = monitor.update.revision

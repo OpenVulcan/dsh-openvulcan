@@ -1,4 +1,4 @@
-import { literalPaths, touches } from './paths.ts'
+import { covers, literalPaths, touches } from './paths.ts'
 import { createHash } from 'node:crypto'
 import {
   commitLimit,
@@ -136,7 +136,7 @@ async function readStatus(git: Git, previous?: Rows, paths?: string[]) {
   ) {
     const next = readRows((await git('status', [...args, '--', ...literalPaths(paths)])).stdout)
     if (next.head === previous.head && next.branch === previous.branch && !next.entries.some((r) => r.change.old)) {
-      const keep = previous.entries.filter(({ change }) => !touches(paths, change.path))
+      const keep = previous.entries.filter(({ change }) => !covers(paths, change.path))
       next.entries = [...keep, ...next.entries]
       return next
     }

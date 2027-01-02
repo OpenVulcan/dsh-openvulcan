@@ -47,6 +47,12 @@ export class PathJournal {
 export function fitsCommand(paths: readonly string[]) {
   return paths.length <= maxPaths && paths.reduce((sum, path) => sum + path.length, 0) <= maxChars
 }
+// A child pathspec never returns a deleted parent. Keep that porcelain row
+// until the parent itself is covered by a refresh.
+// 子路径查询不会返回已删除的同名父文件，只有刷新覆盖父路径时才能替换该记录。
+export function covers(paths: readonly string[], file: string) {
+  return paths.some((p) => file === p || file.startsWith(p + '/'))
+}
 export function touches(paths: readonly string[], file: string) {
   return paths.some((p) => file === p || file.startsWith(p + '/') || p.startsWith(file + '/'))
 }

@@ -8,7 +8,7 @@ import type {} from '@deepseek-ai/dsh-sandbox-policy'
 import type {} from '@deepseek-ai/dsh-workspace'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { expandRenames, lineTotals, renamePairs } from './summary.ts'
-import { literalPaths, touches } from './paths.ts'
+import { covers, literalPaths, touches } from './paths.ts'
 import {
   createdWorktree,
   decodeText,
@@ -269,7 +269,7 @@ export class GitService {
               ...selected,
             ])
             const untracked = await files.read(root, listing.stdout, decodeText, stop, paths, old?.untracked)
-            const kept = old && paths ? old.local.files.filter((f) => !touches(paths, f.path)) : []
+            const kept = old && paths ? old.local.files.filter((f) => !covers(paths, f.path)) : []
             const moves = old && paths ? old.renames?.filter(([a, b]) => !touches(paths, a) && !touches(paths, b)) : []
             return {
               local: { base: base.label, files: [...kept, ...parseNumstat(tracked.stdout)] },

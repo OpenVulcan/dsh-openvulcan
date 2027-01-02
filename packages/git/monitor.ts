@@ -194,7 +194,9 @@ export class Monitor {
   ) {
     return this.summaries.read(JSON.stringify([context, at.work, at.sweep]), async (files) => {
       const old = this.lastSummary
-      const paths = old?.context === context && this.paths(old.at, at)
+      // A truncated listing cannot tell which omitted files still exist.
+      // 列表截断后，局部增量无法判断之前漏计的文件是否还存在。
+      const paths = old?.context === context && !old.summary.untracked?.overflow && this.paths(old.at, at)
       const summary = await load(
         this.git,
         files,

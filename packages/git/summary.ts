@@ -1,4 +1,4 @@
-import { fitsCommand, touches } from './paths.ts'
+import { covers, fitsCommand, touches } from './paths.ts'
 import type { ChangeTotals } from './contracts.ts'
 import { lstat, open, realpath } from 'node:fs/promises'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
@@ -68,10 +68,10 @@ export class NewFileCounts {
     signal.throwIfAborted()
     if (listing) root = await realpath(root)
     const next = new Map<string, Known>()
-    if (paths) for (const [path, value] of this.known) if (!touches(paths, path)) next.set(path, value)
+    if (paths) for (const [path, value] of this.known) if (!covers(paths, path)) next.set(path, value)
     let remaining = newFileBytes
-    const files = paths && previous ? previous.files.filter((file) => !touches(paths, file.path)) : []
-    const skipped = paths && previous ? previous.skipped.filter((path) => !touches(paths, path)) : []
+    const files = paths && previous ? previous.files.filter((file) => !covers(paths, file.path)) : []
+    const skipped = paths && previous ? previous.skipped.filter((path) => !covers(paths, path)) : []
     let overflow = !!(paths && previous?.overflow)
     const retained = new Set([...files.map((file) => file.path), ...skipped])
     for (let start = 0, count = retained.size; start < listing.length;) {
