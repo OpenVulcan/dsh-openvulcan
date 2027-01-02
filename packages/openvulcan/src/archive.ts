@@ -16,7 +16,10 @@ export function apply(ctx: Context) {
   let ledger: UsageLedger | undefined
   const manager = new ArchiveManager(ctx, () => ledger ??= new UsageLedger(
     join(resolveDshHome(),'openvulcan','usage'), ctx.sessionPersistence.persistenceId), archiveWriters(ctx))
-  ctx.effect(() => () => ledger?.close(), 'OpenVulcan archive usage')
+  ctx.effect(() => () => {
+    manager.dispose()
+    ledger?.close()
+  }, 'OpenVulcan archive usage')
   ctx.on('workspace/session-unarchiving', ({sessionId}) => manager.beforeRestore(sessionId))
   ctx.effect(() => ctx.connection.fetch.register({
     path: archivePath, methods: ['POST'], requestBody: 'buffered',

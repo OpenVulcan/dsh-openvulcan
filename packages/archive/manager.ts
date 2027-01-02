@@ -61,6 +61,15 @@ export function deletionGroups(selected: SessionId[], headers: Map<SessionId, Se
 export class ArchiveManager {
   private plan?: Plan
   private running = false
+  private lifetime = new AbortController()
+  dispose() {
+    this.lifetime.abort()
+    this.plan = undefined
+    this.titles.clear()
+  }
+  private checkOpen() {
+    if (this.lifetime.signal.aborted) throw new ArchiveError('changed')
+  }
   private deleting?: Plan['revisions']
   private titles = new Map<SessionId, { revision: SessionPersistenceSnapshot['revision']; title?: string }>()
   constructor(private readonly ctx: Context, private readonly ledger: () => UsageLedger,
@@ -86,6 +95,7 @@ export class ArchiveManager {
     let title: string | undefined
     try {
       for (let offset = 0;;) {
+        this.checkOpen()
         const { events } = await handle.read(offset, 256)
         if (!events.length) break
         for (const event of events as readonly {type:string; data:unknown}[]) {
@@ -96,11 +106,13 @@ export class ArchiveManager {
         offset += events.length
       }
     } finally { await handle.close() }
+    this.checkOpen()
     this.titles.set(header.id, { revision, title })
     return title
   }
 
   private async row(id: SessionId, entry?: SessionPersistenceSnapshot): Promise<ArchivedRow> {
+    this.checkOpen()
     const project = this.ctx.workspaceRegistry.resolveBySession(id)
     const header = entry?.header
     const title = entry && await this.title(entry).catch(() => undefined)
@@ -108,6 +120,7 @@ export class ArchiveManager {
   }
 
   async list(): Promise<ArchiveList> {
+    this.checkOpen()
     const {sessionPersistence, workspaceRegistry} = this.ctx
     const sessions = new Map((await sessionPersistence.list()).map(s => [s.header.id, s]))
     const archived = new Set(workspaceRegistry.archivedSessionIds)
@@ -121,6 +134,7 @@ export class ArchiveManager {
   }
 
   private validate(ids: unknown): SessionId[] {
+    this.checkOpen()
     const archived = new Set<string>(this.ctx.workspaceRegistry.archivedSessionIds)
     if (!Array.isArray(ids) || !ids.length || new Set(ids).size !== ids.length ||
       !ids.every(id => typeof id === 'string' && archived.has(id))) throw new ArchiveError('changed')
@@ -151,12 +165,14 @@ export class ArchiveManager {
   }
 
   private async preserve(revisions: Snapshot) {
+    this.checkOpen()
     try {
       const ledger = this.ledger()
-      const failed = await usageSync(this.ctx.sessionPersistence, ledger)([...revisions.values()])
+      const failed = await usageSync(this.ctx.sessionPersistence, ledger, undefined, undefined, this.lifetime.signal)([...revisions.values()])
+      this.checkOpen()
       if (failed) throw new ArchiveError('saveFailed')
       return ledger.totals([...revisions.keys()].map(digest))
-    } catch { throw new ArchiveError('saveFailed') }
+    } catch { this.checkOpen(); throw new ArchiveError('saveFailed') }
   }
 
   private async bindingsFor(revisions: Snapshot, plan?: Plan) {
@@ -192,7 +208,10 @@ export class ArchiveManager {
     if (typeof sessionPersistence.reserveDeletion !== 'function') throw new ArchiveError('unsupported')
     const scope = new AsyncLocalStorage<boolean>()
     const held = new Set<SessionId>()
+    // Stop before the first deletion. Do not split a group already being committed.
+    // 首次删除前检查停用状态，已经开始提交的一组会话交由宿主完成。
     const verify = () => {
+      this.checkOpen()
       const archived = new Set(workspaceRegistry.archivedSessionIds)
       if (held.size !== revisions.size || [...held].some(key => archived.has(key) !== plan.archived.has(key)))
         throw new ArchiveError('changed')
@@ -236,6 +255,7 @@ export class ArchiveManager {
         // DSH still acquires all locks and rechecks revisions before deleting anything.
         // 仅确认且保存用量后才释放空闲归档会话。删除前仍由宿主获取全部锁并核对版本。
         for (const id of members) {
+          this.checkOpen()
           if (!archived.has(id) || revisions.get(id)?.header.origin === 'subagent') continue
           const live = this.ctx.get('sessions')?.get(id)
           if (!live) continue
@@ -245,6 +265,7 @@ export class ArchiveManager {
           } else if (!await this.release?.(id, live) || this.ctx.get('sessions')?.get(id))
             throw new ArchiveError('unreleased')
         }
+        this.checkOpen()
         completed.push(...await this.deleteConfirmed(root, revisions, plan))
       } catch (error) {
         // DSH can remove a child before another member fails. Reconcile only
@@ -268,6 +289,7 @@ export class ArchiveManager {
   }
 
   async run(action: 'restore' | 'preview' | 'delete', ids: unknown, ticket?: unknown) {
+    this.checkOpen()
     if (this.running) throw new ArchiveError('busy')
     this.running = true
     const plan = this.plan
@@ -284,6 +306,7 @@ export class ArchiveManager {
       const completed = []
       for (const id of selected) {
         try {
+          this.checkOpen()
           await this.ctx.workspaceRegistry.unarchiveSession(id)
           completed.push(id)
         } catch { return {completed, issue: 'failed'} }

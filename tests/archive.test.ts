@@ -84,6 +84,25 @@ function fixture(t: TestContext, directory?: string, release?: ReturnType<typeof
   return {ctx,manager,archived,saved,flags,deletions,preview,add,ledger}
 }
 
+test('unloading archives during inspection stops before opening a ledger or deleting a session', async t => {
+  const { ctx, ledger, deletions } = fixture(t)
+  let opens = 0
+  const manager = new ArchiveManager(ctx, () => { opens++; return ledger })
+  const preview = manager.run('preview', ['one'])
+  manager.dispose()
+  await assert.rejects(preview, { issue: 'changed' })
+  assert.equal(opens, 0)
+
+  const active = new ArchiveManager(ctx, () => ledger)
+  const plan = await active.run('preview', ['one'])
+  assert('ticket' in plan)
+  const pending = active.run('delete', null, plan.ticket)
+  active.dispose()
+  assert.deepEqual(await pending, { completed: [], issue: 'changed' })
+  assert.deepEqual(deletions, [])
+  await assert.rejects(active.run('restore', ['one']), { issue: 'changed' })
+})
+
 test('archive counts fixed targets and refuses new bindings or unavailable schedules', async t => {
   const {ctx,preview,manager,deletions} = fixture(t)
   const target = {kind:'session',sessionId:'branch'}
