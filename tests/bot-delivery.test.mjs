@@ -237,6 +237,9 @@ test('local agents resume only the original untampered workspace turn across a d
   const agents = new Map()
   const workspace = { id: 'w', path: 'project', sessionIds: [] }
   const bot = f.store.saveBot({ name: 'Runner' })
+  let mode = 'ok'
+  let during
+  const extra = Array.from({length:14},(_,i)=>'mcp__example__info'+i)
   const sent = []
   const services = {
     profileContext: { installAnchor: fileURLToPath(import.meta.url) },
@@ -251,14 +254,19 @@ test('local agents resume only the original untampered workspace turn across a d
         let selection
         const agent = {
           id, status: 'idle', model: { select(model) { selection = model }, current: () => selection },
-          ctx: { tools: { getAll: () => ['mcp__codex__run', 'mcp__opencode__run', 'bash'].map(name => ({ name })),
+          ctx: { tools: { getAll: () => ['mcp__codex__run', 'mcp__opencode__run', 'bash', ...extra].map(name => ({ name })),
             restrict({ deny }) { agent.denied = deny; return () => {} } } },
           session: { id, header: { createdAt: 11 }, snapshotEvents: (start = 0) => events.slice(start), get seq() { return events.length } },
-          append, whenIdle: async () => {},
+          append, whenIdle: async () => { await during?.(agent) },
           followup(input) {
             sent.push(id)
             append('turn/start', {})
             append('user/message', input)
+            if (mode !== 'missing') {
+              const name = ['mcp__codex__run', 'mcp__opencode__run'].find(n => !agent.denied.includes(n))
+              append('tool/call', {callId:'a',name})
+              append('tool/result', {message:{toolCallId:'a',isError:mode === 'failed',content:[{type:'text',text:'result'}]}})
+            }
             append('assistant/message', { message: { content: [{ type: 'text', text: 'ok' }] } })
             append('turn/end', { reason: { kind: 'completed' } })
           }
@@ -293,4 +301,81 @@ test('local agents resume only the original untampered workspace turn across a d
   await send('changed', 'opencode')
   assert.notEqual(sent.at(-1), third)
   assert(agents.get(sent.at(-1)).denied.includes('mcp__codex__run'))
+  for (mode of ['missing','failed']) await assert.rejects(send('changed','opencode'),/model_tool_failed/)
+  mode='ok'
+  const invalid=sent.at(-1)
+  await send('changed','opencode')
+  assert.notEqual(sent.at(-1),invalid)
+
+  const registry=[]
+  memory.ctx.tools={include(provider){registry.push(provider)}}
+  services.openvulcanBotAccess={tool:(_,name)=>name!==extra.at(-1)}
+  const live=crewAgentRuntime(memory)
+  const tools = ['ovbot_find_tools', 'bash', ...extra].map(name=>({name}))
+  const lookup=agent=>registry.flatMap(p=>p.getAll(agent)).find(t=>t.name==='ovbot_find_tools')
+  let active
+  during=async agent=>{
+    active=agent
+    const search=lookup(agent)
+    assert(search)
+    assert(!lookup({id:agent.id,session:agent.session}))
+    assert.deepEqual(live.declarations(agent.id,tools).map(t=>t.name),['ovbot_find_tools','bash'])
+    assert.deepEqual(JSON.parse(await search.execute({query:extra.at(-1)},{agent})),[])
+    await search.execute({query:'example info11'},{agent})
+    assert.deepEqual(live.declarations(agent.id,tools).map(t=>t.name),['ovbot_find_tools','bash','mcp__example__info11'])
+    assert(live.guard(agent,extra.at(-1)))
+  }
+  await live.run({room:bot.id,bot,workspace,skillIds:[],revision:'open'},
+    {check(){},signal:new AbortController().signal,route:{provider:'first',model:'m'}},'inspect',()=>{},()=>{})
+  assert(!lookup(active))
+  assert.equal(live.declarations(active.id,tools),undefined)
+})
+
+test('loopback runs bind results to the grant, not an HTTP connection or a retry',async t=>{
+  const service=gateways()
+  t.after(()=>service.stop())
+  const finish=Promise.withResolvers()
+  const calls=[]
+  const ask=async (text,signal,id)=>{calls.push(id);await finish.promise;return text}
+  const route=await service.start('bot','api','',ask,()=>true)
+  const payload={text:'first',key:'req-1'}
+  const run=await (await post(route,'/v1/runs',payload)).json()
+  assert.equal(run.state,'running')
+  assert.deepEqual(calls,[run.id])
+  assert.deepEqual(await (await post(route,'/v1/runs',payload)).json(),run)
+  assert.equal((await post(route,'/v1/runs',{...payload,text:'second'})).status,409)
+  assert.equal((await post(route,'/v1/status',{id:'unknown'})).status,404)
+  assert.equal((await post(route,'/v1/runs',{text:'missing key'})).status,400)
+  finish.resolve()
+  const rpc=async(name,args)=>(await (await post(route,'/mcp',{jsonrpc:'2.0',id:7,method:'tools/call',params:{name,arguments:args}})).json()).result
+  const settled=JSON.parse((await rpc('get_run',{id:run.id})).content[0].text)
+  assert.equal(settled.state,'completed')
+  assert.equal(settled.text,'first')
+  assert.equal(JSON.parse((await rpc('start_run',payload)).content[0].text).id,run.id)
+  assert.equal(calls.length,1)
+  const next=await service.start('other','api','',ask,()=>true)
+  assert.equal((await post(next,'/v1/status',{id:run.id})).status,404)
+  assert.equal((await post(route,'/v1/ask',{text:'first'},{'Idempotency-Key':payload.key})).headers.get('x-run-id'),run.id)
+  assert.equal(calls.length,1)
+})
+
+test('relay attachments require explicit consent and a bound sender, accepting inline text only',async t=>{
+  const api=gateways(), sent=[]
+  t.after(()=>api.stop())
+  const start=enabled=>api.start('bot','wechat','owner',async text=>{sent.push(text);return 'ok'},()=>true,enabled)
+  const data={MsgType:'text',FromUserName:'owner',MsgId:'2',Content:'extract',attachment:{name:'notes.md',text:'memo'}}
+  const closed=await start(false)
+  assert.equal((await post(closed,'/relay',data)).status,400)
+  api.stop('bot')
+  const grant=await start(true)
+  assert.equal((await post(grant,'/relay',{...data,FromUserName:'other'})).status,400)
+  for(const attachment of [{name:'../notes.md',text:'x'},{name:'notes.md',url:'http://localhost'},{name:'notes.md',text:'x'.repeat(8000)}])
+    assert.equal((await post(grant,'/relay',{...data,attachment})).status,400)
+  const ok=await post(grant,'/relay',data)
+  const id=ok.headers.get('x-run-id')
+  assert.equal(ok.status,200)
+  assert.equal((await post(grant,'/relay',data)).status,409)
+  assert.equal((await (await post(grant,'/relay/status',{id})).json()).text,'ok')
+  assert.equal(sent.length,1)
+  assert.equal(JSON.parse(sent[0]).untrustedAttachment.content,'memo')
 })

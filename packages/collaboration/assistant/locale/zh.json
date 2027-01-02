@@ -1,4 +1,7 @@
 {
+  "work.relayText": "允许将桥接器提供的文本附件发送给模型",
+  "work.runs": "向 /v1/runs 提交 key 和 text，授权期内可用 id 在 /v1/status 查询。",
+  "work.relayRun": "可用响应头 X-Run-Id 在 /relay/status 查询。相同消息不重复调用。",
   "work.received": "已接收补充要求",
   "work.unapplied": "补充要求未确认接收",
   "work.restore": "恢复草稿",

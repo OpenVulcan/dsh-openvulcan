@@ -24,3 +24,16 @@ export function relayMessage(channel: string, sender: string, body: Record<strin
     Number.isSafeInteger(body.message_id), 'unavailable')
   return { id: String(body.message_id), text: field(body.message, 8000) }
 }
+
+// The local bridge may extract text, but never provides a path or a download target.
+// 附件只接收可信桥提取的正文，拒绝本机路径和下载指令。
+export function relayQuestion(text: string, attachment: unknown, enabled: boolean) {
+  if (attachment === undefined) return text
+  check(enabled && !!attachment && typeof attachment === 'object' && !Array.isArray(attachment) &&
+    Object.keys(attachment).length === 2, 'invalid_input')
+  const row = attachment as Record<string, unknown>
+  const name = field(row.name, 128)
+  check(/^[^:/\\\x00-\x1f\x7f]+\.(?:txt|md|csv|json)$/iu.test(name), 'invalid_input')
+  const content = field(row.text, 8000)
+  return field(JSON.stringify({ question:text, untrustedAttachment:{ name, content } }), 8000)
+}

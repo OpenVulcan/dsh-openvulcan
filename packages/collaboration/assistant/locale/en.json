@@ -1,4 +1,7 @@
 {
+  "work.relayText": "Allow a text attachment from the bridge to be sent to the model",
+  "work.runs": "POST /v1/runs with key and text. Query by id at /v1/status within this grant.",
+  "work.relayRun": "Check X-Run-Id at /relay/status. Duplicate events do not trigger another call.",
   "work.received": "Follow-up received",
   "work.unapplied": "Unconfirmed follow-up",
   "work.restore": "Restore draft",

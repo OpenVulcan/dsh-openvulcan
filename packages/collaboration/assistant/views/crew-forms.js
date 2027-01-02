@@ -394,11 +394,12 @@ export function createCrewForms({ React, h, t, label, Face, Problem, useView, us
   function Gateway({ room }) {
     const [channel, select] = useState('api')
     const [sender, bind] = useState('')
+    const [acceptText, allowText] = useState(false)
     const [view, display] = useState()
     const { run, error, busy } = useAction('cobot')
     function manage(mode) {
       return run(async () => {
-        const result = await request('gateway', { room: room.id, mode, channel, sender })
+        const result = await request('gateway', { room: room.id, mode, channel, sender, acceptText })
         display(mode === 'start' ? result : result.endpoint || null)
       })
     }
@@ -409,15 +410,19 @@ export function createCrewForms({ React, h, t, label, Face, Problem, useView, us
     view ? h(React.Fragment, null,
       h('code', null, view.url + (view.channel === 'api' ? '/v1/ask' : '/relay')),
       view.channel === 'api' && h('div', null, h('code', null, view.url + '/mcp')),
+      h('small', null, t(view.channel === 'api' ? 'work.runs' : 'work.relayRun')),
+      view.acceptText && h('small',null,t('work.relayText')),
       h('small', null, view.channel, ' · ', new Date(view.expires).toLocaleTimeString()),
       view.token && h('label', null, t('work.once'), h('input', { readOnly: true, autoComplete: 'off', value: view.token,
         onFocus: e => e.currentTarget.select() })),
       h('button', { type: 'button', disabled: busy, onClick: () => manage('stop') }, t('work.revoke'))) :
       view === null && h(React.Fragment, null,
-        h('select', { value: channel, disabled: busy, onChange: e => { select(e.target.value); bind('') },
+        h('select', { value: channel, disabled: busy, onChange: e => { select(e.target.value); bind(''); allowText(false) },
           'aria-label': t('work.gateway') }, option('api', 'HTTP / MCP'), option('feishu', 'Feishu'), option('wechat', 'WeChat'), option('qq', 'QQ')),
         channel !== 'api' && h('label', null, t('work.relay'), h('input', { value: sender, disabled: busy,
           maxLength: 128, onChange: e => bind(e.target.value) })),
+        channel !== 'api' && h('label', null, h('input', { type:'checkbox', checked:acceptText, disabled:busy,
+          onChange:e => allowText(e.target.checked) }), t('work.relayText')),
         h('button', { type: 'button', disabled: busy || (channel !== 'api' && !sender.trim()),
           onClick: () => manage('start') }, t('work.authorize'))),
     busy && h('small', null, t('loading')), h(Problem, { error }))
