@@ -1436,6 +1436,9 @@ export function registerCoBot(ctx: Host, memory: ProjectMemory, experiments: Exp
     if (!row || !currentTurn(agent).some(
       e => e.type === 'user/message' && ['goal', 'cobot'].includes(e.data.source?.kind ?? ''))) return
     if (!ledger.active(row) || !projectsApi.current(row, agent)) return 'OpenVulcan Bot delegation stopped.'
+    if (name.startsWith('mcp__browser-')) return 'Select a browser profile in a direct Bot message.'
+    const occupied = crew.native.claim(agent.session, name)
+    if (occupied) return occupied
     const command = (args as Args)?.command
     if ((['enter_worktree', 'exit_worktree'].includes(name) ||
       (name === 'bash' && typeof command === 'string' && changesCheckout(command))) && ledger.worktree(agent.id))
@@ -3371,6 +3374,7 @@ export function registerCoBot(ctx: Host, memory: ProjectMemory, experiments: Exp
     mainSkill,
     crewSkillScope: crew.native.skillScope,
     crewUsage: crew.native.usage,
+    crewDeclarations: crew.native.declarations,
     workflowDirectory: () => enabled() && memory.permits() ? crew.workflowDirectory() : { bots: [], groups: [] },
     // A native draft starts with an owner message. A later Goal in the same
     // session may belong to someone else. Match the exact delivery in both cases.

@@ -130,6 +130,14 @@ export function registerContext(ctx: Host, memory: ProjectMemory, sdk: Sdk, expe
     if (!request.sessionId && !request.messages.some(m => m.source?.kind === contextKind)) return next()
     return (async function* () {
       const confirm = safety.check(request)
+      if (request.sessionId && !request.purpose && request.tools && !isolatedRequest(request)) {
+        const tools = memory.cobot?.crewDeclarations?.(request.sessionId, request.tools)
+        if (tools) {
+          confirm?.()
+          yield* ctx.get('llm').stream(projectRun({ ...request, tools }, request.messages))
+          return
+        }
+      }
       if (request.sessionId && memory.cobot?.isCoBot(request.sessionId)) {
         const agent = ctx.agents.get(request.sessionId)
         const project = agent && !isolatedRequest(request) && !request.purpose

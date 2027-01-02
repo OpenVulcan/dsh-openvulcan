@@ -1,4 +1,5 @@
-import { inSurface, type surfaceRequest } from '../../tool-access.ts'
+import { receipt } from './worker.ts'
+import { surfaceLease, inSurface, type surfaceRequest } from '../../tool-access.ts'
 import { botReference } from '../../../usage/bot-reference.ts'
 import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
@@ -23,6 +24,8 @@ type Turn = Binding & {
   request: Request
   refresh: () => void
   selectedTools?: Set<string>
+  catalog?: string[]
+  loaded?: Set<string>
   valid: () => boolean
 }
 
@@ -40,6 +43,7 @@ function foreign(input: Message, message: Message) {
 export function crewAgentRuntime(memory: ProjectMemory) {
   const { ctx } = memory
   const sessions = crewSessions(memory)
+  const lease = surfaceLease<Session>()
   const active = new Map<string, Turn>()
   type Checkpoint = { sessionId: string; revision: string; seq: number }
   const cache = new Map<string, Checkpoint>()
@@ -66,6 +70,18 @@ export function crewAgentRuntime(memory: ProjectMemory) {
       return JSON.stringify(reply)
     },
   }, agent => !!lookup(agent)?.request.tools?.ovbot_ask_member)
+  if (ctx.tools) registerConditionalTool(ctx, {
+    name: 'ovbot_find_tools', description: 'Search available MCP tool names by keyword. Selected definitions become available on your next step. Use the original tool to execute.',
+    parameters: { type:'object', required:['query'], additionalProperties:false, properties:{ query:{type:'string',maxLength:100} } },
+    output: {schema:{ type:'string' },render: (_: unknown, text: string) => [{type:'text',text}]},
+    async execute(args: Record<string,string>, exec: Execution) {
+      const turn = lookup(exec.agent)
+      check(turn?.catalog && turn.loaded && !exec.signal?.aborted && typeof args.query === 'string', 'revoked')
+      const names = selectMcp(turn.catalog, args.query)
+      for (const name of names) turn.loaded.add(name)
+      return JSON.stringify(names)
+    }
+  }, agent => !!lookup(agent)?.catalog)
   ctx.systemPrompt?.section({
     name: 'ovbot:crew', order: 26, interpolate: false,
     text: ({ agent }: { agent?: Agent } = {}) => {
@@ -84,6 +100,8 @@ export function crewAgentRuntime(memory: ProjectMemory) {
     if (agent !== turn.agent || !turn.valid() ||
         (name && ctx.get('openvulcanBotAccess')?.tool?.(turn.bot.id, name) === false) || (turn.surface && (!name || !turn.selectedTools?.has(name))))
       return 'Unavailable for this OpenVulcan Bot conversation.'
+    if (name?.startsWith('mcp__browser-') && !turn.surface?.server) return 'Select a browser profile with /browser @profile.'
+    if (name) return lease.acquire(agent.session, name)
   }
   function admit(agent: Agent, messages: Message[]) {
     const turn = active.get(agent.id)
@@ -92,6 +110,7 @@ export function crewAgentRuntime(memory: ProjectMemory) {
     return turn.agent === agent && turn.valid() && !messages.some(m => foreign(turn.input, m))
   }
   function event(session: Session, e: HostEvent) {
+    if (e.type === 'turn/end' && !e.sourceEventSeqs?.length && typeof e.surfaceOp !== 'object') lease.release(session)
     const turn = active.get(session.id)
     if (!turn || turn.agent.session !== session || typeof e.surfaceOp === 'object' || turn.request.signal.aborted) return
     const { request } = turn
@@ -192,13 +211,18 @@ export function crewAgentRuntime(memory: ProjectMemory) {
     const turn: Turn = { ...binding, agent: target, request, input, valid, refresh }
     const deny = ['ovmemory_note', 'ovmemory_skill', 'ovmemory_read', 'ovmemory_search', 'ovbot_conversation_search']
     const names = target.ctx.tools.getAll?.(target).map(t => t.name) ?? []
-    const allowed = (name: string) => (!binding.surface || inSurface(name, binding.surface)) &&
+    const allowed = (name: string) => (binding.surface ? inSurface(name, binding.surface) : !name.startsWith('mcp__browser-')) &&
       ctx.get('openvulcanBotAccess')?.tool?.(bot.id, name) !== false
+    const catalog = names.filter(n => n.startsWith('mcp__') && allowed(n))
+    if (!binding.surface && catalog.length > 12 && allowed('ovbot_find_tools')) {
+      turn.catalog = catalog
+      turn.loaded = new Set()
+    }
     if (binding.surface) {
       turn.selectedTools = new Set(names.filter(allowed))
       check(turn.selectedTools.size, 'unavailable')
     }
-    deny.push(...names.filter(name => !allowed(name)))
+    deny.push(...names.filter(name => name !== 'run_code' && !allowed(name)))
     const release = target.ctx.tools.restrict({ deny })
     const cancel = () => {
       if (input.id) target.inbox?.remove(input.id)
@@ -225,6 +249,13 @@ export function crewAgentRuntime(memory: ProjectMemory) {
         !e.sourceEventSeqs?.length && typeof e.surfaceOp !== 'object')
       const answer = last?.data.message && messageText(last.data.message).trim()
       check(answer && !last?.data.message?.content?.some(b => b.type === 'tool-call'), 'incomplete_response')
+      if (turn.selectedTools) {
+        // A model response alone cannot certify that the selected local agent actually ran.
+        // 指定外部执行器时，必须收到所选工具的真实调用与成功回执。
+        const observed = events.filter(e => !e.sourceEventSeqs?.length && typeof e.surfaceOp !== 'object' && e.seq < end.seq)
+        check(observed.some(e => (e.type === 'tool/call' || e.type === 'tool/ptc-dispatch') &&
+          e.data.name && turn.selectedTools!.has(e.data.name)) && receipt(events.filter(e => e.seq < end.seq), 'ok').outcome === 'complete', 'model_tool_failed')
+      }
       check(await ctx.get('sessions')?.flush?.(target.session) !== false && valid(), 'model_tool_failed')
       if (room === bot.id) sessions.completed(room, target.session)
       if (target.session.seq !== undefined) {
@@ -239,11 +270,18 @@ export function crewAgentRuntime(memory: ProjectMemory) {
     } finally {
       signal.removeEventListener('abort', cancel)
       active.delete(target.id)
+      lease.release(target.session)
       release()
       refresh()
     }
   }
-  return { run, admit, guard, event, approvalCurrent,
+  return { run, admit, guard, event, approvalCurrent, claim: lease.acquire,
+    declarations(id:string, tools:{name:string}[]) {
+      const turn = active.get(id)
+      if (!turn?.catalog || !turn.loaded || !turn.valid() || !tools.some(t=>t.name === 'ovbot_find_tools')) return
+      const visible = tools.filter(t => !t.name.startsWith('mcp__') || turn.loaded!.has(t.name))
+      if (visible.length !== tools.length) return visible
+    },
     clear(room?: string) {
       if (!room) {
         cache.clear()
@@ -269,4 +307,10 @@ export function crewAgentRuntime(memory: ProjectMemory) {
       const turn = [...active.values()].find(t => t.room === room && t.valid())
       if (turn) return { sessionId: turn.agent.id, workspaceTitle: turn.workspace.title, title: turn.bot.name }
     } }
+}
+
+export function selectMcp(names: string[], query: string) {
+  const terms = query.toLowerCase().split(/[\s_]+/).filter(Boolean)
+  return names.filter(name => terms.every(t => name.toLowerCase().includes(t)))
+    .sort((a,b) => Number(b === query) - Number(a === query)).slice(0,8)
 }

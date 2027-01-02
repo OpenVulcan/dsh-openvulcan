@@ -21,7 +21,7 @@ export function allowsCall(policy: Role | undefined, key: string) {
 // interpret an arbitrary executable or a model-provided URL as a local agent.
 export function toolSurface(name: string): Surface | undefined {
   if (['cua', 'cua_run_code'].includes(name) || /^mcp__(?:cua|computer-use)__/.test(name)) return 'desktopControl'
-  if (/^(?:browser_|mcp__(?:playwright|chrome-devtools|browser|puppeteer)__)/.test(name)) return 'browserControl'
+  if (/^(?:browser_|mcp__(?:playwright|chrome-devtools|browser(?:-[a-zA-Z0-9_-]+)?|puppeteer)__)/.test(name)) return 'browserControl'
   if (/^mcp__(?:cli-[a-zA-Z0-9_-]+|codex|claude-code|opencode|gemini-cli)__/.test(name)) return 'localAgent'
 }
 
@@ -30,6 +30,11 @@ export function surfaceRequest(text: string) {
   if (!match) return
   const family: Surface = match[1]!.toLowerCase() === 'cli' ? 'localAgent'
     : match[1]!.toLowerCase() === 'browser' ? 'browserControl' : 'desktopControl'
+  if (family === 'browserControl' && match[2]!.startsWith('@')) {
+    const id = /^@([a-zA-Z0-9-]{1,32})\s+\S/.exec(match[2]!)?.[1]
+    if (!id) throw Error('invalid_input')
+    return { family, server: 'browser-' + id }
+  }
   if (family !== 'localAgent') return { family }
   const agent = /^([a-zA-Z0-9_-]{1,32})\s+[\s\S]+$/.exec(match[2]!)?.[1]
   if (!agent || agent.includes('__') || toolSurface('mcp__' + agent + '__run') !== family) throw Error('invalid_input')
@@ -37,6 +42,7 @@ export function surfaceRequest(text: string) {
 }
 
 export function inSurface(name: string, target: NonNullable<ReturnType<typeof surfaceRequest>>) {
+  if (!target.server && name.startsWith('mcp__browser-')) return false
   return toolSurface(name) === target.family && (!target.server || name.startsWith('mcp__' + target.server + '__'))
 }
 
@@ -71,4 +77,19 @@ export function filterTools(policy: Role, available: string[], calls: CallOption
   const live = new Set(calls.filter(row => allowsCall(policy, row.id)).map(row => callName(row.id)))
   return available.filter(name => permitted(policy, name) &&
     (name !== extensionCall && name !== skillCall || live.has(name)))
+}
+
+// Desktop input and browser automation can target the same foreground window.
+// 浏览器与桌面可能在同一个前台窗口操作，按宿主回合互斥，不覆盖用户操作。
+export function surfaceLease<T extends object>() {
+  let owner: T | undefined
+  return {
+    acquire(session: T, name: string) {
+      const surface = toolSurface(name)
+      if (surface !== 'desktopControl' && surface !== 'browserControl') return
+      if (owner && owner !== session) return 'Another Bot is controlling the desktop. Wait for it to finish or ask the user to stop it.'
+      owner = session
+    },
+    release(session: T) { if (session === owner) owner = undefined }
+  }
 }
