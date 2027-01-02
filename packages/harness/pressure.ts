@@ -4,11 +4,12 @@ import type {} from '@deepseek-ai/dsh-subagent'
 import type { TokenMeter } from '@deepseek-ai/dsh-token-meter'
 import { toolPairingBalancedAfter, toolPairingBalancedBefore } from '@deepseek-ai/dsh-compaction'
 import { afterCompression, currentThreshold, hostPressure, type CompressionSample } from '../core/thresholds.ts'
-import { chapter } from '../collaboration/continuity.ts'
+import { chapter, canHandoff } from '../collaboration/continuity.ts'
 import { planId } from '../provider-chatgpt/contracts.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
+    openvulcanBotBusy: (session: string) => boolean
     openvulcanBotCompression: (session: string, provider: string, model: string) => CompressionSample | undefined
   }
 }
@@ -42,8 +43,10 @@ export function installPressure(ctx: Context, service: (provider: string) => str
           const log = session.snapshotEvents()
           const end = log.findLast(e => e.type === 'turn/end')
           const prior = log.findLast(e => e.type === 'user/message' && e.data.source?.kind === 'user')
-          if (prior?.type === 'user/message' && end && prior.seq < end.seq)
-            boundary = chapter(text, prior.data.content.map(b => b.type === 'text' ? b.text : '').join(' '), end.time)
+          if (prior?.type === 'user/message' && end && prior.seq < end.seq) {
+            const change = chapter(text, prior.data.content.map(b => b.type === 'text' ? b.text : '').join(' '), end.time)
+            if (change && canHandoff(log, session.id) && !child.get('openvulcanBotBusy')?.(session.id)) boundary = change
+          }
         }
       }
       // ChatGPT normally compacts inline. Keep separate checkpoints explicit for this route.

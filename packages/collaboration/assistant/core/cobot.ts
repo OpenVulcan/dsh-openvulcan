@@ -3366,6 +3366,8 @@ export function registerCoBot(ctx: Host, memory: ProjectMemory, experiments: Exp
   })
   return {
     call,
+    busy: (sessionId: string) => sessionId === id() &&
+      (projectsApi.activeDispatches().length > 0 || ledger.hasUndelegatedTask()),
     organizeRooms: crew.organizeRooms,
     crewName: (room: string) => enabled() && memory.permits() ? crew.name(room) : undefined,
     usageCatalog: () => enabled() && memory.permits(id()) ? crew.usageCatalog() : { bots: [], rooms: [] },

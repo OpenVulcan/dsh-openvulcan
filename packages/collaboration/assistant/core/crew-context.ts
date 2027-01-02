@@ -1,4 +1,4 @@
-import { chapter } from '../../continuity.ts'
+import { contextStrategy } from '../../continuity.ts'
 import { currentThreshold, type CompressionSample } from '../../../core/thresholds.ts'
 import { tokens, toolTokens } from '../../../usage/estimates.ts'
 import { contextSummaryPrompt } from './bot-prompts.ts'
@@ -97,9 +97,13 @@ export async function withHistory(req: Request, source: History, send: Model) {
   const summarySize = (text = summary?.text) => text ? tokens(JSON.stringify(text)) + 16 : 0
   let size = sizes.reduce((a, b) => a + b, 0)
   let cut = 0
-  const handoff = !base.question && !base.scheduledAt && typeof base.owner === 'string' &&
-    chapter(base.owner, rows.findLast(r => r.message.sender === 'user')?.message.text, rows.at(-1)?.message.at)
-  if (handoff || size + summarySize() > budget || partial) {
+  const group = base.group as { stage?: { current?: string } } | undefined
+  const strategy = !base.question && !base.scheduledAt && typeof base.owner === 'string'
+    ? contextStrategy(base.owner, rows.findLast(r => r.message.sender === 'user')?.message.text,
+      rows.at(-1)?.message.at, size, budget, summaryCap, !!group?.stage?.current || !!base.sourceBusy ||
+      (Array.isArray(base.activeTasks) && base.activeTasks.length > 0)) : 'continue'
+  const handoff = strategy === 'handoff'
+  if (strategy !== 'continue' || size + summarySize() > budget || partial) {
     const tail = handoff ? 0 : Math.floor(budget * .55)
     while (cut < rows.length && size > tail) size -= sizes[cut++]
     // Keep the newest message intact if there is room for it alongside the summary.

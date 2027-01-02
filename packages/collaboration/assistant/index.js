@@ -18,6 +18,7 @@ export function createRuntime(ctx) {
     registerActor(child, bot)
     child.provide('openvulcanBotGuideIds', agent => bot.isCoBot(agent.id) ? [] : bot.delegatedSkillIds(agent))
     child.provide('openvulcanBotCompression', bot.compression)
+    child.provide('openvulcanBotBusy', bot.busy)
     child.provide('openvulcanBotOwner', id => bot.isCoBot(id) ? 'cobot' : bot.crewUsage(id)?.bot ?? bot.usageAssignment(id)?.bot)
     return bot.workflowDirectory
   } }
