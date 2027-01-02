@@ -68,6 +68,16 @@ export function miniBox(area, size, mini) {
     top: clamp(mini?.top ?? Infinity, area.top, area.top + area.height - size.height) }
 }
 
+// Task lists and chat links use the same outcome. Keep legacy statuses when no receipt exists.
+// 概览与聊天链接共用交付结果，旧任务没有回执时沿用原状态。
+export function receiptLabel(projects) {
+  if (projects.some(p => p.status === 'failed')) return 'failed'
+  const outcomes = projects.filter(p => p.status === 'ended').map(p => p.receipt?.outcome)
+  const reason = ['blocked', 'needs_input', 'partial', 'unverified'].find(key => outcomes.includes(key))
+  if (reason) return 'work.' + reason
+  if (outcomes.length) return 'center.unverified'
+}
+
 // Keep only names, approved status and navigation targets in the minimized view.
 // 小窗只展示助手身份和授权后的状态，不使用会话正文或任务内容。
 export function dockStatus(data, unread, selected) {

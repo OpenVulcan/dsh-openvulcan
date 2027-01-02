@@ -1,4 +1,13 @@
 {
+  "work.queued": "Instruction queued for the next step",
+  "work.nextStep": "Next step only, if the turn continues",
+  "work.add": "Add instruction",
+  "work.partial": "Partly delivered",
+  "work.blocked": "Blocked",
+  "work.unverified": "Needs verification",
+  "work.needs_input": "Input needed",
+  "work.failed": "Execution failed",
+  "work.proof": "Tools {tools} · Errors {failed} · Missing {missing} · Files {files}",
   "language": "en",
   "context.used": "Context used",
   "context.system": "System prompt",

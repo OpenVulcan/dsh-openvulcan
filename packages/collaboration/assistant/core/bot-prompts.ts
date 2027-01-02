@@ -1,5 +1,7 @@
 import { deliveryGuide, replyStyle } from './cobot-voice.ts'
 
+const receiptGuide = 'If the requested outcome is missing, start the final answer with a separate line OV_RESULT blocked, OV_RESULT needs_input, OV_RESULT failed, OV_RESULT partial or OV_RESULT unverified. Then explain the gap. A submitted job is not a delivered file.\n'
+
 export const sharedCheckoutGuide = 'Other sessions may edit this checkout. Recheck files before writing, preserve unrelated changes and avoid broad Git or build operations that interfere with other work.'
 
 export const coordinationGuide = [
@@ -182,7 +184,7 @@ const originalRule = 'Leave edits in the original checkout uncommitted unless th
 const outcomeGuide = 'Use relevant project guidance and tools that fit the current environment. Verify the outcome where the owner will use it. If only partly successful, explain the cause, what the workaround achieved and what remains unverified.\n'
 function objective(brief: string, isolated: boolean) {
   return objectivePrefix(isolated) + (isolated ? '' : originalRule + sharedCheckoutGuide + '\n') +
-    scopeRule() + outcomeGuide + deliveryGuide + '\n' + brief
+    scopeRule() + outcomeGuide + receiptGuide + deliveryGuide + '\n' + brief
 }
 const teamRule = 'Use the DSH Team board. Create independent tasks with team_task_create, coordinate subagents ' +
   'with distinct owners and write scopes, and record verified outcomes with team_task_update. ' +
@@ -211,7 +213,7 @@ export function assignmentBrief(text: string, tree?: { branch: string }) {
       'Keep disposable verification files outside the checkout and clean up your own temporary files. ' +
       'When done, report where and how to use the result, the evidence and any unmet requirement. Distinguish optional improvements from blockers.\n'
     const oldChoice = 'For a user choice, return the options and your question in this turn’s final answer. The coordinating chat will ask the user and continue this session. Do not call ask_user_question here. Respect all host approval requirements.\n'
-    for (const rule of [originalRule, sharedCheckoutGuide + '\n', replyStyle + '\n', oldScope, scopeRule(legacy), outcomeGuide, deliveryGuide + '\n', oldChoice, teamRule]) {
+    for (const rule of [originalRule, sharedCheckoutGuide + '\n', replyStyle + '\n', oldScope, scopeRule(legacy), outcomeGuide, receiptGuide, deliveryGuide + '\n', oldChoice, teamRule]) {
       if (text.startsWith(rule)) text = text.slice(rule.length)
     }
   }

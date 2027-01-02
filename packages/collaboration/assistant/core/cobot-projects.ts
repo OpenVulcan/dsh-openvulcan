@@ -16,7 +16,8 @@ import { check, field, integrationReady, isLive, type CrewPart, type Dispatch, t
 import { botWorkspaces } from './cobot-crew-store.ts'
 import { createCrewSession } from './cobot-crew-sessions.ts'
 import { assigned, foreignInput } from './cobot-archive.ts'
-import { assignmentInput, draftMessage, projectIssue } from './cobot-reports.ts'
+import { idleWatch, deliveryKey, workerReceipt, projectStatus, type Receipt } from './worker.ts'
+import { assignedAnswer, assignmentInput, draftMessage, projectIssue } from './cobot-reports.ts'
 import type { Args } from './cobot-schedule.ts'
 import { assignmentBrief, assignmentPrompt, delegatedObjective, ownerBrief } from './bot-prompts.ts'
 import { redact } from './redact.ts'
@@ -354,6 +355,49 @@ export function projects(memory: ProjectMemory, ledger: Ledger, enabled: () => b
   // A finished host turn can still have failed or inconclusive checks.
   // Show the same outcome to the coordinator and the owner without changing
   // the dispatch lifecycle used for retry and Git review.
+  const abandoned = idleWatch()
+  const additions = new WeakMap<Agent, { token: string; text: string }>()
+  function turnToken(row: Dispatch, agent?: Agent) {
+    if (!agent || row.status !== 'running' || agent.status !== 'running' || !ledger.active(row) ||
+        !current(row, agent) || !memory.writable(agent.session)) return
+    const turn = currentTurn(agent)
+    if (turn.some(e => e.type === 'user/message' && (e.data.source?.principal !== undefined ||
+        ['user', 'schedule'].includes(e.data.source?.kind ?? ''))) || !turn.some(event => assignmentInput(row, event))) return
+    return digest(JSON.stringify([deliveryKey(row), turn[0].seq, agent.session.header.createdAt,
+      state.get('ovWorkerStep:' + row.sessionId, 0)]))
+  }
+  function supplement(row: Dispatch, agent: Agent, token: string, text: string) {
+    check(turnToken(row, agent) === token && !additions.has(agent), 'task_unavailable')
+    additions.set(agent, { token, text })
+  }
+  function takeAddition(row: Dispatch, agent: Agent) {
+    const entry = additions.get(agent)
+    if (!entry) return
+    additions.delete(agent)
+    const live = ledger.find(row.sessionId)
+    if (live && entry.token === turnToken(live, agent)) {
+      state.set('ovWorkerStep:' + row.sessionId, (state.get<number>('ovWorkerStep:' + row.sessionId, 0) + 1))
+      return entry.text
+    }
+  }
+  function deliveredInput(row: Dispatch) {
+    return projectStatus(row.status, workerReceipt(state, row)) === 'complete' &&
+      ledger.projects(row.taskId).some(p => p.sessionId === row.sessionId && p.resultSeq !== -1)
+  }
+  function settle(row: Dispatch, target: Agent, status: string, notify: boolean, approval?: Parameters<Ledger['update']>[3]) {
+    const result = status === 'complete' ? assignedAnswer(memory, row, target)?.receipt ??
+      { outcome: 'unverified', files: 0, tools: 0, failed: 0, missing: 1 } as Receipt : undefined
+    if (result && additions.has(target)) result.outcome = 'unverified'
+    state.write(() => {
+      const live = ledger.find(row.sessionId)
+      if (!live || deliveryKey(live) !== deliveryKey(row) || !isLive(live) || live.status === 'stopping') return
+      if (live.status !== row.status || !ledger.active(live)) return
+      ledger.update(row, status, notify, approval)
+      if (['complete', 'failed', 'uncertain'].includes(status)) additions.delete(target)
+      if (result && ledger.find(row.sessionId)?.status === 'complete')
+        state.set('ovWorker:' + row.sessionId, { key: deliveryKey(row), value: result })
+    })
+  }
   function resultStatus(status: string, resultSeq?: number | null, integration?: { outcome?: string }) {
     if (status === 'complete' && integration && !integrationReady(integration.outcome))
       return integration.outcome === 'failed' ? 'failed' : 'ended'
@@ -369,8 +413,9 @@ export function projects(memory: ProjectMemory, ledger: Ledger, enabled: () => b
     // Only link sessions already visible in this task's workspace.
     const { worktree } = checkout(sessionId, siblings && (id =>
       id !== sessionId && siblings.some(p => p.sessionId === id && p.taskId === taskId && p.workspace === workspace)))
-    const status = resultStatus(row.status, row.resultSeq, worktree?.integration)
-    return { sessionId, taskId, workspace, workspaceTitle, title: title ? redact(title) : workspaceTitle,
+    const receipt = row.status === 'complete' && !worktree?.integration ? workerReceipt(state, row) : undefined
+    const status = projectStatus(resultStatus(row.status, row.resultSeq, worktree?.integration), receipt)
+    return { sessionId, taskId, workspace, ...(receipt && { receipt }), workspaceTitle, title: title ? redact(title) : workspaceTitle,
       ...(status === 'waiting' && ledger.hasApproval(sessionId) && { approval: true }),
       ...(control?.action === 'pause' && { canPause: true }), ...(control?.action === 'resume' && { canResume: true }),
       ...(worktree && { worktree }), status }
@@ -386,11 +431,16 @@ export function projects(memory: ProjectMemory, ledger: Ledger, enabled: () => b
     const projects = visible.map(row => {
       if (ui) {
         const config = execution(row)
-        return { ...project(row, room === 'cobot' ? undefined : visible), ...(config && { execution: config }) }
+        const summary = project(row, room === 'cobot' ? undefined : visible)
+        const agent = ctx.agents.get(row.sessionId)
+        const queued = !!agent && additions.has(agent) && !!turnToken(row, agent)
+        const supplementToken = agent && !summary.worktree?.integration && !queued && turnToken(row, agent)
+        return { ...summary, ...(queued && { supplementQueued: true }), ...(supplementToken && { supplementToken }), ...(config && { execution: config }) }
       }
       const control = goalControl(row, ctx.agents.get(row.sessionId) as Live | undefined)
+      const { status, receipt } = project(row)
       return {
-        sessionId: row.sessionId, workspace: row.workspace, status: row.status, title: registry()?.get(row.workspace)?.title,
+        sessionId: row.sessionId, workspace: row.workspace, status, ...(receipt && { receipt }), title: registry()?.get(row.workspace)?.title,
         ...((row.status === 'failed' || control?.action === 'resume') && { execution: execution(row) }),
         ...(row.status === 'waiting' && ledger.hasApproval(row.sessionId) && { approval: true }),
         ...(control?.action === 'pause' && { canPause: true }), ...(control?.action === 'resume' && { canResume: true }),
@@ -680,7 +730,7 @@ export function projects(memory: ProjectMemory, ledger: Ledger, enabled: () => b
   function inputRow(sessionId: string, path: string) {
     const row = ledger.find(sessionId)
     const tree = ledger.worktree(sessionId)
-    if (row?.path === path && row.status === 'complete' && permitted(row) && tree && !tree.cleaned &&
+    if (row?.path === path && deliveredInput(row) && permitted(row) && tree && !tree.cleaned &&
       !tree.decision && !tree.snapshot && !tree.integration) return { row, tree }
   }
 
@@ -702,7 +752,7 @@ export function projects(memory: ProjectMemory, ledger: Ledger, enabled: () => b
     for (const { sessionId, head } of tree.integration?.inputs ?? []) {
       const row = ledger.find(sessionId)
       const input = ledger.worktree(sessionId)
-      if (!row || !inRoom(row.taskId, room) || row.path !== path || !permitted(row) || row.status !== 'complete' || !input ||
+      if (!row || !inRoom(row.taskId, room) || row.path !== path || !permitted(row) || !deliveredInput(row) || !input ||
         input.decision === 'discarded') return false
       // An input can already have landed individually. The final Git ancestry
       // check still requires its pinned commit in the verified candidate.
@@ -1040,7 +1090,7 @@ export function projects(memory: ProjectMemory, ledger: Ledger, enabled: () => b
       check(args.worktree && !args.snapshot, 'invalid_input')
       const id = field(args.dependsOn)
       const prior = ledger.find(id)
-      check(prior?.taskId === task.id && prior.workspace === w.id && prior.status === 'complete', 'dependency_not_ready')
+      check(prior?.taskId === task.id && prior.workspace === w.id && deliveredInput(prior), 'dependency_not_ready')
       parent = await inputCommit(id, w.path, signal)
       check(valid(), 'revoked')
     }
@@ -1342,10 +1392,13 @@ export function projects(memory: ProjectMemory, ledger: Ledger, enabled: () => b
       }
       ledger.update(row, 'running')
     }
+    const latest = ledger.find(row.sessionId)
+    check(latest && deliveryKey(latest) === deliveryKey(row), 'task_unavailable')
+    const view = project(latest)
     return {
       sessionId: row.sessionId,
       ...checkout(row.sessionId),
-      status: ledger.find(row.sessionId)?.status,
+      status: view.status, ...(view.receipt && { receipt: view.receipt }),
       ...readEvidence(reader, row, target, args),
       execution: route ?? execution(row),
       ...(!resume && row.status === 'failed' && { issue: projectIssue(memory, row, target) }),
@@ -1377,7 +1430,7 @@ export function projects(memory: ProjectMemory, ledger: Ledger, enabled: () => b
           (!report || !('retest' in report) || report.retest)) integration.outcome = 'unknown'
       }
       check(valid() && permitted(row), 'revoked')
-      const status = resultStatus(row.status, row.resultSeq, worktree?.integration)
+      const status = projectStatus(resultStatus(row.status, row.resultSeq, worktree?.integration), project.receipt)
       assignments.push({ ...project, status, git, ...((policy || row.status === 'failed') && { execution: execution(row) }) })
     }
     check(assignments.every(p => permitted(ledger.find(p.sessionId)!)), 'revoked')
@@ -1535,12 +1588,15 @@ export function projects(memory: ProjectMemory, ledger: Ledger, enabled: () => b
         const live = await controller().state?.({ sessionId: agent.id }, AbortSignal.timeout(5000))
         if (!ledger.active(row) || !permitted(row) || ledger.find(row.sessionId)?.status !== row.status) continue
         const inputs = live?.pendingInput
-        const status = inputs?.length ? 'waiting' : stateOf(agent, row)
+        let status = inputs?.length ? 'waiting' : stateOf(agent, row)
+        if (abandoned(row, status === row.status && idle(agent) && live?.running === false &&
+          inputs?.length === 0 && live.queue?.length === 0 && live.cursor === (agent.session.seq ?? 0) - 1,
+          live?.cursor)) status = 'uncertain'
         const approval = inputs?.length === 1 && inputs[0] === 'approval' ? pendingApproval(agent) : undefined
-        ledger.update(
-          row,
+        settle(
+          row, agent,
           status,
-          ['complete', 'blocked', 'failed', 'paused', 'resume_required', 'waiting'].includes(status),
+          ['complete', 'blocked', 'failed', 'paused', 'resume_required', 'waiting', 'uncertain'].includes(status),
           approval
         )
       } catch {
@@ -1581,12 +1637,12 @@ export function projects(memory: ProjectMemory, ledger: Ledger, enabled: () => b
     if (event.type === 'turn/start') ledger.update(row, 'running')
     if (event.type === 'turn/end') {
       const status = stateOf(agent, row)
-      ledger.update(row, status, status !== 'running')
+      settle(row, agent, status, status !== 'running')
     }
   }
 
   return {
-    manage,
+    manage, supplement, takeAddition,
     sourceBusy,
     updating: (path: string) => merging.has(path),
     execution,

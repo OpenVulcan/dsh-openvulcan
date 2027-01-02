@@ -1,3 +1,4 @@
+import { receiptLabel } from '../window-state.js'
 import { useBotModels } from './model-picker.js'
 // Both the board and the badge count authorized tasks, never their assignments.
 export function createTaskCenter({ React, h, t, icon, crewIcon = icon, Mark, date, Problem, Worktrees, TaskResults, SkillSuggestion,
@@ -134,8 +135,8 @@ export function createTaskCenter({ React, h, t, icon, crewIcon = icon, Mark, dat
       return t(inFlight?.status || 'active')
     }
     if (['ignored', 'resolved'].includes(task.stage)) return label(task.stage)
-    if (projects.some(p => p.status === 'failed')) return t('failed')
-    if (projects.some(p => p.status === 'ended')) return label('unverified')
+    const issue = receiptLabel(projects)
+    if (issue) return t(issue)
     if (task.phase === 'failed') return t('failed')
     return t(projects.length && projects.every(p => completed(p.status)) ? 'complete' : 'ended')
   }

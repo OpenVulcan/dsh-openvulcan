@@ -1,3 +1,4 @@
+import { projectStatus, workerReceipt } from './worker.ts'
 import { check, integrationReady, isLive, type Ledger, type Dispatch } from './cobot-ledger.ts'
 import type { projects } from './cobot-projects.ts'
 import type { HostEvent, Session } from './host.ts'
@@ -16,7 +17,7 @@ export function taskMaintenance(memory: ProjectMemory, ledger: Ledger, api: Retu
 
   function candidate(row: Dispatch & { resultSeq: number | null }) {
     const tree = ledger.worktree(row.sessionId)
-    return row.status === 'complete' && row.resultSeq !== null && row.resultSeq >= 0 &&
+    return projectStatus(row.status, workerReceipt(state, row)) === 'complete' && row.resultSeq !== null && row.resultSeq >= 0 &&
       archive.delivered(row.sessionId, row.resultSeq) &&
       api.permitted(row) && (!tree || (!tree.snapshot && tree.decision !== 'discarded' && tree.branchRemoved !== false &&
         (!tree.integration || (tree.decision === 'merged' && integrationReady(tree.integration.outcome, tree.integration.requireTests))) &&

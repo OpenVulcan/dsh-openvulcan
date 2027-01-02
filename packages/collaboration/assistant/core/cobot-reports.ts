@@ -1,3 +1,4 @@
+import { receipt, withoutMarker, type Receipt } from './worker.ts'
 import { directAnswerGuide } from './bot-prompts.ts'
 import en from '../locale/en.json' with { type: 'json' }
 import cn from '../locale/zh.json' with { type: 'json' }
@@ -10,6 +11,7 @@ import { redact } from './redact.ts'
 import type { ProjectMemory } from './service.ts'
 
 export type Project = {
+  receipt?: Receipt
   sessionId: string
   taskId?: string
   worktree?: Omit<Worktree, 'path' | 'integration' | 'parentHead'> & {
@@ -54,7 +56,8 @@ export function assignedAnswer(memory: ProjectMemory, row: Dispatch, agent: Agen
       (!assignmentInput(row, event) && ['user', 'schedule', 'cobot', 'goal'].includes(event.data.source?.kind ?? ''))))) return
   const turn = events.slice(index + 1, end)
   const last = turn.findLast(event => ['assistant/message', 'tool/call', 'tool/result'].includes(event.type))
-  if (last?.type !== 'assistant/message' || memory.hidden(row.sessionId, last.seq, row.path)) return
+  const masks = new Map()
+  if (last?.type !== 'assistant/message' || memory.hidden(row.sessionId, last.seq, row.path, masks)) return
   const reply = redact(messageText(last.data.message)).trim()
   const direct = /^COBOT_FINAL(?:\r?\n|$)/u.test(reply) && messageText(events[index].data).startsWith(directAnswerGuide)
   const text = direct ? reply.slice('COBOT_FINAL'.length).trim() : reply
@@ -65,7 +68,9 @@ export function assignedAnswer(memory: ProjectMemory, row: Dispatch, agent: Agen
   const from = events[start].time
   const to = events[end].time
   const seconds = from !== undefined && to !== undefined && to >= from ? Math.round((to - from) / 1000) : undefined
-  return { seq: last.seq, text, ...(direct && { direct }), ...(steps && { lastTurn: { steps, seconds } }) }
+  const tools = turn.filter(e => (e.type === 'tool/call' || e.type === 'tool/result') &&
+    !memory.hidden(row.sessionId, e.seq, row.path, masks))
+  return { seq: last.seq, text: withoutMarker(text), receipt: receipt(tools, text, last.seq), ...(direct && { direct }), ...(steps && { lastTurn: { steps, seconds } }) }
 }
 
 const excerptGap = '\n[…]\n'
@@ -244,6 +249,8 @@ export function taskReport(row: Handoff, project: Project, delegated: boolean,
         return message(heading + (body ? '\n\n' + body : ''), failed ? 'failed' : 'attention',
           answer && { resultSeq: answer.seq })
       }
+      if (!integration && project.receipt && project.receipt.outcome !== 'complete' && answer)
+        return message(answer.text, project.receipt.outcome === 'failed' ? 'failed' : 'attention', { resultSeq: answer.seq })
       if (answer) {
         const verdict = integration && (integration.outcome === 'reviewed'
           ? zh ? '项目会话已核对集成结果，判断无需运行测试。'

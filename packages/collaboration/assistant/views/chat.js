@@ -1,4 +1,4 @@
-import { consumeEscape } from '../window-state.js'
+import { consumeEscape, receiptLabel } from '../window-state.js'
 
 export function createChat({ ctx, visitSession, React, h, t, date, avatars, Mark, Markdown, createReplyText, Problem, Receipt, useView, useAction, useDraft, useRoomRead, openHub, openCrew,
   call, createMentions, hasFileMention, createComposer, createComposerMenus, createTimeline, parseReviewDiff, createTaskCenter, Automations, Overview, Watch, useSidebar, crewIcon }) {
@@ -232,13 +232,15 @@ export function createChat({ ctx, visitSession, React, h, t, date, avatars, Mark
       ? names.join(' + ') : treeLabel('integration', { count: integration.count })
   }
 
-  function Project({ sessionId, title, workspace, status, approval, execution, worktree, actions, expanded, expand,
+  function Project({ sessionId, title, workspace, status, receipt, supplementToken, supplementQueued, approval, execution, worktree, actions, expanded, expand,
     siblings, compact, reference }) {
     const [failed, setFailed] = useState(false)
     const node = useRef(null)
     React.useLayoutEffect(() => {
       if (compact && expanded) node.current?.scrollIntoView({ block: 'nearest' })
     }, [expanded])
+    const [addition, updateAddition] = useState('')
+    React.useEffect(() => updateAddition(''), [sessionId, supplementToken])
     const info = actions?.states.get(sessionId)
     const load = settled(status) && worktree && !worktree.cleaned && !actions?.checks.has(sessionId) && actions?.load
     React.useEffect(() => {
@@ -260,7 +262,7 @@ export function createChat({ ctx, visitSession, React, h, t, date, avatars, Mark
       catch { setFailed(true) }
     }
     const error = failed && h('small', { role: 'alert' }, t('error.project_unavailable'))
-    const state = approval ? t('approvalPending') : status === 'ended' ? t('center.unverified') : known ? t(status) : status
+    const state = approval ? t('approvalPending') : known || status === 'ended' ? t(receiptLabel([{ status, receipt }]) || status) : status
     if (!actions) {
       const label = [t('openTask'), name, state].filter(Boolean).join(' · ')
       return h('div', { className: 'ov-bot-project' },
@@ -303,6 +305,14 @@ export function createChat({ ctx, visitSession, React, h, t, date, avatars, Mark
         compact && branch && !worktree.snapshot && h('div', { className: 'ov-bot-overview-base' },
           h('span', null, treeLabel(integration ? 'target' : 'basedOn')), h('code', { dir: 'ltr' }, branch)),
         h(Execution, { execution }),
+        receipt && h('small', null, t('work.proof', receipt)),
+        supplementQueued && h('small', { role: 'status' }, t('work.queued')),
+        supplementToken && actions.perform && h('div', { className: 'ov-bot-addition' },
+          h('input', { value: addition, maxLength: 2000, disabled: actions.disabled, placeholder: t('work.nextStep'),
+            'aria-label': t('work.nextStep'), onChange: e => updateAddition(e.target.value) }),
+          h('button', { type: 'button', disabled: !addition.trim() || actions.disabled, onClick: async () => {
+            if (await actions.perform('supplement', { sessionId, token: supplementToken, text: addition })) updateAddition('')
+          } }, t('work.add'))),
         h('div', { className: 'ov-bot-branch-line' },
           worktree && h('details', { className: 'ov-bot-center-branch' },
             h('summary', null, treeLabel('details')),
@@ -675,7 +685,7 @@ export function createChat({ ctx, visitSession, React, h, t, date, avatars, Mark
     }, [expanded])
     return h(React.Fragment, null,
       h('div', { className: 'ov-bot-task-line' },
-        !project.worktree && h(Project, { sessionId: project.sessionId, title, workspace, status }),
+        !project.worktree && h(Project, { sessionId: project.sessionId, title, workspace, status, receipt: project.receipt }),
         inspect && h('button', { type: 'button', 'data-memory': 'chat-review', 'aria-haspopup': 'dialog',
           onClick: () => inspect(project.sessionId) }, treeLabel('review'), icon('arrow', 14)),
         taskId && h(TaskLink, { taskId, openTask }),
@@ -793,7 +803,7 @@ export function createChat({ ctx, visitSession, React, h, t, date, avatars, Mark
     return reference && h('div', { className: 'ov-bot-task-quote' }, icon('activity', 14), reference)
   }
 
-  const Message = React.memo(function Message({ message, name, render, sessionId, continued, title, workspace, status, idle,
+  const Message = React.memo(function Message({ message, receipt, name, render, sessionId, continued, title, workspace, status, idle,
     actions, follow, taskId, openTask, linked, inspect }) {
     const { role, text, at } = message
     const user = role === 'user'
@@ -825,7 +835,7 @@ export function createChat({ ctx, visitSession, React, h, t, date, avatars, Mark
             h(message.reveal ? ReplyText : Markdown, { text: message.summary ?? text, render: user ? null : render,
               timing: follow && message.reveal, follow, replyFiles: message.replyFiles })),
         message.project && (taskId || message.details || !message.project.worktree) && h(TaskResult, {
-          project: message.project, title, workspace, status, details: message.details, render, taskId, openTask, inspect }),
+          project: { ...message.project, receipt }, title, workspace, status, details: message.details, render, taskId, openTask, inspect }),
         linked?.length > 0 && h(LinkedTasks, { items: linked, text, openTask }),
         message.lookup && sessionId && h(Receipt, { sessionId, seq: Number(message.id) })))
   })
@@ -1082,13 +1092,14 @@ export function createChat({ ctx, visitSession, React, h, t, date, avatars, Mark
       draft: args => run(openWorkspaceDraft, args), review: (sessionId, file) => select({ sessionId, file, viaChat: false }), ...trees }
     const taskProps = { room: 'cobot', name: title, data, model, actions, error: failed, origin, follow: followTask }
     function row({ message, continued, separator, hideLink, linked }) {
-      const project = message.project && (projects.get(message.project.sessionId) || message.project)
+      const latestProject = message.project && projects.get(message.project.sessionId)
+      const project = latestProject && latestProject.taskId === message.project.taskId ? latestProject : message.project
       const taskId = !hideLink && project?.taskId
       const event = message.taskAction
       const assignment = event?.sessionId && projects.get(event.sessionId)
       return h(React.Fragment, { key: message.id },
         separator && h('time', { className: 'ov-bot-time-break', dateTime: new Date(message.at).toISOString() }, separator),
-        h(Message, { message, name, continued, render: renderFactorySlot, idle: avatar.idle,
+        h(Message, { message, receipt: project?.receipt, name, continued, render: renderFactorySlot, idle: avatar.idle,
           taskId: model.byId.has(taskId) ? taskId : undefined, openTask: show,
           inspect: taskId && message.kind === 'complete' && !data.readOnly && project?.worktree &&
             !project.worktree.cleaned && !project.worktree.decision && trees.states.get(project.sessionId)?.state === 'changes' &&

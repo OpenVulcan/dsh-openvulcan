@@ -1,4 +1,13 @@
 {
+  "work.queued": "已排队，等待本回合下一步",
+  "work.nextStep": "仅在本轮还有下一步时送达",
+  "work.add": "补充要求",
+  "work.partial": "部分完成",
+  "work.blocked": "已受阻",
+  "work.unverified": "待核验",
+  "work.needs_input": "等待输入",
+  "work.failed": "执行失败",
+  "work.proof": "工具 {tools} · 失败 {failed} · 缺失 {missing} · 文件 {files}",
   "language": "zh",
   "context.used": "上下文已用",
   "context.system": "系统提示词",

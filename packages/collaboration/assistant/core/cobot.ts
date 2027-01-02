@@ -1606,7 +1606,19 @@ export function registerCoBot(ctx: Host, memory: ProjectMemory, experiments: Exp
     const ours = (m: Message) =>
       m.id === row.messageId || (row.goalId && (m.source as { goalId?: string })?.goalId === row.goalId)
     const input = messages.find(ours)
-    if (!input) return next()
+    if (!input) {
+      const result = await next()
+      if (result.kind !== 'enter' || step <= 1 || signal?.aborted || messages.length) return result
+      const context: Message[] = result.messages ?? []
+      if (context.some(m => m.source?.principal !== undefined ||
+          ['user', 'goal', 'schedule', 'cobot'].includes(m.source?.kind ?? ''))) return result
+      const text = projectsApi.takeAddition(row, agent)
+      if (!text) return result
+      const addition = hostSdk('dsh-llm').createUserMessage({
+        source: { kind: 'ovbot-supplement' }, content: [{ type: 'text', text }],
+      })
+      return { ...result, messages: [addition, ...context] }
+    }
     enteringAssignment.set(agent, input)
     let decision
     try { decision = await next() }
@@ -2771,7 +2783,7 @@ export function registerCoBot(ctx: Host, memory: ProjectMemory, experiments: Exp
       check(enabled() && memory.permits(sessionId) && [
         'view', 'taskHistory', 'assignments', 'assignment', 'approvalCurrent', 'cleanupTask', 'restoreTask', 'cancelTask',
         'archiveSessions', 'restoreSessions',
-        'pauseProject', 'resumeProject', 'review', 'treeStatus', 'stopProject', 'cleanTree', 'merge', 'discard',
+        'supplement', 'pauseProject', 'resumeProject', 'review', 'treeStatus', 'stopProject', 'cleanTree', 'merge', 'discard',
       ].includes(field(args.op)), 'task_unavailable')
       crew.participants(room)
     }
@@ -3188,6 +3200,14 @@ export function registerCoBot(ctx: Host, memory: ProjectMemory, experiments: Exp
         taskId, action: 'cancel', source: args.viaPet ? 'pet' : 'panel', status: task.status,
       })
       return { status: task?.status }
+    }
+    if (args.op === 'supplement') {
+      const worker = ctx.agents.get(field(args.sessionId))
+      const row = worker && ledger.find(worker.id)
+      check(worker && row && !signal.aborted && open() && !ledger.worktree(worker.id)?.integration &&
+        projectsApi.visibleTask(ledger.task(row.taskId), false, undefined, false, room), 'task_unavailable')
+      projectsApi.supplement(row, worker, field(args.token), field(args.text, 2000))
+      return { queued: true }
     }
     if (args.op === 'pauseProject' || args.op === 'resumeProject') {
       const projectId = field(args.sessionId)

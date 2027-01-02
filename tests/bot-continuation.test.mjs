@@ -222,3 +222,33 @@ test('a stale delivery or an ended task with a stop request cannot switch models
   assert.equal(other.row().messageId, 'intervening')
   assert.equal(other.calls.length + other.selections.length, 0)
 })
+
+test('worker supplement belongs to one active assignment and cannot enter later turns', async t=>{
+  const f=fixture(t)
+  f.memory.writable=()=>true
+  f.memory.hidden=()=>false
+  await f.manage(backup)
+  f.target.status='running'
+  const started={seq:4,type:'turn/start',data:{}}
+  f.events.push(started,{seq:5,type:'user/message',data:f.calls[0].msg})
+  f.api.onEvent(f.target,started)
+  const row=f.row()
+  assert.equal(f.api.project(row).supplementToken,undefined)
+  const {supplementToken: token}=f.api.visibleTask(f.ledger.task(row.taskId),true).projects.find(p=>p.sessionId===row.sessionId)
+  assert(token)
+  assert.throws(()=>f.api.supplement(row,f.target,'stale','x'))
+  f.api.supplement(row,f.target,token,'verify')
+  assert.throws(()=>f.api.supplement(row,f.target,token,'again'))
+  assert.equal(f.api.takeAddition(row,f.target),'verify')
+  assert.throws(()=>f.api.supplement(row,f.target,token,'duplicate'))
+  assert.equal(f.api.takeAddition(row,f.target),undefined)
+  const end={seq:7,type:'turn/end',data:{reason:{kind:'completed'}}}
+  f.events.push({seq:6,type:'assistant/message',data:{message:{content:[{type:'text',text:'OV_RESULT blocked\nNo video'}]}}},end)
+  f.target.status='idle'
+  f.api.onEvent(f.target,end)
+  assert.equal(f.row().status,'complete')
+  const project=f.api.project(f.row())
+  assert.equal(project.status,'ended')
+  assert.equal(project.receipt.outcome,'blocked')
+  assert.throws(()=>f.api.supplement(row,f.target,token,'stale'))
+})

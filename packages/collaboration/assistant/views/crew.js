@@ -1,4 +1,4 @@
-import { consumeEscape } from '../window-state.js'
+import { consumeEscape, receiptLabel } from '../window-state.js'
 import { ContextWindow } from './model-picker.js'
 
 export function createCrew({ ctx, visitSession, visitSkills, React, h, t, date, Markdown, createReplyText, Problem, useView, useAction, useRoomRead, useDraft, discardDraft, call, avatars, createComposerMenus,
@@ -553,8 +553,8 @@ export function createCrew({ ctx, visitSession, visitSkills, React, h, t, date, 
     if (needsReply(phase) || ['summarizing', 'integrating', 'dispatching', 'stopping'].includes(phase)) return label('phase.' + phase)
     const count = projects.length
     const done = projects.filter(p => p.status === 'complete').length
-    if (projects.some(p => p.status === 'failed')) return t('failed')
-    if (projects.some(p => p.status === 'ended')) return t('center.unverified')
+    const issueLabel = receiptLabel(projects)
+    if (issueLabel) return t(issueLabel)
     if (phase === 'failed') return t('failed')
     if (!count) return t('running')
     if (count === 1) return t(projects[0].status)
@@ -693,7 +693,7 @@ export function createCrew({ ctx, visitSession, visitSkills, React, h, t, date, 
         interrupted && h('small', null, label('interrupted')),
         running && h('small', { role: 'status' }, t('running')),
         project && !running && h('small', { 'data-state': project.status },
-          project.approval ? t('approvalPending') : project.status === 'ended' ? t('center.unverified') : t(project.status)),
+          project.approval ? t('approvalPending') : t(receiptLabel([project]) || project.status)),
         icon('right', 13)),
       h('div', null, calls.map((step, index) =>
         h(ToolRow, { key: step.detail?.id || index, step }))))

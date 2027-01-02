@@ -444,9 +444,9 @@ export function crewProjects(memory: ProjectMemory, ledger: Ledger, api: ReturnT
         const hidden = (seq: number) => memory.hidden(row.sessionId, seq, row.path, masks)
         if (row.resultSeq !== null && row.resultSeq >= 0 && hidden(row.resultSeq)) return []
         // Never reuse a native title or answer from a later private follow-up.
-        const { sessionId, status, workspaceTitle, worktree, approval } = api.project(row)
+        const { sessionId, status, workspaceTitle, worktree, approval, receipt } = api.project(row)
         visibleRows.push(row)
-        return [{ sessionId, status, workspaceTitle, ...(approval && { approval }), ...(part?.title && { title: part.title }),
+        return [{ sessionId, status, workspaceTitle, ...(receipt && { receipt }), ...(approval && { approval }), ...(part?.title && { title: part.title }),
           ...(privateChat && agent && activityOf(row, agent, hidden)),
           ...(worktree && { worktree: { branch: worktree.branch, ...(worktree.integration && { integration: true }),
             ...(privateChat && worktree.decision && { decision: worktree.decision }),
@@ -526,7 +526,7 @@ export function crewProjects(memory: ProjectMemory, ledger: Ledger, api: ReturnT
     const answer = row.status === 'complete' ? projectAnswer(memory, row, target) : undefined
     const checkout = !tree?.cleaned && !isLive(row) ? memory.projects.checkoutBase(tree?.path ?? row.path) : undefined
     const head = !tree || checkout?.baseBranch === tree.branch ? checkout?.baseCommit : undefined
-    const { status, workspaceTitle, approval } = api.project(row)
+    const { status, workspaceTitle, approval, receipt } = api.project(row)
     const stale = verified && (!head || head !== integration?.verifiedHead ||
       (!tree?.decision && (!git || !('retest' in git) || git.retest)))
     // A private recheck can change the verdict without changing HEAD.
@@ -535,7 +535,7 @@ export function crewProjects(memory: ProjectMemory, ledger: Ledger, api: ReturnT
     const text = answer && !stale && !newer && answer.seq === row.resultSeq ? answer.text : undefined
     const issue = projectIssue(memory, row, target)
     return { workspace: workspaceTitle, workspaceId: row.workspace, title: ledger.crewPart(row.sessionId)?.title,
-      status: stale ? 'ended' : status, ...(approval && { approval }),
+      status: stale ? 'ended' : status, ...(receipt && { receipt }), ...(approval && { approval }),
       // A session should only see other work using the same source directory.
       checkout: tree ? 'worktree' : 'original', ...(api.sourceBusy(row.path, row.sessionId) && { sourceBusy: true }),
       ...(tree && { baseBranch: tree.baseBranch, mergedHead: tree.mergedHead,
@@ -891,7 +891,7 @@ export function crewProjects(memory: ProjectMemory, ledger: Ledger, api: ReturnT
               const target = next.find(w => w.id === args.workspace)
               check(target, 'workspace_unavailable')
               const parent = args.dependsOn === undefined ? undefined : entries.get(field(args.dependsOn))
-              if (args.dependsOn !== undefined) check(parent && ready(parent) && parent.status === 'complete' &&
+              if (args.dependsOn !== undefined) check(parent && ready(parent) && api.project(parent).status === 'complete' &&
                 parent.workspace === target.id && args.worktree === true, 'dependency_not_ready')
               const validTarget = () => current() &&
                 workspaces(bot).some(w => w.id === target.id && w.path === target.path)
@@ -907,7 +907,7 @@ export function crewProjects(memory: ProjectMemory, ledger: Ledger, api: ReturnT
               check(action === 'integrate' && Array.isArray(refs), 'invalid_input')
               const sessionIds = refs.map(key => {
                 const row = entries.get(key)
-                check(row && ready(row) && row.status === 'complete' && ledger.crewPart(row.sessionId), 'task_unavailable')
+                check(row && ready(row) && api.project(row).status === 'complete' && ledger.crewPart(row.sessionId), 'task_unavailable')
                 return row.sessionId
               })
               const key = digest(JSON.stringify(sessionIds))
@@ -945,7 +945,7 @@ export function crewProjects(memory: ProjectMemory, ledger: Ledger, api: ReturnT
           const answer = assignedAnswer(memory, row, target)
           if (answer && answer.seq === row.resultSeq && answer.text.length <= 24000) {
             originals = content(answer.text, 24000)
-            if (answer.direct && !supplements.length && settled()) {
+            if (answer.direct && answer.receipt.outcome === 'complete' && api.project(row).status === 'complete' && !supplements.length && settled()) {
               decision = 'finish'
               return originals
             }
@@ -971,7 +971,9 @@ export function crewProjects(memory: ProjectMemory, ledger: Ledger, api: ReturnT
         // A failed attempt can be superseded. Require actual delivery evidence
         // and never waive an unverified integration or an outstanding receipt.
         canFinish = canAsk && results.some(r => r.status === 'complete') &&
-          results.every(r => r.status === 'complete' ? !!r.answer : r.status === 'failed' && !r.integration)
+          results.every(r => r.status === 'complete' ? !!r.answer : r.status === 'failed' && !r.integration &&
+            results.some(next => next.status === 'complete' && next.workspaceId === r.workspaceId &&
+              next.dispatchedAfterReceipts?.includes(r.ref)))
         if (canFinish) actions.push('finish')
         if (canAsk) actions.push('await_user')
         if (pending && !intervention) actions.push('wait')
@@ -979,7 +981,7 @@ export function crewProjects(memory: ProjectMemory, ledger: Ledger, api: ReturnT
         if (truncated.size) actions.push('read')
         if (canContinue) {
           actions.push('continue')
-          if (rows.filter(r => ready(r) && r.status === 'complete' && ledger.worktree(r.sessionId) && ledger.crewPart(r.sessionId)).length >= 2)
+          if (rows.filter(r => ready(r) && api.project(r).status === 'complete' && ledger.worktree(r.sessionId) && ledger.crewPart(r.sessionId)).length >= 2)
             actions.push('integrate')
           if (next.length) actions.push('delegate')
         }
