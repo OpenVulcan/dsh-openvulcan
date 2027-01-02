@@ -1,3 +1,4 @@
+import { vault } from './bot-work.ts'
 import { continueModelGuide } from './bot-prompts.ts'
 import { sessionGuide, sessionFields, workspaceSessions } from './workspace-sessions.ts'
 import { currentGuide, hostGuides, turnPins, guidanceBudget } from './bundled-skills.ts'
@@ -221,6 +222,17 @@ export function crewTools(memory: ProjectMemory, store: CrewStore, turn: Turn) {
     } }
   }
 
+  if (privateChat && bot.privateBot && turn.sessionAccess && request.id &&
+      memory.ctx.get('openvulcanBotAccess')?.tool?.(bot.id, 'ovbot_private_file') !== false) {
+    const write = /^\/private\s+/i.test(request.text.trim())
+    tool('ovbot_private_file', 'Private text documents for this Bot only. List and read by name. ' +
+      (write ? 'Write .txt, .md, .csv or .json with revision from read, or new for a new file.' : 'Writes require /private.'),
+      ['action'], { action: { type: 'string', enum: write ? ['list','read','write'] : ['list','read'] },
+        name: string, revision: string, text: string }, args => {
+        check(memory.ctx.get('openvulcanBotAccess')?.tool?.(bot.id, 'ovbot_private_file') !== false)
+        return vault(memory.state, room, args, write && memory.writable())
+      })
+  }
   const apps = access.enabled()
   if (apps.length) tool('ovbot_connector',
     'Read-only. Available apps: ' + apps.join(', ') + '. Use operation list or app, operation and params. ' + cliHelp,

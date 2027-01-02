@@ -1,3 +1,4 @@
+import { stageBrief } from './bot-work.ts'
 import { memberPrompt, silent } from './bot-prompts.ts'
 import { randomUUID } from 'node:crypto'
 import { check, field } from './cobot-ledger.ts'
@@ -113,7 +114,7 @@ export async function crewReply(store: CrewStore, turn: Conversation,
   const notes = request.scheduledAt || room === 'cobot' || turn.memoryInstalled === false ? { text: '' } : store.note(room)
   const excerpt = bounded(notes.text, 900)
   const groupInfo = group && {
-    name: group.name, goal: group.goal, members: members.map(b => [b.name, b.role]),
+    name: group.name, goal: group.goal, stage: store.state && stageBrief(store.state, room), members: members.map(b => [b.name, b.role]),
   }
   const open = !!group && !turn.targets.length
   const targets = turn.retryTargets ?? (open

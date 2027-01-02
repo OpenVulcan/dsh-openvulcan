@@ -12,6 +12,7 @@ import { callGroups } from '../packages/collaboration/tool-access.ts'
 import { chapter } from '../packages/collaboration/continuity.ts'
 import { receipt, projectStatus, idleWatch } from '../packages/collaboration/assistant/core/worker.ts'
 import { turnPins } from '../packages/collaboration/assistant/core/bundled-skills.ts'
+import { planOf, reviewStage, vault, profilePreview, stageBrief } from '../packages/collaboration/assistant/core/bot-work.ts'
 
 function fixture(t) {
   const path = realpathSync(mkdtempSync(join(tmpdir(), 'ov-delivery-')))
@@ -98,6 +99,55 @@ test('temporary packs select only present authorized guides, without changing de
   assert.deepEqual([...turnPins(choices,pins,'/pack development+media task')].sort(),['prompt:openvulcan-blast-radius','prompt:openvulcan-media'])
   assert.deepEqual([...turnPins(choices,pins,'/pack missing')],[])
   assert.deepEqual([...turnPins(choices,pins,'task')],['other'])
+})
+
+test('group reviews survive restart, require a new member reply after repair, and reject stale updates', t=>{
+  const {store,state,reopen} = fixture(t)
+  const a=store.saveBot({name:'Alpha'}), b=store.saveBot({name:'Beta'})
+  const group=store.saveGroup({name:'Project',members:[a.id,b.id]})
+  const decision=(revision,action,note,message)=>reviewStage(state,group,{revision,decision:action,note,message})
+  const old=store.append(group.id,a.id,'old')
+  decision(0,'plan','one\ntwo')
+  assert.throws(()=>decision(1,'accept','ok',old.id))
+  const foreign=store.append(a.id,a.id,'elsewhere')
+  assert.throws(()=>decision(1,'accept','ok',foreign.id))
+  const patch=store.append(group.id,a.id,'patch')
+  decision(1,'rework','missing test')
+  assert.equal(stageBrief(state,group.id).repair,'missing test')
+  assert.throws(()=>decision(2,'accept','ok',patch.id))
+  const next=store.append(group.id,b.id,'fixed')
+  decision(2,'accept','ok',next.id)
+  assert.throws(()=>decision(2,'revise','changed'))
+  decision(3,'revise','new test')
+  assert.equal(stageBrief(state,group.id).current,'new test')
+  const restored=reopen()
+  assert.equal(planOf(restored.state,group.id).active,1)
+  assert.equal(restored.messages(group.id,20).length,3)
+})
+
+test('private vault is revision guarded and sealed after deleting the Bot even on name reuse', t=>{
+  const {state,store,reopen}=fixture(t)
+  const bot=store.saveBot({name:'Private',privateBot:true})
+  const args={action:'write',name:'plan.md',text:'first',revision:'new'}
+  assert.throws(()=>vault(state,bot.id,args,false))
+  assert.throws(()=>vault(state,bot.id,{...args,name:'../plan.md'},true))
+  const {revision}=vault(state,bot.id,args,true)
+  assert.throws(()=>vault(state,bot.id,args,true))
+  vault(state,bot.id,{...args,revision,text:'second'},true)
+  const restored=reopen()
+  assert.equal(vault(restored.state,bot.id,{action:'read',name:args.name},false).text,'second')
+  restored.remove(bot.id)
+  assert.throws(()=>vault(restored.state,bot.id,{action:'list'},false))
+  const other=restored.saveBot({name:'Private',privateBot:true})
+  assert.deepEqual(vault(restored.state,other.id,{action:'list'},false),[])
+})
+
+test('model profile proposals have no authority over grants, privacy, identity or model selection', ()=>{
+  assert.deepEqual(profilePreview('{"role":"Analyst"}'),{role:'Analyst'})
+  for (const key of ['model','avatar','workspaceIds','privateBot','id','__proto__','constructor']) {
+    assert.throws(()=>profilePreview(JSON.stringify({[key]:'x',role:'Analyst'})))
+  }
+  assert.throws(()=>profilePreview('{"instructions":false}'))
 })
 
 test('action groups only expand registered calls and do not silently grant configuration access', () => {

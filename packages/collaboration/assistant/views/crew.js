@@ -429,6 +429,36 @@ export function createCrew({ ctx, visitSession, visitSkills, React, h, t, date, 
       tab(false, 'profile-tab', 'profileTab'), tab(true, 'note', 'botNote'))
   }
 
+  function Stages({ room, data }) {
+    const { plan } = room
+    const done = plan && plan.active === plan.stages.length
+    const [note, setNote] = useState('')
+    const [message, choose] = useState('')
+    const { busy, error, run } = useAction('cobot')
+    const submit = (decision, key) => h('button', { type: 'button', 'data-decision': decision, disabled: busy || !note.trim() || (decision === 'accept' && !message),
+      onClick: () => run(async () => {
+        await request('stage', { room: room.id, revision: plan?.revision || 0, decision, note, message: Number(message) })
+        setNote(''); choose('')
+      }) }, t('work.' + key))
+    return h('details', { className: 'ov-bot-work', 'data-memory': 'crew-stages' },
+      h('summary', null, t('work.stages'), plan && ' · ' + plan.active + '/' + plan.stages.length),
+      plan && h('ol', null, plan.stages.map((s, i) => h('li', { key: i, 'aria-current': i === plan.active ? 'step' : undefined },
+        i < plan.active ? '✓ ' + s : i === plan.active ? h('strong', null, s) : s))),
+      plan?.reviews.map((row, i) => h('small', { key: i }, row.stage + 1, ' · ', t('work.' + row.action),
+        row.message && ' #' + row.message, ' · ', row.note)),
+      !data.readOnly && h('fieldset', { disabled: data.running || busy },
+        h('textarea', { value: note, rows: 3, maxLength: !plan || done ? 3000 : 320,
+          placeholder: t(!plan || done ? 'work.requirements' : 'work.feedback'),
+          'aria-label': t('work.stages'), onChange: e => setNote(e.target.value) }),
+        !plan || done ? submit('plan','plan') : h(React.Fragment, null,
+          h('select', { value: message, 'aria-label': t('work.evidence'), onChange: e => choose(e.target.value) },
+            h('option', { value: '' }, t('work.evidence')),
+            data.messages.filter(m => m.id > plan.after && room.members.includes(m.sender) && m.text)
+              .map(m => h('option', { key: m.id, value: m.id }, '#' + m.id + ' ' + m.text.slice(0, 42)))),
+          h('div', null, submit('accept','accept'), submit('rework','rework'), submit('revise','revise')))),
+      h(Problem, { error }))
+  }
+
   function Details({ room, data, members, edit, close, back, inProgress, noteDraft, setNoteDraft, standalone, enterRoom = enter }) {
     const group = !!room.members
     const { readOnly, running, groups, note } = data
@@ -464,6 +494,7 @@ export function createCrew({ ctx, visitSession, visitSkills, React, h, t, date, 
             !readOnly && tool('edit', 'edit', label(group ? 'editGroup' : 'editBot'),
               () => edit({ kind: group ? 'group' : 'bot' }), { disabled: busy, 'aria-haspopup': 'dialog' })),
           h(ProfileText, { text: group ? room.goal : room.instructions, kind: 'intro' }),
+          group && h(Stages, { key: room.id + ':' + room.plan?.revision, room, data }),
           (!readOnly || !!tags.length) && h('div', { className: 'ov-bot-crew-room-tags', 'aria-label': label('tags') },
             tags.slice(0, readOnly ? tags.length : 3).map(tag =>
               h('span', { key: tag, title: tag, dir: 'auto' }, tag)),
@@ -945,6 +976,7 @@ export function createCrew({ ctx, visitSession, visitSkills, React, h, t, date, 
   const { usePicker, serialize } = createMentions({ React, h, t, icon, call, useView, hasFileMention })
   function Composer({ room, members, data, field, draft, write, submission, sent, model, locating, answering }) {
     const { busy, error: actionError, run, clearError } = useAction()
+    const [side, showSide] = useState()
     const error = actionError || submission.error
     const locked = busy || !!submission.pending || data.readOnly
     const group = !!room.members
@@ -976,6 +1008,14 @@ export function createCrew({ ctx, visitSession, visitSkills, React, h, t, date, 
       picker.close()
       const images = draft.images.map(img => img.src)
       clearError()
+      if (/^\/side(?:\s|$)/i.test(text.trim())) {
+        const question = text.trim().slice(5).trim()
+        if (!question || files.length || images.length || group || target) {
+          showSide({ room: room.id, text: t('crew.sideHint') })
+          return false
+        }
+        return submission.side(question, showSide)
+      }
       if (await submission.submit({ op: 'crew', action: 'send', text, ...(target && { taskId: target.id }),
         ...(announceOnly && { announceOnly }),
         ...(target?.sessionId && { referenceSessionId: target.sessionId }),
@@ -999,6 +1039,9 @@ export function createCrew({ ctx, visitSession, visitSkills, React, h, t, date, 
     const issue = media.error ? t('error.' + media.error) : text.length > 24000 ? t('memoryFailure.model_input_limit') :
       error || data.error ? explain(error || { code: data.error }) : null
     return h(React.Fragment, null,
+      side?.room === room.id && h('aside', { className: 'ov-bot-side-answer', role: 'status' },
+        h('button', { type: 'button', onClick: () => showSide(null), 'aria-label': t('close') }, '×'),
+        h('strong', null, t('crew.sideAnswer')), h('div', null, side.text)),
       issue && h('p', { role: 'alert' }, issue, !!data.retryId && !media.error && !data.readOnly &&
         h('button', { type: 'button', className: 'ov-bot-crew-link', disabled: disabled || data.running, onClick: retry,
           'data-memory': 'crew-retry' }, label(group ? 'retryGroup' : 'retry'))),

@@ -1,4 +1,6 @@
+import { planOf, reviewStage, profilePreview } from './bot-work.ts'
 import { surfaceRequest } from '../../tool-access.ts'
+import { randomUUID } from 'node:crypto'
 import { sessionWatches } from './session-watch.ts'
 import { memberPortrait } from './portrait-ids.ts'
 import { crewPortraits } from './crew-portraits.ts'
@@ -531,6 +533,26 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
         groupDelegate: !!group && direct, forwarded: options.forwarded || !!options.assignedWorkspace,
         files, onMutation: () => { changed = true }, onSupplement: id => { supplemented = id },
         projects, signal, report: () => { refresh(run); return report() }, validate, automations })
+      // Forward only the owner's explicit question. A specialist cannot pass
+      // its private transcript, credentials or tools back to the coordinator.
+      const consult = privateChat && !bot.privateBot && !scheduledAt && !files.length && !images?.length &&
+        /^\/ask-main\s+([\s\S]{1,4000})$/i.exec(text.trim())?.[1]
+      if (consult) {
+        const route = memory.route('cobot')
+        check(route, 'model_unavailable')
+        checks.push(() => JSON.stringify(memory.route('cobot')) === JSON.stringify(route))
+        let answer: Promise<string> | undefined
+        available.tools.ovbot_consult = {
+          fields: [], description: 'Ask the main Bot the exact owner question following /ask-main. Call once, then use its advice in your reply.',
+          run() {
+            validate()
+            return answer ??= memory.model({ kind: 'chat', signal, route, check: validate,
+              usageOrigin: { bot: 'cobot', room, run: randomUUID() }, context: { maxTokens: 1600 },
+              system: 'Advise a member about this owner question. No tools or private history are available. Never claim to have taken action.',
+              input: { question: redact(consult) } }).then(reply => { validate(); return redact(field(reply.text, 24000)) })
+          },
+        }
+      }
       if (personal) checks.push(personal.valid)
       for (const path of paths) available.origins.add(path)
       checks.push(() => {
@@ -655,7 +677,7 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
   }
 
   function recipientOf(args: Args) {
-    const bot = store.bots().find(b => b.name === args.name && b.id !== 'cobot')
+    const bot = store.bots().find(b => b.name === args.name && !b.privateBot && b.id !== 'cobot')
     check(bot, 'member_unavailable')
     return bot
   }
@@ -684,7 +706,7 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
     const text = redact(field(args.brief, 16000))
     check(args.worktree === undefined || typeof args.worktree === 'boolean', 'invalid_input')
     const current = () => open() && valid() && !signal.aborted && store.bots().some(b =>
-      b.id === room && b.name === bot.name && b.role === bot.role &&
+      !b.privateBot && b.id === room && b.name === bot.name && b.role === bot.role &&
       projects.workspaces(b, true).some(w => w.id === workspaceId && w.path === workspace.path))
     const selection = await executionOptions(memory, bot, args)
     check(current(), 'revoked')
@@ -744,7 +766,7 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
   // for each request so a change on the computer also invalidates old handles.
   function mobileTeam(shared: Map<string, string>, allowed: (origin: string) => boolean, taskAllowed: (task: string) => boolean) {
     const sharedApps = (bot: string, room: string) => apps.scoped(bot, room).origins().every(allowed)
-    const bots = new Map(store.bots([...shared.keys()]).filter(bot =>
+    const bots = new Map(store.bots([...shared.keys()]).filter(bot => !bot.privateBot &&
       (bot.workspaceIds ?? []).every(id => shared.has(id)) && sharedApps(bot.id, bot.id)).map(bot => [bot.id, bot]))
     const groups = new Map(store.groups().filter(group =>
       group.members.every(id => bots.has(id) && sharedApps(id, group.id))).map(group => [group.id, group]))
@@ -870,7 +892,7 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
       const groups = store.groups().filter(matches)
       const tagged = groups.filter(group => group.tags?.length)
       return {
-        bots: store.bots(memory.settings().workspaces).filter(matches).map(bot => ({ name: bot.name, role: bot.role,
+        bots: store.bots(memory.settings().workspaces).filter(b => !b.privateBot && matches(b)).map(bot => ({ name: bot.name, role: bot.role,
           ...(bot.tags?.length && { tags: bot.tags }), workspaces: projects.workspaces(bot, true).map(w => w.id) })),
         groups: groups.map(group => group.name),
         ...(tagged.length && { groupTags: Object.fromEntries(tagged.map(group => [group.name, group.tags])) }),
@@ -886,14 +908,44 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
         return store.saveBot({ name, role, instructions, avatar: memberPortrait(index) }).name
       })
       if (!members.length) return { created }
-      const known = new Map(store.bots().map(b => [b.name, b.id]))
+      const known = new Map(store.bots().filter(b => !b.privateBot).map(b => [b.name, b.id]))
       const group = store.saveGroup({ name: args.group, goal: args.goal,
         members: members.map(name => known.get(name)) })
       return { created, group: group.name }
     })
   }
 
+  const sideQueries = new Set<string>()
   async function call(args: Args, signal: AbortSignal): Promise<Record<string, unknown>> {
+    if (args.action === 'side' || args.action === 'suggestProfile') {
+      const preview = args.action === 'suggestProfile'
+      const room = field(args.room)
+      const question = redact(field(args.text, 8000))
+      const speaker = () => store.bots(memory.settings().workspaces).find(b => b.id === room)
+      const bot = speaker()
+      check(bot && open() && memory.writable(), 'unavailable')
+      const route = routeOf(bot)
+      const identity = JSON.stringify(bot)
+      check(route && (!preview || room !== 'cobot'), 'model_unavailable')
+      const verify = () => {
+        signal.throwIfAborted()
+        const current = speaker()
+        check(open() && memory.writable() && current && (!preview || identity === JSON.stringify(current)) && JSON.stringify(routeOf(current)) === JSON.stringify(route), 'revoked')
+      }
+      check(!sideQueries.has(room), 'conflict')
+      sideQueries.add(room)
+      try {
+        verify()
+        const answer = await memory.model({ kind: 'chat', signal, route, check: verify,
+          usageOrigin: { bot: room, room, run: randomUUID() }, context: { maxTokens: 2048 },
+          system: preview ? 'Suggest changes to this Bot profile from the owner request. Return JSON only, containing only changed string fields: name (32 characters), role (120), instructions (2400). Never include permissions, tools, model or credentials.' :
+            'Answer the owner’s standalone side question in their language. No conversation, tools or workspace are available. Never claim to perform actions.',
+          input: preview ? { question, name: bot.name, role: bot.role, instructions: bot.instructions } : { question } })
+        verify()
+        if (preview) return { changes: profilePreview(field(answer.text, 12000)) }
+        return { text: redact(field(answer.text, 24000)) }
+      } finally { sideQueries.delete(room) }
+    }
     const { action } = args
     if (['watch', 'watchProject', 'watchAuto', 'unwatchSession'].includes(String(action))) return watches.configure(args)
     if (action === 'portrait' || action === 'portraitModels' || action === 'designPortrait' ||
@@ -1000,7 +1052,7 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
         bot.access = bot.workspaceIds.length ? 'work' : 'chat'
         return bot
       })
-      const directory = { bots, groups: store.groups(), workspaces }
+      const directory = { bots, groups: store.groups().map(g => ({ ...g, plan: planOf(memory.state, g.id) })), workspaces }
       if (action === 'list') return { ...directory, recent: recentRooms().map(({ sender, ...item }) => item) }
       const room = field(args.room)
       const limit = args.limit ?? 30
@@ -1175,6 +1227,13 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
     }
     check(!running.has(room) || action === 'send', 'conflict')
     switch (action) {
+      case 'stage': {
+        const { group } = participants(room)
+        check(group && memory.writable() && !pending.get(room), 'conflict')
+        const result = reviewStage(memory.state, group, args)
+        started.notify()
+        return result
+      }
       case 'finishTask': {
         memory.state.write(() => {
           check(memory.writable(), 'read_only')
@@ -1312,9 +1371,9 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
     workflowDirectory() {
       const available = projects.workspaces()
       const bots = store.bots(memory.settings().workspaces).map(bot => ({
-        id: bot.id, name: bot.name, instruction: [bot.role, bot.instructions].filter(Boolean).join('\n'),
+        ...(bot.privateBot && { privateBot: true }), id: bot.id, name: bot.name, instruction: [bot.role, bot.instructions].filter(Boolean).join('\n'),
         route: routeOf(bot),
-        targets: available.filter(w => botAllows(bot, w.id)).map(({ id, path }) => ({ id, root: path })),
+        targets: bot.privateBot ? [] : available.filter(w => botAllows(bot, w.id)).map(({ id, path }) => ({ id, root: path })),
       }))
       return { bots, ceiling: dispatchPolicy(memory.state, 'cobot')?.models, groups: store.groups().map(({id, name, goal, members}) => ({id, name, goal, members})) }
     },

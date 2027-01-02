@@ -350,3 +350,19 @@ test('consultations respect per-member web choices without hiding public search 
   for (const {name} of [bot,second]) await crew.ask({name,question:'Find public news'},new AbortController().signal,()=>{})
   assert.deepEqual(seen, [[false,true],[true,true]])
 })
+
+test('profile changes only preview text and stale model responses are rejected',async t=>{
+  let beforeResponse=()=>{}
+  const f=fixture(t,async req=>{
+    assert.equal(req.tools,undefined)
+    assert.equal(req.input.name,'Helper')
+    beforeResponse()
+    return {text:JSON.stringify({role:'Editor'})}
+  })
+  const suggest=()=>f.crew.call({action:'suggestProfile',room:f.bot.id,text:'edit'},new AbortController().signal)
+  const result=await suggest()
+  assert.deepEqual(result.changes,{role:'Editor'})
+  assert.equal(f.store.bots().find(b=>b.id===f.bot.id).role,'')
+  beforeResponse=()=>f.store.saveBot({id:f.bot.id,role:'Other'})
+  await assert.rejects(suggest(),/revoked/)
+})

@@ -401,12 +401,33 @@ export function createCrewForms({ React, h, t, label, Face, Problem, useView, us
       h(Skills, { ...props, manageSkills }))
   }
 
+  function SuggestProfile({ room, change, current }) {
+    const [text, describe] = useState('')
+    const [suggestions, preview] = useState({})
+    const { busy, error, run } = useAction()
+    return h('details', { className: 'ov-bot-work' },
+      h('summary', null, t('work.suggest')),
+      h('small', null, t('work.cost')),
+      h('textarea', { value: text, rows: 2, maxLength: 2000, disabled: busy, 'aria-label': t('work.suggest'),
+        onChange: e => { describe(e.target.value); preview({}) } }),
+      h('button', { type: 'button', disabled: busy || !text.trim(), onClick: () => run(async () => {
+        const result = await request('suggestProfile', { room: room.id, text })
+        preview(result.changes)
+      }) }, busy ? t('loading') : t('work.preview')),
+      h(Problem, { error }),
+      Object.entries(suggestions).map(([key, value]) => h('div', { key },
+        h('strong', null, label(key)), h('del', null, current[key]), h('div', null, value),
+        h('button', { type: 'button', disabled: current[key] === value, onClick: () => change(key, value) }, t('work.apply')))))
+  }
+
   function Editor({ data, room, kind, include, close, created = enter, addMember }) {
     const [adding, add] = useState(false)
     const group = kind === 'group'
     const editor = useTagEditor(data, room, group)
     const selection = useSelection(group || room ? [] : data.workspaces, () => false)
     const [name, rename] = useState(room?.name || '')
+    const [role, setRole] = useState(room?.role || '')
+    const [instructions, setInstructions] = useState(room?.instructions || '')
     const saved = avatars.usePortrait(!group && room?.id)
     const [chosen, choose] = useState()
     const avatar = chosen ?? (room ? saved?.preset : portraitIds[1])
@@ -422,7 +443,7 @@ export function createCrewForms({ React, h, t, label, Face, Problem, useView, us
         ? await request('saveGroup', { group: { ...identity, members, goal: form.get('goal') } })
         : await request('saveBot', { bot: { ...identity, ...((!room || chosen) && { avatar }), role: form.get('role'),
             ...(!room && { workspaceIds: selection.ids }),
-            instructions: form.get('instructions') } })
+            privateBot: form.has('privateBot'), instructions: form.get('instructions') } })
       close()
       if (!room) created(result.id)
     }
@@ -432,7 +453,7 @@ export function createCrewForms({ React, h, t, label, Face, Problem, useView, us
         field(group ? 'groupName' : 'name', h('input', { required: true, autoComplete: 'off', value: name, name: 'name',
           dir: 'auto', maxLength: 32, pattern: '[^@＠]+', placeholder: label(group ? 'groupExample' : 'nameExample'),
           onChange: e => rename(e.target.value) })),
-        !group && field('role', h('input', { name: 'role', defaultValue: room?.role, dir: 'auto',
+        !group && field('role', h('input', { name: 'role', value: role, onChange: e => setRole(e.target.value), dir: 'auto',
           maxLength: 120, placeholder: label('roleExample') }))),
       group ? h(React.Fragment, null,
         field('goal', h('textarea', { dir: 'auto', name: 'goal', rows: 2, maxLength: 1200,
@@ -442,7 +463,7 @@ export function createCrewForms({ React, h, t, label, Face, Problem, useView, us
           data.bots.length < 2 && h('button', { type: 'button', className: 'ov-bot-crew-link', 'data-memory': 'crew-add-member',
             'aria-haspopup': 'dialog', onClick: () => add(true) },
             icon('plus'), label('needBot')),
-          h('div', { className: 'ov-bot-crew-grid' }, data.bots.map(bot => {
+          h('div', { className: 'ov-bot-crew-grid' }, data.bots.filter(bot => !bot.privateBot).map(bot => {
             const checked = members.includes(bot.id)
             return h('label', { key: bot.id, className: 'ov-bot-crew-check' },
               h('input', { type: 'checkbox', name: 'member', value: bot.id, checked, onChange: () => toggle(bot.id),
@@ -451,8 +472,13 @@ export function createCrewForms({ React, h, t, label, Face, Problem, useView, us
           }))),
         h('small', null, label('groupPrivacy'))) :
         h(React.Fragment, null,
+          h('label', { className: 'ov-bot-crew-check' },
+            h('input', { type: 'checkbox', name: 'privateBot', defaultChecked: !!room?.privateBot }), t('crew.privateBot')),
           field('instructions', h('textarea', { name: 'instructions', rows: 4, maxLength: 2400, dir: 'auto',
-            defaultValue: room?.instructions, placeholder: label('instructionsHint') })),
+            value: instructions, onChange: e => setInstructions(e.target.value), placeholder: label('instructionsHint') })),
+          room && !data.readOnly && h(SuggestProfile, { key: room.id, room, current: { name, role, instructions },
+            change: (key, value) => ({ name: rename, role: setRole, instructions: setInstructions })[key](value) }),
+          room?.privateBot && h('small', null, t('work.private')),
           !room && h(NewBotWorkspaces, { spaces: data.workspaces, selection, readOnly: data.readOnly }),
           h('small', null, label('botPrivacy'))),
       h('details', { className: 'ov-bot-customize', open: !!room || undefined },

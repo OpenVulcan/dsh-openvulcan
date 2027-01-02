@@ -418,7 +418,13 @@ globalThis.fetch = async (input, init) => {
       log({ endpoint: 'member-worker' })
       teamResult = 'MEMBER_WORKER_COMPLETE'
     }
-    if (coordinator && messages.includes('TEST_CONTEXT_FEEDBACK')) {
+    if (messages.includes('SIDE_QUESTION_FIXTURE')) {
+      assert(!chat && !messages.includes('TEST_CONTEXT_FEEDBACK'))
+      teamResult = 'Side question isolated'
+    } else if (coordinator && messages.includes('TEST_AFTER_SIDE')) {
+      assert(!messages.includes('Side question isolated'))
+      teamResult = 'Side history isolated'
+    } else if (coordinator && messages.includes('TEST_CONTEXT_FEEDBACK')) {
       teamResult = 'Context feedback received'
     } else if (coordinator && messages.includes('MEMBER_WORKER_BRIEF') && !body.tools.some(t => t.function?.name === 'ovbot_crew')) {
       assert(messages.includes('MEMBER_WORKER_COMPLETE'))

@@ -900,6 +900,7 @@ export function createChat({ ctx, visitSession, React, h, t, date, avatars, Mark
     const avatar = useAvatar()
     const { mood, play } = useMood(data)
     const { busy, error: failed, run, clearError } = useAction()
+    const [side, showSide] = useState()
     const submission = useDraft('cobot')
     const { draft } = submission
     function write(text, files = draft.files, images = draft.images, taskId = draft.taskId) {
@@ -1073,6 +1074,14 @@ export function createChat({ ctx, visitSession, React, h, t, date, avatars, Mark
     async function send(text, files, images = []) {
       if (disabled || missing || (!text.trim() && !images.length)) return false
       clearError()
+      if (/^\/side(?:\s|$)/i.test(text.trim())) {
+        const question = text.trim().slice(5).trim()
+        if (!question || files.length || images.length || draft.taskId) {
+          showSide({ room: 'cobot', text: t('crew.sideHint') })
+          return false
+        }
+        return submission.side(question, showSide)
+      }
       const sent = await submission.submit({ op: 'send', text, files, ...(images.length && { images }),
         ...(draft.taskId && { taskId: draft.taskId }) })
       if (sent) {
@@ -1161,6 +1170,9 @@ export function createChat({ ctx, visitSession, React, h, t, date, avatars, Mark
         data.readOnly && h('small', null, t('error.read_only')),
         !data.readOnly && renderApprovals?.('cobot', model),
         Watch && h(Watch, { room: 'cobot', summary: true }),
+      side?.room === 'cobot' && h('aside', { className: 'ov-bot-side-answer', role: 'status' },
+        h('button', { type: 'button', onClick: () => showSide(null), 'aria-label': t('close') }, '×'),
+        h('strong', null, t('crew.sideAnswer')), h('div', null, side.text)),
         h(Composer, { name, field, draft, write, disabled, readOnly: data.readOnly, grants: data.cursor?.grants,
           task: draft.taskId && (missing ? t('center.unavailable') : reference.title), missing,
           removeTask: () => { write(draft.text, draft.files, draft.images, null); field.current?.focus() },

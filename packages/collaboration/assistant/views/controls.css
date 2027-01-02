@@ -3955,7 +3955,17 @@ button.ov-watch-feedback { margin: 4px auto; font-size: 12px; max-width: 95%; pa
 
 .ov-bot-crew-capability label[data-stale-skill=true] { opacity: .58; overflow-wrap: anywhere }
 
+.ov-bot-side-answer { margin-inline: auto; max-width: min(92%, 900px); max-height: min(32vh, 260px); overflow: auto; scrollbar-gutter: stable; white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px 14px; background: var(--ov-bot-paper); border: 1px solid var(--ov-bot-line); border-inline-start: 2px solid var(--ov-bot-accent); }
+.ov-bot-side-answer button { float: right; padding-inline: 6px; }
 .ov-bot-access-options [data-stale-skill] select { flex: none; max-width: 38%; padding: 2px; color: inherit; background: var(--ov-bot-paper); border: 1px solid var(--ov-bot-line) }
 
 .ov-bot-addition { display: flex; gap: 6px; align-items: center; }
 .ov-bot-addition input { flex: 1; min-width: 0; font: inherit; color: inherit; background: transparent; border: 1px solid var(--ov-line, currentColor); padding: 6px; }
+
+.ov-bot-work { display: block; margin-block: 8px; min-width: 0; overflow-wrap: anywhere; }
+.ov-bot-work summary { cursor: pointer; font-weight: 600; }
+.ov-bot-work :is(fieldset, small, del) { display: block; min-width: 0; margin-block: 6px; border: 0; padding: 0; }
+.ov-bot-work :is(select, textarea, input) { box-sizing: border-box; width: 100%; margin-block: 5px; font: inherit; color: inherit; background: transparent; padding: 6px; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); }
+.ov-bot-work button { font: inherit; color: inherit; margin: 4px 5px 4px 0; padding: 5px 9px; background: color-mix(in srgb, currentColor 7%, transparent); }
+.ov-bot-work button:enabled:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
+.ov-bot-work button:disabled { opacity: .5; }

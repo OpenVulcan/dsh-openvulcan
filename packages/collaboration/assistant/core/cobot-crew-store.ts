@@ -22,6 +22,7 @@ export type CrewBot = CrewMetadata & {
   role: string
   instructions: string
   avatar: number
+  privateBot?: true
   petMuted?: true
   model?: ModelRoute
   access: 'chat' | 'work'
@@ -381,8 +382,10 @@ export class CrewStore {
   }
 
   saveBot(input: unknown, availableIds: string[] = []): CrewBot {
-    return this.save(input, 'bot', ({ avatar = memberPortrait(), workspaceIds = [], role = '', instructions = '', model, petMuted = false }, id, name) => {
+    return this.save(input, 'bot', ({ avatar = memberPortrait(), workspaceIds = [], role = '', instructions = '', model, privateBot = false, petMuted = false }, id, name) => {
       // A profile-only edit keeps the grants most recently saved by any window.
+      check(typeof privateBot === 'boolean', 'invalid_input')
+      if (privateBot) check(!this.groups().some(g => g.members.includes(id)), 'conflict')
       const changes = input as Record<string, unknown>
       if (changes.id && changes.avatar !== undefined) this.state.set(portraitKey(id), undefined)
       if (changes.workspaceIds !== undefined) workspaceIds = selectedWorkspaces(changes.workspaceIds, availableIds)
@@ -392,7 +395,7 @@ export class CrewStore {
       check(changes.access === undefined || changes.access === access, 'invalid_input')
       return { id, name, avatar: positive(avatar, Math.max(...portraitIds)), access, workspaceIds, role: content(role, 120).trim(),
         instructions: content(instructions, 2400).trim(), ...(model != null && { model: crewModel(model) }),
-        ...(petMuted && { petMuted }) }
+        ...(privateBot && { privateBot }), ...(petMuted && { petMuted }) }
     })
   }
 
@@ -400,7 +403,7 @@ export class CrewStore {
     return this.save(input, 'group', ({ members, goal = '' }, id, name) => {
       check(Array.isArray(members) && members.length >= 2 && members.length <= 6 &&
         new Set(members).size === members.length, 'invalid_input')
-      const known = new Set(this.bots().map(bot => bot.id))
+      const known = new Set(this.bots().filter(bot => !bot.privateBot).map(bot => bot.id))
       check([...members].every(member => known.has(member)), 'invalid_input')
       return { id, name, members: [...members], goal: content(goal, 1200).trim() }
     })
@@ -445,6 +448,7 @@ export class CrewStore {
     check(roomId.test(id), 'invalid_input')
     this.invalidateContext(id)
     this.state.set(portraitKey(id), undefined)
+    this.state.set('crewStages:' + id, undefined)
     this.state.set('crewManaged:' + id, undefined)
     this.state.set('crewReceipts:' + id, undefined)
     this.state.set('crewUnread:' + id, undefined)
