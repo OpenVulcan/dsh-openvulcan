@@ -18,6 +18,46 @@ function hostTokens(host) {
   return [...names].sort()
 }
 
+// Render the host StateDot ring at button and install-dialog sizes. Only
+// the track and arcs should be round; the adjacent control still follows the theme.
+// 按两种实际尺寸检查底圈和圆弧，旁边的普通控件仍应遵循主题的直角设置。
+async function checkLoadingRings(page, host) {
+  const css = readFileSync(path.join(host, 'node_modules/@deepseek-ai/dsh-client-ui-primitives/src/client/StateDot.module.css'), 'utf8')
+  const result = await page.evaluate(css => {
+    const fixture = document.createElement('div')
+    fixture.className = 'ov-check-rings'
+    fixture.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none'
+    fixture.innerHTML = `<style>@scope (.ov-check-rings) { ` + css + `
+      .upload_spinner, [data-dsh-boot-spinner], [data-dsh-boot-spinner]::after, .ov-fp-working::before {
+        content: ""; border-radius: 50%;
+      }
+    }</style>
+    <button style="border-radius:8px"></button>
+    <span aria-hidden="true"><span class="upload_spinner"></span></span>
+    <div data-dsh-boot-spinner></div><span class="ov-fp-working"></span>`
+    for (const size of [14, 28]) {
+      const loader = document.createElement('span')
+      loader.className = 'spinner'
+      loader.setAttribute('aria-hidden', 'true')
+      loader.dataset.state = 'ongoing'
+      loader.style.cssText = `width:${size}px;height:${size}px;--dsh-state-dot-stroke:${size / 12}px;--dsh-state-dot-inset:${size / 16}px`
+      loader.innerHTML = `<span class="spinnerTrack"></span><span class="spinnerRotor">
+        <span class="spinnerClip" data-side="left"><span class="spinnerArc"></span></span>
+        <span class="spinnerClip" data-side="right"><span class="spinnerArc"></span></span></span>`
+      fixture.append(loader)
+    }
+    document.body.append(fixture)
+    try {
+      const radius = (el, pseudo) => getComputedStyle(el, pseudo).borderTopLeftRadius
+      const rings = [...fixture.querySelectorAll('.spinnerTrack,.spinnerArc,.upload_spinner,[data-dsh-boot-spinner]')].map(el => radius(el))
+      rings.push(radius(fixture.querySelector('[data-dsh-boot-spinner]'), '::after'), radius(fixture.querySelector('.ov-fp-working'), '::before'))
+      return { rings, control: radius(fixture.querySelector('button')), square: document.documentElement.hasAttribute('data-ov-square') }
+    } finally { fixture.remove() }
+  }, css)
+  assert.equal(result.control, result.square ? '0px' : '8px')
+  assert.deepEqual(result.rings, Array(10).fill('50%'), 'Loader tracks, rotating arcs and pseudo-elements must stay round')
+}
+
 async function checkBrand(page, control) {
   const brand = page.locator('[data-ov-panel-brand]')
   await brand.waitFor()
@@ -327,11 +367,13 @@ export async function checkTheme(page, home, host) {
     }))
   })
   const nativeSize = await measurements()
+  await checkLoadingRings(page, host)
   const choose = async (id, expected = id) => {
     const selector = '[data-ov-choice="vulcan-' + id + '"]'
     await panel.locator(selector).click()
     await panel.locator(selector + '[aria-pressed=true]').waitFor()
     await active(page, expected).waitFor()
+    await checkLoadingRings(page, host)
     await bar.waitFor()
     const { width } = page.viewportSize()
     assert.deepEqual(await bar.boundingBox(), { x: 0, y: 0, width, height: 40 })
@@ -489,6 +531,7 @@ export async function checkTheme(page, home, host) {
   await page.locator('html:not([data-ov-skin]):not([data-ov-square])').waitFor()
   await panel.getByRole('switch').click()
   await page.locator('html:not([data-ov-skin])[data-ov-square]').waitFor()
+  await checkLoadingRings(page, host)
   await panel.locator('.ov-skin-title button').waitFor({ state: 'detached' })
   await bar.waitFor({ state: 'detached' })
   assert.equal((await page.locator('[data-ov-settings]').boundingBox()).y, 0)

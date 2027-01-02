@@ -73,12 +73,17 @@ html[data-ov-skin] [data-ov-settings] > nav {
 html[data-ov-skin] [data-ov-settings] > nav button[aria-current="page"] svg { color: var(--ov-flame); }
 html[data-ov-skin] .md-code-block { border: 1px solid var(--dsw-alias-border-l2); }
 html[data-ov-skin] [role="menu"][data-menu-material] { box-shadow: 0 0 0 1px var(--dsw-alias-border-l3), var(--dsw-shadow-lv3); }
-/* Harness also uses inline radii and pseudo-elements outside the radius tokens.
-   宿主部分控件绕过主题变量，独立弹层和伪元素也必须遵守直角规则。 */
+/* Square control corners, not the geometry of loading glyphs. StateDot
+   draws its track and arcs on descendants. FileCard only exposes a CSS module class.
+   直角只用于控件，保留加载环的底圈、旋转弧和伪元素原有形状。 */
 html[data-ov-square] body,
-html[data-ov-square] body *:not(svg, svg *),
-html[data-ov-square] body *::before,
-html[data-ov-square] body *::after {
+html[data-ov-square] body *:not(svg, svg *, :where(
+  [data-state="ongoing"][aria-hidden="true"] *,
+  [data-dsh-boot-spinner],
+  span[aria-hidden="true"] > span[class$="_spinner"]
+)),
+html[data-ov-square] body *:not(:where(.ov-fp-working))::before,
+html[data-ov-square] body *:not(:where([data-dsh-boot-spinner]))::after {
   border-radius: 0 !important;
 }
 html[data-ov-square][data-windows-titlebar] :has(> [data-shell-overlay]) { --dsh-windows-content-radius: 0px; }
