@@ -46,6 +46,7 @@ type Capabilities = {
 type Conversation = {
   ctx: Host
   compressing: (bot: string, active: boolean) => void
+  textOnly?: boolean
   memoryInstalled?: boolean
   automationUpdates?: string
   room: string
@@ -191,7 +192,7 @@ export async function crewReply(store: CrewStore, turn: Conversation,
     }
     // Only a single explicitly addressed member can consult peers.
     // Invited peers cannot invite others or inherit the speaker’s workspace tools.
-    if (group && !independent && !question) {
+    if (group && !turn.textOnly && !independent && !question) {
       tools.ovbot_ask_member = {
         fields: ['name', 'question'],
         description: 'Ask a peer by exact name, once per peer. The app posts your question and their answer in the group.',

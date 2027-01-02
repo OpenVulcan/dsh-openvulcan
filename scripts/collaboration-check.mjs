@@ -778,6 +778,8 @@ export async function checkCollaboration({ page, home, button, modelButton, sett
   if (!await stages.isVisible()) await groupInfo.click()
   await stages.locator('summary').click()
   await stages.locator('textarea').fill('Verify the answer')
+  const stageOwner = stages.locator('label select').filter({has:page.locator('option',{hasText:'Helper'})})
+  await stageOwner.selectOption({label:'Helper'})
   await stages.locator('[data-decision=plan]').click()
   await stages.locator('li[aria-current=step]').waitFor({state:'attached',timeout:8000})
   await groupInfo.click()
@@ -1304,8 +1306,14 @@ export async function checkCollaboration({ page, home, button, modelButton, sett
   const answer = chat.locator('.ov-bot-side-answer')
   await answer.getByText('Side question isolated', {exact: true}).waitFor({timeout:10000})
   await answer.locator('button').click()
+  for (const [question, result] of [['SIDE_CONTEXT_START','First context answer'], ['SIDE_CONTEXT_NEXT','Follow-up context answer']]) {
+    await feedbackField.fill('/side+ ' + question)
+    await feedbackField.press('Enter')
+    await answer.getByText(result, {exact:true}).waitFor({timeout:10000})
+  }
+  await answer.locator('button').click()
   await feedbackField.fill('TEST_AFTER_SIDE')
   await feedbackField.press('Enter')
   await chat.getByText('Side history isolated', {exact:true}).waitFor({timeout:12000})
-  console.log('Side question: no inherited messages or tools and no replay on the next Bot turn')
+  console.log('Side questions: isolated default, read-only snapshot and follow-up, no replay on the next Bot turn')
 }

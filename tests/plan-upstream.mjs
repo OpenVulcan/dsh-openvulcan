@@ -418,11 +418,17 @@ globalThis.fetch = async (input, init) => {
       log({ endpoint: 'member-worker' })
       teamResult = 'MEMBER_WORKER_COMPLETE'
     }
-    if (messages.includes('SIDE_QUESTION_FIXTURE')) {
+    if (messages.includes('SIDE_CONTEXT_NEXT')) {
+      assert(!chat && messages.includes('SIDE_CONTEXT_START') && messages.includes('First context answer'))
+      teamResult = 'Follow-up context answer'
+    } else if (messages.includes('SIDE_CONTEXT_START')) {
+      assert(!chat && messages.includes('TEST_CONTEXT_FEEDBACK') && !messages.includes('SIDE_QUESTION_FIXTURE'))
+      teamResult = 'First context answer'
+    } else if (messages.includes('SIDE_QUESTION_FIXTURE')) {
       assert(!chat && !messages.includes('TEST_CONTEXT_FEEDBACK'))
       teamResult = 'Side question isolated'
     } else if (coordinator && messages.includes('TEST_AFTER_SIDE')) {
-      assert(!messages.includes('Side question isolated'))
+      assert(!messages.includes('Side question isolated') && !messages.includes('SIDE_CONTEXT_'))
       teamResult = 'Side history isolated'
     } else if (coordinator && messages.includes('TEST_CONTEXT_FEEDBACK')) {
       teamResult = 'Context feedback received'

@@ -2812,7 +2812,14 @@ export function registerCoBot(ctx: Host, memory: ProjectMemory, experiments: Exp
       check(enabled() && memory.permits())
       if ((args.action === 'setSkills' || args.action === 'renameMain') && args.room === 'cobot' && sessionId)
         check((ctx.agents.get(sessionId) as Live | undefined)?.status !== 'running', 'conflict')
-      const result = await crew.call(args, signal)
+      const result = await crew.call(args, signal, () => {
+        const agent = sessionId && ctx.agents.get(sessionId)
+        check(agent && trusted(agent) && id() === sessionId, 'unavailable')
+        const end = agent.session.seq ?? agent.session.snapshotEvents().length
+        return history(agent.session, [...projectsApi.roots(), ...apps.origins()])
+          .read(Math.max(0, end - 256), end, 0, true)
+          .filter(m => m.role === 'user' || m.role === 'assistant').map(m => [m.role, m.text])
+      })
       if (args.action === 'setSkills') {
         memory.skills?.changed?.()
         stream.notify()

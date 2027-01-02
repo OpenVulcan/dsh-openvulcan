@@ -434,26 +434,56 @@ export function createCrew({ ctx, visitSession, visitSkills, React, h, t, date, 
     const done = plan && plan.active === plan.stages.length
     const [note, setNote] = useState('')
     const [message, choose] = useState('')
+    const [owners, assign] = useState([])
+    const [reviewer, review] = useState('')
+    const [planner, planWith] = useState('')
+    const members = data.bots.filter(b => room.members.includes(b.id))
+    const stages = note.split(/\r?\n/).filter(s => s.trim()).slice(0,12)
+    const select = (value, change, label, options = members) => h('select', { value, 'aria-label':label,
+      onChange:e => change(e.target.value) }, h('option',{ value:'' },label),
+      options.map(b => h('option',{key:b.id,value:b.id},b.name)))
     const { busy, error, run } = useAction('cobot')
-    const submit = (decision, key) => h('button', { type: 'button', 'data-decision': decision, disabled: busy || !note.trim() || (decision === 'accept' && !message),
+    const submit = (decision, key) => h('button', { type: 'button', 'data-decision': decision, disabled: busy || !note.trim() || (decision === 'accept' && !message) ||
+      (decision === 'plan' && owners.slice(0,stages.length).some(Boolean) && stages.some((_,i) => !owners[i])),
       onClick: () => run(async () => {
-        await request('stage', { room: room.id, revision: plan?.revision || 0, decision, note, message: Number(message) })
+        await request('stage', { room: room.id, revision: plan?.revision || 0, decision, note, message: Number(message),
+          ...(decision === 'plan' && owners.slice(0,stages.length).some(Boolean) &&
+            { owners: stages.map((_,i) => owners[i]), reviewer: reviewer || undefined }) })
+        assign([]); review('')
         setNote(''); choose('')
       }) }, t('work.' + key))
     return h('details', { className: 'ov-bot-work', 'data-memory': 'crew-stages' },
       h('summary', null, t('work.stages'), plan && ' · ' + plan.active + '/' + plan.stages.length),
       plan && h('ol', null, plan.stages.map((s, i) => h('li', { key: i, 'aria-current': i === plan.active ? 'step' : undefined },
+        members.find(b => b.id === plan.owners?.[i])?.name, plan.owners && ' · ',
         i < plan.active ? '✓ ' + s : i === plan.active ? h('strong', null, s) : s))),
-      plan?.reviews.map((row, i) => h('small', { key: i }, row.stage + 1, ' · ', t('work.' + row.action),
+      !data.readOnly && !done && plan?.owners && (room.advancing || busy
+        ? h('button', { type:'button', onClick:() => request('pauseStages',{room:room.id}).catch(() => {}) }, t('work.pause'))
+        : h('div',null, [false, ...(plan.reviewer ? [true] : [])].map(automatic => h('button', {
+          key:String(automatic), type:'button', disabled:data.running,
+          onClick:() => run(() => request('advanceStages',{ room:room.id, revision:plan.revision, automatic }))
+        }, t(automatic ? 'work.autoStages' : 'work.assignStage'))))),
+      plan?.reviews.map((row, i) => h('small', { key: i }, row.reviewer && (members.find(b => b.id === row.reviewer)?.name || t('work.autoReview')) + ' · ', row.stage + 1, ' · ', t('work.' + row.action),
         row.message && ' #' + row.message, ' · ', row.note)),
       !data.readOnly && h('fieldset', { disabled: data.running || busy },
         h('textarea', { value: note, rows: 3, maxLength: !plan || done ? 3000 : 320,
           placeholder: t(!plan || done ? 'work.requirements' : 'work.feedback'),
           'aria-label': t('work.stages'), onChange: e => setNote(e.target.value) }),
-        !plan || done ? submit('plan','plan') : h(React.Fragment, null,
+        !plan || done ? h(React.Fragment, null,
+          select(planner, planWith, t('work.planner')),
+          planner && h('button', { type:'button', disabled:!note.trim(), onClick:() => run(async () => {
+            const draft = await request('draftStages',{room:room.id, note, planner})
+            setNote(draft.note); assign(draft.owners); review('')
+          }) }, t('work.draftStages')),
+          stages.length > 0 && h('small',null,t('work.sequence')),
+          stages.map((s,i) => h('label',{key:i}, (i+1) + ' · ' + s.slice(0,28),
+            select(owners[i] || '', id => { const next = [...owners]; next[i]=id; assign(next); review('') }, t('work.owner')))),
+          stages.length > 0 && stages.every((_,i) => owners[i]) &&
+            select(reviewer, review, t('work.reviewer'),members.filter(b => !owners.includes(b.id))),
+          submit('plan','plan')) : h(React.Fragment, null,
           h('select', { value: message, 'aria-label': t('work.evidence'), onChange: e => choose(e.target.value) },
             h('option', { value: '' }, t('work.evidence')),
-            data.messages.filter(m => m.id > plan.after && room.members.includes(m.sender) && m.text)
+            data.messages.filter(m => m.id > plan.after && room.members.includes(m.sender) && m.text && (!room.members.includes(plan.owners?.[plan.active]) || m.sender === plan.owners[plan.active]))
               .map(m => h('option', { key: m.id, value: m.id }, '#' + m.id + ' ' + m.text.slice(0, 42)))),
           h('div', null, submit('accept','accept'), submit('rework','rework'), submit('revise','revise')))),
       h(Problem, { error }))
@@ -1008,13 +1038,14 @@ export function createCrew({ ctx, visitSession, visitSkills, React, h, t, date, 
       picker.close()
       const images = draft.images.map(img => img.src)
       clearError()
-      if (/^\/side(?:\s|$)/i.test(text.trim())) {
-        const question = text.trim().slice(5).trim()
+      if (/^\/side\+?(?:\s|$)/i.test(text.trim())) {
+        const contextual = /^\/side\+/i.test(text.trim())
+        const question = text.trim().slice(contextual ? 6 : 5).trim()
         if (!question || files.length || images.length || group || target) {
           showSide({ room: room.id, text: t('crew.sideHint') })
           return false
         }
-        return submission.side(question, showSide)
+        return submission.side(question, showSide, contextual, side?.thread)
       }
       if (await submission.submit({ op: 'crew', action: 'send', text, ...(target && { taskId: target.id }),
         ...(announceOnly && { announceOnly }),
@@ -1041,7 +1072,7 @@ export function createCrew({ ctx, visitSession, visitSkills, React, h, t, date, 
     return h(React.Fragment, null,
       side?.room === room.id && h('aside', { className: 'ov-bot-side-answer', role: 'status' },
         h('button', { type: 'button', onClick: () => showSide(null), 'aria-label': t('close') }, '×'),
-        h('strong', null, t('crew.sideAnswer')), h('div', null, side.text)),
+        h('strong', null, t(side.thread ? 'work.followSide' : 'crew.sideAnswer')), h('div', null, side.text)),
       issue && h('p', { role: 'alert' }, issue, !!data.retryId && !media.error && !data.readOnly &&
         h('button', { type: 'button', className: 'ov-bot-crew-link', disabled: disabled || data.running, onClick: retry,
           'data-memory': 'crew-retry' }, label(group ? 'retryGroup' : 'retry'))),

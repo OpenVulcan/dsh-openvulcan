@@ -384,3 +384,87 @@ test('the owner gateway only sends standalone questions and rejects private prof
   f.store.saveBot({id:f.bot.id,privateBot:true})
   await assert.rejects(toggle('start'))
 })
+
+test('group stages execute in order, require an independent verdict, and stop for rework',async t=>{
+  const calls=[]
+  const f=fixture(t, async req=>{
+    calls.push(req.input)
+    assert.deepEqual(Object.keys(req.tools ?? {}),[])
+    if (req.input.requirement) return {text: JSON.stringify({accept:req.input.requirement==='first',reason:'evidence'})}
+    return {text:'answer'}
+  })
+  const peer=f.store.saveBot({name:'Reviewer'})
+  const group=f.store.saveGroup({name:'Group',members:[f.bot.id,peer.id]})
+  const call=opts=>f.crew.call({room:group.id,...opts},new AbortController().signal)
+  const plan={action:'stage',decision:'plan',revision:0,note:'first\nsecond\nthird',owners:Array(3).fill(f.bot.id)}
+  await assert.rejects(call({...plan,reviewer:f.bot.id}),/invalid_input/)
+  await call({...plan,reviewer:peer.id})
+  await call({action:'advanceStages',automatic:true,revision:1})
+  const saved=f.state.get('crewStages:'+group.id)
+  assert.equal(saved.active,1)
+  assert.deepEqual(saved.reviews.map(r=>r.action),['accept','rework'])
+  assert(saved.reviews.every(r=>r.reviewer === peer.id))
+  assert.equal(calls.length,4)
+  assert.equal(f.store.messages(group.id,10).length,4)
+  await assert.rejects(call({action:'advanceStages',revision:1}),/conflict/)
+})
+
+test('side context is opt-in, scoped and reset by a changed transcript',async t=>{
+  const calls=[]
+  const f=fixture(t,async req=>{calls.push(req); return {text:'OK'}})
+  const room=f.bot.id
+  f.store.append(room,'user','visible')
+  f.store.append(room,room,'restricted',undefined,['hidden-path'])
+  const ask=(contextual,thread)=>f.crew.call({room,action:'side',text:'why',contextual,thread},new AbortController().signal)
+  await ask(false)
+  assert.equal(calls.at(-1).input.context,undefined)
+  const first=await ask(true)
+  assert.deepEqual(calls.at(-1).input.context,[['user','visible']])
+  assert.equal(calls.at(-1).tools,undefined)
+  const second=await ask(true,first.thread)
+  assert.equal(calls.at(-1).input.pairs.length,1)
+  f.store.append(room,'user','new')
+  await ask(true,second.thread)
+  assert.deepEqual(calls.at(-1).input.pairs,[])
+  assert.equal(f.store.messages(room,10).length,3)
+})
+
+test('a model plan remains an editable draft, with no execution and no foreign owner',async t=>{
+  let owner
+  const f=fixture(t,async req=>{
+    assert.equal(req.tools,undefined)
+    assert.equal(req.input.objective,'objective')
+    return {text:JSON.stringify([{requirement:'write',owner}])}
+  })
+  const peer=f.store.saveBot({name:'Reviewer'})
+  const group=f.store.saveGroup({name:'Group',members:[f.bot.id,peer.id]})
+  const draft=()=>f.crew.call({room:group.id,action:'draftStages',planner:f.bot.id,note:'objective'},new AbortController().signal)
+  owner='not-a-member'
+  await assert.rejects(draft(),/invalid_input/)
+  owner=peer.id
+  assert.deepEqual(await draft(),{note:'write',owners:[owner]})
+  assert(!f.state.get('crewStages:'+group.id))
+  assert.equal(f.store.messages(group.id,10).length,0)
+})
+
+test('pausing an automatic review discards even a late acceptance without launching another stage',async t=>{
+  const pending=Promise.withResolvers(), release=Promise.withResolvers()
+  const f=fixture(t,async req=>{
+    if(!req.input.requirement) return {text:'delivered'}
+    pending.resolve()
+    await release.promise
+    return {text:JSON.stringify({accept:true,reason:'late'})}
+  })
+  const peer=f.store.saveBot({name:'Reviewer'})
+  const group=f.store.saveGroup({name:'Group',members:[f.bot.id,peer.id]})
+  const call=opts=>f.crew.call({room:group.id,...opts},new AbortController().signal)
+  await call({action:'stage',decision:'plan',revision:0,note:'first\nsecond',owners:[f.bot.id,f.bot.id],reviewer:peer.id})
+  const running=call({action:'advanceStages',revision:1,automatic:true})
+  await Promise.race([pending.promise,running])
+  await assert.rejects(call({action:'advanceStages',revision:1,automatic:true}),/conflict/)
+  await call({action:'pauseStages'})
+  release.resolve()
+  await assert.rejects(running)
+  assert.equal(f.state.get('crewStages:'+group.id).active,0)
+  assert.equal(f.store.messages(group.id,10).length,2)
+})

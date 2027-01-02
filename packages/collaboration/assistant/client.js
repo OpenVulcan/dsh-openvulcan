@@ -252,9 +252,9 @@ export function installAssistant(ctx, logo, picker, deliver = () => {}, workflow
       return {
         ...state,
         write: draft => drafts.write(room, draft),
-        side: (question, reply) => drafts.send(room, state.draft, async () => {
-          const result = await call('cobot', { op: 'crew', action: 'side', room, text: question })
-          reply({ room, text: result.text })
+        side: (question, reply, contextual, thread) => drafts.send(room, state.draft, async () => {
+          const result = await call('cobot', { op: 'crew', action: 'side', room, text: question, contextual, thread })
+          reply({ room, text: result.text, thread:result.thread })
         }).finally(refresh),
         submit: body => drafts.send(room, state.draft, requestId =>
           call('cobot', { ...body, room, requestId })).finally(refresh),

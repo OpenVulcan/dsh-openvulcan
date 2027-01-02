@@ -5,8 +5,8 @@ import type { State } from './state.ts'
 import type { CrewGroup } from './cobot-crew-store.ts'
 
 type Args = Record<string, unknown>
-type Review = { stage: number; at: number; action: 'accept' | 'rework' | 'revise'; note: string; message?: number }
-type Plan = { revision: number; stages: string[]; active: number; after: number; reviews: Review[] }
+type Review = { reviewer?: string; stage: number; at: number; action: 'accept' | 'rework' | 'revise'; note: string; message?: number }
+type Plan = { owners?: string[]; reviewer?: string; revision: number; stages: string[]; active: number; after: number; reviews: Review[] }
 const planKey = (id: string) => 'crewStages:' + id
 export function planOf(state: State, id: string) {
   return state.get<Plan | undefined>(planKey(id), undefined)
@@ -17,13 +17,26 @@ export function stageBrief(state: State, id: string) {
   if (!plan) return
   const { active, stages, reviews } = plan
   const last = reviews.at(-1)
-  return { current: stages[active], accepted: active, total: stages.length,
+  return { owner: plan.owners?.[active], current: stages[active], accepted: active, total: stages.length,
     repair: last?.action === 'rework' ? last.note : undefined }
 }
 
-// Stage transitions are explicit owner decisions bound to a reply in the same group.
+export function stageDraft(raw: unknown, group: CrewGroup) {
+  const draft = JSON.parse(field(raw, 8000))
+  check(Array.isArray(draft) && draft.length > 0 && draft.length <= 12, 'invalid_input')
+  const stages = draft.map(row => {
+    const text = field(row?.requirement, 320)
+    check(!/[\r\n]/.test(text) && redact(text) === text && group.members.includes(row.owner), 'invalid_input')
+    return { text, owner: row.owner as string }
+  })
+  const note = stages.map(row => row.text).join('\n')
+  check(note.length <= 3000, 'invalid_input')
+  return { note, owners: stages.map(row => row.owner) }
+}
+
+// Bind manual and automatic reviews to the same group and plan revision.
 // 阶段只由用户验收，证据必须属于本群本阶段，返工后不得重复使用旧回复。
-export function reviewStage(state: State, group: CrewGroup, args: Args): Plan {
+export function reviewStage(state: State, group: CrewGroup, args: Args, reviewer?: string): Plan {
   return state.write(() => {
     const { id } = group
     const prior = planOf(state, id)
@@ -36,23 +49,37 @@ export function reviewStage(state: State, group: CrewGroup, args: Args): Plan {
       check(!prior || prior.active === prior.stages.length, 'conflict')
       const stages = field(args.note, 3000).split(/\r?\n/).map(s => s.trim()).filter(Boolean)
       check(stages.length <= 12 && stages.every(s => s.length <= 320 && s === redact(s)), 'invalid_input')
-      next = { revision, stages, active: 0, reviews: [], after }
+      const { owners, reviewer } = args
+      if (owners !== undefined) {
+        check(Array.isArray(owners) && owners.length === stages.length &&
+          owners.every(id => typeof id === 'string' && group.members.includes(id)), 'invalid_input')
+        if (reviewer !== undefined) check(typeof reviewer === 'string' && group.members.includes(reviewer) &&
+          !owners.includes(reviewer), 'invalid_input')
+      }
+      next = { revision, stages, active: 0, reviews: [], after,
+        ...(owners && { owners, reviewer: reviewer as string | undefined }) }
     } else {
       check(prior && prior.active < prior.stages.length, 'conflict')
       check(decision === 'accept' || decision === 'rework' || decision === 'revise', 'invalid_input')
       const note = field(args.note, 320)
       check(redact(note) === note, 'invalid_input')
       const review: Review = { stage: prior.active, at: Date.now(), action: decision, note }
+      if (reviewer) {
+        check(reviewer === prior.reviewer && group.members.includes(reviewer) && reviewer !== prior.owners?.[prior.active], 'conflict')
+        review.reviewer = reviewer
+      }
       if (decision === 'accept') {
         const message = args.message
         check(typeof message === 'number' && Number.isSafeInteger(message) && message > prior.after, 'conflict')
         const row = state.db.prepare('SELECT sender FROM ovbot_crew_messages WHERE room=? AND id=? AND length(text)>0').get(id, message)
         check(row && group.members.includes(String(row.sender)), 'conflict')
+        const owner = prior.owners?.[prior.active]
+        check(!owner || !group.members.includes(owner) || owner === row.sender, 'conflict')
         review.message = message
       }
       const stages = [...prior.stages]
       if (decision === 'revise') stages[prior.active] = note
-      next = { revision, stages, active: prior.active + Number(decision === 'accept'), after,
+      next = { ...prior, revision, stages, active: prior.active + Number(decision === 'accept'), after,
         reviews: [...prior.reviews, review].slice(-100) }
     }
     state.set(planKey(id), next)
