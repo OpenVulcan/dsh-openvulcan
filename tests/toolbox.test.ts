@@ -60,6 +60,17 @@ async function harness(t: TestContext, policy: 'ask' | 'never' = 'ask') {
   return { ctx, agent, catalog, state, events, offsets, execute, invalidate, extension, permission, primary, register }
 }
 
+test('skill discovery discards withdrawn tools while a provider is still loading', async t => {
+  const { primary, extension, catalog } = await harness(t)
+  let finish!: (ok: boolean) => void
+  const available = new Promise<boolean>(resolve => { finish = resolve })
+  extension.available = () => available
+  const loading = catalog()
+  await primary.dispose()
+  finish(true)
+  assert.deepEqual(await loading, [])
+})
+
 test('one generic tool, strict root, nested parameters, read-only help and approval per run', async t => {
   const { ctx, state, events, offsets, execute } = await harness(t)
   assert.deepEqual(ctx.tools.getAll().map(item => item.name), [name])

@@ -114,6 +114,7 @@ export function installToolbox(ctx: Context) {
         name: provider,
         async list({ signal, scope }: SkillViewOptions) {
           const candidates: SkillCandidate[] = []
+          const version = revision
           let complete = true
           for (const tool of extensions.values()) {
             if (!tool.skill || !callAllowed(child, scope, tool.name)) continue
@@ -127,13 +128,18 @@ export function installToolbox(ctx: Context) {
               rank: BUNDLED_SKILL_RANK, locator: tool.name, invocation: { modelInvocable: true, userInvocable: true },
             })
           }
-          return { candidates, complete }
+          signal?.throwIfAborted()
+          control.signal.throwIfAborted()
+          if (version !== revision) return { candidates: [], complete: false }
+          return { candidates: candidates.filter(item => callAllowed(child, scope, String(item.locator))), complete }
         },
         async get(candidate, { signal, scope }: SkillViewOptions) {
+          const version = revision
           const tool = typeof candidate.locator === 'string' ? extensions.get(candidate.locator) : undefined
           if (!tool?.skill || !callAllowed(child, scope, tool.name) || tool.skill.name !== candidate.name || !await tool.available()) return undefined
           signal?.throwIfAborted()
           control.signal.throwIfAborted()
+          if (version !== revision || !callAllowed(child, scope, tool.name)) return undefined
           return { ...tool.skill, invocation: candidate.invocation, source: candidate.source, provider }
         },
       }
@@ -176,7 +182,9 @@ export function installToolbox(ctx: Context) {
         if (!callAllowed(child, exec.agent, input.name)) throw new Error(unavailable)
         exec.signal.throwIfAborted()
         if (input.type === 'help') {
-          if (!await input.tool.available()) throw new Error(unavailable)
+          const version = revision
+          if (!await input.tool.available() || version !== revision || !callAllowed(child, exec.agent, input.name)) throw new Error(unavailable)
+          exec.signal.throwIfAborted()
           const policy = !writable(child, exec) ? 'unavailable' : fullAccess(child, exec) ? 'full-access' : 'approval-required'
           return input.tool.help(input.params, policy, exec)
         }
@@ -225,14 +233,15 @@ export function installToolbox(ctx: Context) {
     })
   }
   async function catalog() {
-    const rows = await Promise.all([...extensions.values()].map(async tool => {
+    const tools = [...extensions.values()]
+    const rows = await Promise.all(tools.map(async tool => {
       try {
         const actions = await tool.actions?.()
         if (actions) return [...new Set(actions)].map(action => ({id: tool.name + '/' + action, name: tool.name}))
         return await tool.available() ? [{id: tool.name, name: tool.name}] : []
       } catch { return [] }
     }))
-    return rows.flat()
+    return rows.flatMap((items, i) => extensions.get(tools[i]!.name) === tools[i] ? items : [])
   }
   return { register, invalidate, catalog, has: (name: string) => extensions.has(name) }
 }
