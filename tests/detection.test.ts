@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { setImmediate } from 'node:timers/promises'
+import { setImmediate, setTimeout as sleep } from 'node:timers/promises'
 import { detectionEntries, routesFor, testModel } from '../packages/detection/client.ts'
 import { detectionDirectory } from '../packages/detection/directory.ts'
 import { section } from '../packages/core/catalog.ts'
@@ -70,6 +70,22 @@ test('detection opens with host models and shares a pending or ready directory a
   store.refresh()
   await setImmediate()
   assert.equal(first(), 'remote-2')
+  assert.equal(reads.status, 3)
+})
+
+test('explicit detection refresh consumes the scheduled read even when accounts are offline', async t => {
+  const { store, hooks, reads, events } = directoryFixture()
+  t.after(store.attach())
+  hooks.status = async () => { throw new Error('offline') }
+  const leave = store.subscribe(() => {})
+  await setImmediate()
+  store.refresh()
+  await sleep(120)
+  assert.equal(reads.status, 2)
+  events.get('llm/models-updated')!()
+  leave()
+  store.subscribe(() => {})
+  await sleep(120)
   assert.equal(reads.status, 3)
 })
 

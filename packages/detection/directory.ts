@@ -31,6 +31,8 @@ export function detectionDirectory(remote: ModelRemote, accounts: () => Promise<
   }
   function load() {
     if (active || !dirty || !listeners.size) return
+    clearTimeout(timer)
+    timer = undefined
     active = true
     dirty = false
     const token = ++revision
@@ -49,8 +51,10 @@ export function detectionDirectory(remote: ModelRemote, accounts: () => Promise<
     }
     publish({ entries: state.entries, started: performance.now(), waiting: directoryTasks })
     timeout = setTimeout(() => {
-      finish({ waiting: state.waiting, error: 'timedOut' })
+      if (revision !== token) return
       revision++
+      active = false
+      publish({ waiting: state.waiting, error: 'timedOut' })
     }, 30_000)
     void Promise.all([
       task('loadCatalog', async () => {
@@ -85,8 +89,8 @@ export function detectionDirectory(remote: ModelRemote, accounts: () => Promise<
     clearTimeout(timer)
     clearTimeout(timeout)
     if (listeners.size) {
-      publish({ entries: state.entries, started: performance.now(), waiting: directoryTasks })
       timer = setTimeout(load, 80)
+      publish({ entries: state.entries, started: performance.now(), waiting: directoryTasks })
     } else state = { waiting: directoryTasks }
   }
   return {
