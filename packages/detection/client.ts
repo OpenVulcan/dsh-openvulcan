@@ -1,13 +1,13 @@
 import type { Directory } from '../harness/directory.ts'
 import type { Brand } from '../model-manager/brands.ts'
 import { savedLevel } from '../model-manager/levels.ts'
-import { detectionPath, defaults, validPreferences, type Preferences, type Progress, type Target } from './contracts.ts'
+import { detectionPath, defaults, validPreferences, type Preferences, type Progress, type Round, type Target } from './contracts.ts'
 import type { DetectionText } from './locales.ts'
 
 export interface Route {
   account: string
   label: string
-  targets: (Target & { name: string })[]
+  targets: (Target & { name: string; vision?: boolean })[]
 }
 export interface Entry { id: string; name: string; routes: Route[] }
 
@@ -19,7 +19,7 @@ export function detectionEntries(brands: Brand[], original: string, levels?: Rea
         if (!row.available || row.accountEnabled === false || row.serviceHidden || !row.visible ||
             row.inputModalities && !row.inputModalities.includes('text')) return []
         const provider = row.routeProvider ?? group.id
-        return [{ provider, model: row.id, name: row.name,
+        return [{ provider, model: row.id, name: row.name, ...(row.inputModalities?.includes('image') && { vision: true }),
           effort: savedLevel({ provider, model: row.id }, row.reasoning, levels, host) }]
       })
       return targets.length ? [{ account: group.id, label: label || original, targets }] : []
@@ -47,6 +47,9 @@ export class DetectionLink {
 }
 
 export const preferenceKey = 'openvulcan.detection.preferences'
+export async function detectionInputs() {
+  return new Map<string, readonly string[]>(await send({ action: 'inputs' }))
+}
 export async function referenceBytes(): Promise<number | undefined> {
   const { bytes } = await send({ action: 'cache' })
   if (Number.isSafeInteger(bytes) && bytes >= 0) return bytes
@@ -54,7 +57,7 @@ export async function referenceBytes(): Promise<number | undefined> {
 export function preferences(): Preferences {
   try {
     const stored = JSON.parse(localStorage.getItem(preferenceKey) ?? 'null')
-    if (validPreferences(stored)) return { count: stored.count, parallel: stored.parallel ?? defaults.parallel, timeout: stored.timeout, source: stored.source }
+    if (validPreferences(stored)) return { mode: stored.mode ?? 'text', count: stored.count, parallel: stored.parallel ?? defaults.parallel, timeout: stored.timeout, source: stored.source }
   } catch { /* Device storage is optional. */ }
   return defaults
 }
@@ -91,9 +94,16 @@ export async function testModel({ provider, model, effort }: Target, settings: P
     cancel()
     const snapshot = await stopping ?? latest
     if (snapshot.phase === 'done') return snapshot
-    const samples = snapshot.samples?.map(s => s.elapsedMs != null ? s :
-      { ...s, state: s.state === 'pending' ? 'skipped' as const : 'cancelled' as const })
-    return { ...snapshot, samples, phase: 'done', error: 'cancelled' }
+    const stopped = (round: Round): Round => {
+      if (round.phase === 'done' || round.phase === 'skipped') return round
+      if (round.phase === 'pending') return { ...round, phase: 'skipped' }
+      const samples = round.samples?.map(s => s.elapsedMs != null ? s :
+        { ...s, state: s.state === 'pending' ? 'skipped' as const : 'cancelled' as const })
+      return { ...round, samples, phase: 'done', error: 'cancelled' }
+    }
+    const pair = snapshot.comparison
+    return { ...snapshot, ...stopped(snapshot),
+      comparison: pair && { text: stopped(pair.text), image: stopped(pair.image) } }
   } finally {
     signal.removeEventListener('abort', cancel)
     cancel()

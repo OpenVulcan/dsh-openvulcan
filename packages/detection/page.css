@@ -55,12 +55,21 @@
   .ov-fp-models small { display: block; }
   .ov-fp-models label:hover, .ov-fp-tags span { background: var(--fp-hover); }
   .ov-fp-models label:has(:checked) { background: color-mix(in srgb, var(--fp-accent) 9%, transparent); }
+  .ov-fp-models label:has(:disabled) { color: var(--fp-muted); cursor: not-allowed; }
+  .ov-fp-models input:disabled { cursor: not-allowed; }
   input[type=checkbox] { appearance: auto; width: 15px; height: 15px; flex: none; accent-color: var(--fp-accent); }
   .ov-fp-tags { display: flex; gap: 5px; flex-wrap: wrap; }
   .ov-fp-tags span { padding: 3px 7px; border-radius: var(--fp-radius); }
   .ov-fp-warning { border-inline-start: 2px solid var(--vk-ember, var(--fp-accent)); padding: 6px 10px;
     color: var(--fp-muted); background: var(--fp-hover); }
   .ov-fp-result { gap: 10px; padding: 14px; font-variant-numeric: tabular-nums; }
+  .ov-fp-pair { display: grid; gap: 8px; min-width: 0; }
+  .ov-fp-pair > div { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 525px), 1fr)); align-items: start; }
+  .ov-fp-pair .ov-fp-result { padding: 10px; }
+  .ov-fp-pair :is(th, td) { padding-inline: 4px; }
+  .ov-fp-pair progress { min-width: 36px; }
+  .ov-fp-pair .ov-fp-count { gap: 4px; }
+  .ov-fp-pair > header span { color: var(--fp-muted); font-size: var(--ov-ui-caption); }
   .ov-fp-result > header span, .ov-fp-run span, .ov-fp-columns { font-size: var(--ov-ui-caption); color: var(--fp-muted); }
   .ov-fp-result p { color: var(--vk-ember, var(--dsw-alias-state-danger-primary)); }
   .ov-fp-run { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
@@ -128,6 +137,7 @@ dialog.ov-fp-dialog[open] {
   .ov-fp-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 16px 18px;
     overflow: auto; container-type: inline-size; }
   &[data-results] .ov-fp-content { gap: 10px; }
+  &[data-compare] { width: min(1220px, 96vw); }
   &[data-results] .ov-fp-content > small span { display: inline-block; margin-inline-start: 6px; }
 }
 html[data-ov-skin] .ov-fp { --fp-radius: var(--vk-radius, 0px); }

@@ -1,4 +1,19 @@
-import type { Sample, SampleUsage } from './contracts.ts'
+import type { Prediction, Sample, SampleUsage } from './contracts.ts'
+
+// Only compare calibrated rankings. A partial or replayed answer is not a model mismatch.
+// 只对比有置信度的完整排名，避免把样本缺失或重放误报为结果差异。
+export function compareRankings(text?: Prediction, image?: Prediction) {
+  const top = (p?: Prediction) => p?.decision === 'scored' && !p.replay && p.used === 3 && p.confidence != null
+    ? p.candidates[0]?.id : undefined
+  const a = top(text), b = top(image)
+  return !a || !b ? 'inconclusive' : a === b ? 'sameTop' : 'differentTop'
+}
+
+export function totalCost(samples: Sample[]) {
+  const rows = samples.filter(s => s.offsetMs != null)
+  if (!rows.length || rows.some(s => s.costUSD == null)) return
+  return rows.reduce((total, s) => total + s.costUSD!, 0)
+}
 
 const count = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0
 

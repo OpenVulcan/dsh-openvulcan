@@ -2,7 +2,7 @@ import { Worker } from 'node:worker_threads'
 import { stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import type { Answer, BankStage, Challenge, Preferences, Prediction } from './contracts.ts'
+import { needsImage, type Answer, type BankStage, type Challenge, type Preferences, type Prediction } from './contracts.ts'
 
 // Share the CLI's existing file (Dubias shared/cache-dir.ts). Only its size reaches the client.
 // 沿用 Dubias CLI 的缓存位置，客户端只能获知文件大小。
@@ -96,11 +96,11 @@ export class Fingerprints implements Engine {
     return this.parse(text).length
   }
 
-  async load({ count, source }: Preferences, signal: AbortSignal, report?: (stage: BankStage) => void) {
+  async load({ count, source, mode }: Preferences, signal: AbortSignal, report?: (stage: BankStage) => void) {
     // Use the exact parser that scores the sample, including runs split across stream chunks.
     // 进度与评分共用上游解析器，分块传输的数字按完整序列计数。
     this.parse ??= (await import(new URL('./dubias.mjs', this.file).href)).parseNumbers
-    return this.send<{ builtAt: string; questions: Challenge[] }>({ count, source }, signal, report)
+    return this.send<{ builtAt: string; questions: Challenge[] }>({ count, source, images: needsImage(mode) }, signal, report)
   }
   score(answers: Answer[], signal: AbortSignal) {
     return this.send<Prediction>({ answers }, signal)

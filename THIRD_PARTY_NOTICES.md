@@ -60,6 +60,10 @@ SOFTWARE.
 The optional model detection component uses the unmodified TypeScript and shared scoring code from
 [Dubias](https://github.com/Ikaleio/dubias), MIT, copyright (c) 2026 xqy2006.
 The bundled decoder is fzstd 0.1.1, MIT, copyright (c) 2020 Arjun Barrett.
+Image sampling uses Dubias's prompt renderer and its Noto Sans CJK SC subset (SIL OFL 1.1,
+copyright embedded in lib/prompt-font.otf, full license in lib/prompt-font-LICENSE.txt). It includes opentype.js 1.3.4
+(MIT, copyright (c) 2020 Frederik De Bleser, see lib/opentype-LICENSE.txt), which uses
+tiny-inflate by Devon Govett and the codepointat polyfill by Mathias Bynens.
 See lib/dubias.json for the source revision and lib/dubias-LICENSE.txt and lib/fzstd-LICENSE.txt
 for the full licenses. Reference data is downloaded separately from the SDK's official sources.
 

@@ -8,7 +8,7 @@ declare module '@deepseek-ai/cordis' {
 }
 
 export function detectionRecorder(ledger: UsageLedger, onFailure: () => void): DetectionRecorder {
-  return (id, time, { provider, model, effort }, sample) => {
+  return (id, time, { provider, model, effort }, sample, quote) => {
     const usage = sample.usage
     if (!usage || usage.totalTokens == null) return
     const { inputTokens: input, outputTokens: output, cacheReadTokens: read = 0, cacheWriteTokens: write = 0, totalTokens: total } = usage
@@ -20,6 +20,7 @@ export function detectionRecorder(ledger: UsageLedger, onFailure: () => void): D
     // 会话键是纯摘要。采样独立存放，不受会话重扫影响，也不保留轮询凭证。
     try {
       ledger.replace([{ key: 'detection:' + digest(id), revision: '1', records: [row] }])
+      sample.costUSD = quote?.(row)
     } catch { onFailure() }
   }
 }

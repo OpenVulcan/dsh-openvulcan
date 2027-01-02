@@ -5,6 +5,18 @@ import { modelKey } from '../core/catalog.ts'
 import { detailsPath, type ModelDetails } from './directory.ts'
 import type { SpeedOptions } from '../provider-chatgpt/contracts.ts'
 
+// RC.1 omits inputModalities from models.catalog. Query one live list per provider, never resolve each row.
+// 宿主浏览器目录省略了输入类型。按供应商取一次已公布列表，无需逐行查询模型详情。
+export async function listedInputs(llm: Pick<Context['llm'], 'listModels' | 'listProviders'>) {
+  const lists = await Promise.all(llm.listProviders().map(async provider => {
+    try {
+      const listed = await llm.listModels(provider.id)
+      return listed.flatMap(m => m.inputModalities?.length ? [[modelKey(provider, m), m.inputModalities] as const] : [])
+    } catch { return [] }
+  }))
+  return lists.flat()
+}
+
 export function installDetails(ctx: Context, library: Context['llm']['listModels'] = id => ctx.llm.listModels(id),
   speeds?: (id: string, model: string, signal: AbortSignal) => Promise<SpeedOptions | undefined> | undefined) {
   ctx.inject(['connection'], child => {
@@ -30,15 +42,7 @@ export function installDetails(ctx: Context, library: Context['llm']['listModels
           return Response.json(groups.flat(), { headers })
         }
         if (selection?.action === 'inputs') {
-          // RC.1 strips inputModalities from models.catalog. Read each live list once, without resolving each model.
-          // 宿主浏览器目录省略了输入类型。按供应商取一次已公布列表，无需逐行查询模型详情。
-          const lists = await Promise.all(ctx.llm.listProviders().map(async provider => {
-            try {
-              const listed = await ctx.llm.listModels(provider.id)
-              return listed.flatMap(m => m.inputModalities?.length ? [[modelKey(provider, m), m.inputModalities]] : [])
-            } catch { return [] }
-          }))
-          return Response.json(lists.flat(), { headers: { 'Cache-Control': 'no-store' } })
+          return Response.json(await listedInputs(ctx.llm), { headers: { 'Cache-Control': 'no-store' } })
         }
         if (typeof selection?.provider !== 'string' || typeof selection?.model !== 'string') {
           return new Response(null, { status: 400 })

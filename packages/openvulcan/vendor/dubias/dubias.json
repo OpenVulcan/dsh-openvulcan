@@ -4,6 +4,10 @@
   "files": {
     "dubias.mjs": "7b0f776f76bdfd6b7b836ce1e7b9e4f4a2402d8527410ab08c2e1bacad0c658c",
     "dubias-LICENSE.txt": "238afb57e498990742f84b9ce6167b4e256ac06104a9938ce953bc41c14bea51",
-    "fzstd-LICENSE.txt": "62249119bb7df6e54300f37a37145c26a6d4420410aac8881a119c5b427cf751"
+    "fzstd-LICENSE.txt": "62249119bb7df6e54300f37a37145c26a6d4420410aac8881a119c5b427cf751",
+    "dubias-image.mjs": "45cec409be3f30c7851636b6f3ccc07576a7dd22dbd83f584acdbaaa9ff3c83e",
+    "prompt-font.otf": "e3fe7c6c8d12341baf59c763686701de003c47e5fee97f18b1cb5531e3b5603b",
+    "prompt-font-LICENSE.txt": "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2",
+    "opentype-LICENSE.txt": "a5b87c9bc191e7f9c06b07bd7cbbed3ed846dfdb50e859484b2c245aa1ab2e61"
   }
 }

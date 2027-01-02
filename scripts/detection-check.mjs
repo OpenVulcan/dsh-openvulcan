@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+export const detectionProvider = {
+  displayName: 'Vision fixture', api: 'openai-completions', baseURL: 'https://vision-fixture.invalid/v1',
+  models: [
+    { id: 'gpt-4.1', name: 'Image fixture', input: ['text','image'], contextWindow: 131072, maxTokens: 8192 },
+    { id: 'text-only', name: 'Text fixture', input: ['text'], contextWindow: 131072, maxTokens: 8192 },
+  ],
+}
+
+export async function checkDetection({ page, home, button, modelButton, settings }) {
+  await button(page, 'Continue').click({ timeout: 35000 })
+  await modelButton(page).waitFor({ timeout: 35000 })
+  await settings(page)
+  const open = () => button(page, 'Model fingerprint detection').click()
+  const panel = page.locator('.ov-fp-panel')
+  const dialog = page.locator('dialog.ov-fp-dialog')
+  const calls = () => readFileSync(join(home, 'detection.jsonl'), 'utf8').trim().split('\n').map(s => JSON.parse(s).images)
+  await open()
+  const service = panel.getByLabel('Provider and service')
+  const option = service.locator('option').filter({ hasText: /Vision fixture/i }).first()
+  await option.waitFor({ state: 'attached' })
+  const id = await option.getAttribute('value')
+  await service.selectOption(id)
+  const mode = panel.getByLabel('Test mode')
+  assert.equal(await mode.inputValue(), 'text')
+  await mode.selectOption('compare')
+  assert(await panel.getByRole('checkbox', {name:/Text fixture/}).isDisabled())
+  await button(panel, 'Select all').click()
+  await button(panel, 'Test').click()
+  assert.match(await dialog.innerText(), /1 × 6 = 6/)
+  await button(dialog, 'Start test').click()
+  await dialog.locator('.ov-fp-run span').filter({hasText:'1/1'}).waitFor({timeout:90000})
+  assert.deepEqual(calls(), [0,0,0,1,1,1])
+  assert.equal(await dialog.locator('.ov-fp-pair tbody tr[data-state=done]').count(), 6)
+  assert.equal(await dialog.locator('.ov-fp-candidates').count(), 2)
+  assert.match(await dialog.locator('.ov-fp-overview').innerText(), /6\/6/)
+  assert.match(await dialog.locator('.ov-fp-overview').innerText(), /\$0\.\d+/)
+  await page.screenshot({ path: join(home, 'native-compare.png') })
+  await page.setViewportSize({width:800,height:700})
+  const boxes = await dialog.locator('.ov-fp-result').evaluateAll(rows => rows.map(el => el.getBoundingClientRect()))
+  assert(boxes[1].top >= boxes[0].bottom)
+  await page.setViewportSize({width:1260,height:800})
+  await dialog.locator('footer button').first().click()
+  await button(page, 'General').click()
+  await page.locator('[data-ov-choice="vulcan-light"]').click()
+  await page.locator('html[data-ov-skin="vulcan-light"]').waitFor()
+  await open()
+  await service.selectOption(id)
+  assert.equal(await mode.inputValue(), 'compare')
+  await mode.selectOption('image')
+  await panel.getByLabel('Sample').selectOption('1')
+  await panel.getByRole('checkbox', {name:/Image fixture/}).check()
+  await button(panel, 'Test').click()
+  assert.match(await dialog.innerText(), /1 × 1 = 1/)
+  await button(dialog, 'Start test').click()
+  await dialog.locator('tbody tr[data-state=done]').waitFor({timeout:35000})
+  assert.deepEqual(calls(), [0,0,0,1,1,1,1])
+  await page.screenshot({path:join(home, 'vulcan-image.png')})
+  await dialog.locator('footer button').first().click()
+  await button(page, 'Models').click()
+  await page.locator('[data-brand]').filter({ hasText: 'Vision fixture' }).click()
+  await button(page, 'Test · Text fixture').click()
+  assert.equal(await dialog.getByLabel('Test mode').inputValue(), 'image')
+  assert(await button(dialog, 'Start test').isDisabled())
+  await dialog.getByLabel('Test mode').selectOption('text')
+  assert(await button(dialog, 'Start test').isEnabled())
+  await button(dialog, 'Cancel').click()
+  await button(page, 'Test · Image fixture').click()
+  await dialog.getByLabel('Test mode').selectOption('compare')
+  assert(await button(dialog, 'Start test').isEnabled())
+  assert.match(await dialog.innerText(), /1 × 6 = 6/)
+  await button(dialog, 'Cancel').click()
+  assert.equal(calls().length, 7)
+  console.log('Verified text/image wire payloads, comparison, vision gating and saved preferences on both skins')
+}

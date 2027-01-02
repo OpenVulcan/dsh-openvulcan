@@ -176,3 +176,17 @@ export function estimate(sample: Sample, rule: Rule | undefined) {
     (sample.input * uncached + sample.output * output + sample.read * (read ?? 0) + sample.write * (write ?? 0)) / 1e6
   return { cost, tier:output === standard ? tier : { ...tier,rates:[uncached,output,read,write] as Rates }, band: rule.bands ? tiers !== rule.tiers : undefined }
 }
+
+// Share account, tier and time-band pricing between the model picker and settled receipts.
+// 选模参考价和已执行回执共用账号映射、服务档位及分时规则。
+export function quoteModel(service: (id: string) => string, pricing?: Pricing) {
+  const table = pricing && !pricing.invalidMatches ? indexPrices(pricing.prices) : undefined
+  return (sample: Sample) => {
+    if (!pricing || !table) return
+    const provider = service(sample.provider)
+    const rule = matchPrice(provider, sample.model, table, pricing.choices[priceKey(sample.provider, sample.model)])
+    const offer = rule && 'offers' in rule ? offerFor(rule, provider, sample) : undefined
+    const { cost } = estimate(sample, rule && 'tiers' in rule ? rule : offer)
+    if (cost !== undefined) return cost / (offer?.currency === 'CNY' ? defaultExchange : 1)
+  }
+}

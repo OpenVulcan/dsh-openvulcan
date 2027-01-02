@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { SettingsTabs } from '../settings/tabs.tsx'
 import { preferences, preferenceKey, referenceBytes, routesFor, testModel, type Entry, type Route } from './client.ts'
 import { directoryTasks, type DetectionDirectory, type DirectoryState } from './directory.ts'
-import { sources, timeouts, type Preferences, type Progress } from './contracts.ts'
+import { modes, needsImage, requestsPerModel, sources, timeouts, type Mode, type Preferences, type Progress } from './contracts.ts'
 import type { DetectionText } from './locales.ts'
 import { Results, type Item } from './results.tsx'
 import styles from './page.css'
@@ -10,7 +10,7 @@ import styles from './page.css'
 type Text = { t: DetectionText }
 export interface Selection { entry: Entry; models: string[]; account?: string }
 interface TestProps extends Text, Selection { initial?: Preferences; close(): void }
-const mode = (count: number) => count === 1 ? 'quick' : 'standard'
+const sampleSize = (count: number) => count === 1 ? 'quick' : 'standard'
 function label(r: Route, routes: Route[], t: DetectionText) {
   const name = r.label || t('original')
   return routes.some(x => r !== x && (x.label || t('original')) === name) ? name + ' · ' + r.account : name
@@ -25,10 +25,16 @@ function About({ t }: Text) {
 }
 
 function Options({ t, value, change }: Text & { value: Preferences; change(v: Preferences): void }) {
-  return <div className="ov-fp-fields">
-    <label>{t('mode')}<select value={value.count} onChange={e => change({ ...value, count: e.target.value === '1' ? 1 : 3 })}>
-      {[1, 3].map(n => <option key={n} value={n}>{t(mode(n))}</option>)}
+  return <><div className="ov-fp-fields">
+    <label>{t('mode')}<select value={value.mode ?? 'text'} onChange={e => {
+      const mode = e.target.value as Mode
+      change({ ...value, mode, count: mode === 'compare' ? 3 : value.count })
+    }}>
+      {modes.map(id => <option key={id} value={id}>{t(id)}</option>)}
     </select></label>
+    {value.mode !== 'compare' && <label>{t('sample')}<select value={value.count} onChange={e => change({ ...value, count: e.target.value === '1' ? 1 : 3 })}>
+      {[1, 3].map(n => <option key={n} value={n}>{t(sampleSize(n))}</option>)}
+    </select></label>}
     {value.count > 1 && <label>{t('scheduling')}<select value={value.parallel === false ? 'serial' : 'parallel'}
       onChange={e => change({ ...value, parallel: e.target.value === 'parallel' })}>
       <option value="parallel">{t('parallel')}</option><option value="serial">{t('serial')}</option>
@@ -40,6 +46,13 @@ function Options({ t, value, change }: Text & { value: Preferences; change(v: Pr
       {timeouts.map(n => <option key={n}>{n}</option>)}
     </select></label>
   </div>
+    {needsImage(value.mode) && <small>{value.mode === 'compare' && <>{t('paired')} </>}{t('imageNote')}</small>}
+  </>
+}
+
+function Requests({ t, models, prefs }: Text & { models: number; prefs: Preferences }) {
+  const count = requestsPerModel(prefs)
+  return <>{t('requests')} · {models} × {count} = {models * count}</>
 }
 
 export function TestDialog({ entry, models, account, initial, close, t }: TestProps) {
@@ -50,6 +63,8 @@ export function TestDialog({ entry, models, account, initial, close, t }: TestPr
   const route = routes.find(r => r.account === selected)
   const targets = route?.targets.filter(m => models.includes(m.model)) ?? []
   const [prefs, setPrefs] = useState(() => initial ?? preferences())
+  const blocked = needsImage(prefs.mode) ? targets.filter(m => !m.vision) : []
+  const enabled = !!route && targets.length > 0 && !blocked.length
   const [items, setItems] = useState<Item[]>([])
   const [running, setRunning] = useState(false)
   const [duration, setDuration] = useState(0)
@@ -61,7 +76,7 @@ export function TestDialog({ entry, models, account, initial, close, t }: TestPr
   }, [])
   const cancel = () => { active.current?.abort(); setCancelled(true) }
   async function run() {
-    if (!route || active.current || !targets.length) return
+    if (!enabled || active.current) return
     const controller = active.current = new AbortController()
     const { signal } = controller
     const started = performance.now()
@@ -83,7 +98,7 @@ export function TestDialog({ entry, models, account, initial, close, t }: TestPr
         try {
           const result = await testModel(target, prefs, signal, update)
           update(result)
-          if (result.error === 'busy' || result.error === 'dataFailed') break
+          if (result.error === 'busy' || result.error === 'dataFailed' || result.error === 'renderFailed') break
         } catch {
           update({ ...latest, phase: 'done', error: signal.aborted ? 'cancelled' : 'unavailable' })
           break
@@ -97,13 +112,15 @@ export function TestDialog({ entry, models, account, initial, close, t }: TestPr
     }
   }
   return <dialog ref={dialog} className="ov-fp ov-fp-dialog" data-results={items.length > 0 || undefined} aria-label={t('title')}
+    data-compare={prefs.mode === 'compare' && items.length > 0 || undefined}
     onCancel={event => { event.preventDefault(); if (running) cancel(); else close() }}>
     <style>{styles}</style>
     <header><strong>{items.length ? t('results') : t('confirm')}</strong>
       <button type="button" aria-label={t('close')} onClick={close}>×</button></header>
     <div className="ov-fp-content">
       {items.length > 0 ? <>
-        <div className="ov-fp-context"><strong>{entry.name}</strong> · {route && label(route, entry.routes, t)} · {t(mode(prefs.count))}
+        <div className="ov-fp-context"><strong>{entry.name}</strong> · {route && label(route, entry.routes, t)} · {t(prefs.mode ?? 'text')}
+          {prefs.mode === 'compare' ? <> · {t('paired')}</> : <> · {t(sampleSize(prefs.count))}</>}
           {prefs.count === 3 && <> · {t(prefs.parallel === false ? 'serial' : 'parallel')}</>}</div>
         <Results t={t} items={items} total={models.length} count={prefs.count}
           running={running} cancelled={cancelled} duration={duration} />
@@ -118,7 +135,8 @@ export function TestDialog({ entry, models, account, initial, close, t }: TestPr
         {!routes.length && <p role="alert">{t('missing')}</p>}
         <div className="ov-fp-tags">{models.map(id => <span key={id}>{id} {targets.find(m => m.model === id)?.effort}</span>)}</div>
         <Options t={t} value={prefs} change={setPrefs} />
-        <strong>{t('requests')} · {models.length} × {prefs.count} = {models.length * prefs.count}</strong>
+        {blocked.length ? <p role="alert" className="ov-fp-warning">{t('noVision')} {blocked.map(m => m.model).join(', ')}</p>
+          : <strong><Requests t={t} prefs={prefs} models={models.length} /></strong>}
         <p className="ov-fp-warning">{t('notice')}</p>
         <About t={t} />
       </>}
@@ -126,7 +144,7 @@ export function TestDialog({ entry, models, account, initial, close, t }: TestPr
     <footer>
       <button type="button" onClick={running ? cancel : close}>{t(running ? 'stop' : !items.length ? 'cancel' : 'close')}</button>
       {!running && (items.length ? <button type="button" onClick={() => setItems([])}>{t('again')}</button> :
-        <button type="button" className="ov-fp-primary" disabled={!route || !targets.length} onClick={() => void run()}>{t('start')}</button>)}
+        <button type="button" className="ov-fp-primary" disabled={!enabled} onClick={() => void run()}>{t('start')}</button>)}
     </footer>
   </dialog>
 }
@@ -171,7 +189,7 @@ function DetectionPanel({ t, state }: Text & { state: DirectoryState }) {
   const entry = entries.find(e => e.id === service) ?? (!service ? entries[0] : undefined)
   const route = entry?.routes.find(r => r.account === account) ?? (!account && entry?.routes.length === 1 ? entry.routes[0] : undefined)
   useEffect(() => setPicked([]), [entry?.id, route?.account])
-  const ids = route?.targets.map(m => m.model) ?? []
+  const ids = route?.targets.filter(m => !needsImage(prefs.mode) || m.vision).map(m => m.model) ?? []
   const chosen = ids.filter(id => picked.includes(id))
   return <div className="ov-fp ov-fp-panel">
     <style>{styles}</style>
@@ -180,6 +198,7 @@ function DetectionPanel({ t, state }: Text & { state: DirectoryState }) {
       <h3>{t('config')} <small>{t('custom')}</small></h3>
       <Options t={t} value={prefs} change={value => {
         setPrefs(value)
+        if (needsImage(value.mode)) setPicked(old => old.filter(id => route?.targets.some(m => m.model === id && m.vision)))
         try { localStorage.setItem(preferenceKey, JSON.stringify(value)); setTemporary(false) } catch { setTemporary(true) }
       }} />
       <div className="ov-fp-cache">
@@ -206,15 +225,15 @@ function DetectionPanel({ t, state }: Text & { state: DirectoryState }) {
         </div>
         {!entry ? <p>{t('empty')}</p> : !route ? <p>{t('choose')}</p> : <>
           <header><strong>{t('models')} · {chosen.length}/{ids.length}</strong>
-            <button type="button" onClick={() => setPicked(chosen.length === ids.length ? [] : ids)}>{t(chosen.length === ids.length ? 'clear' : 'all')}</button></header>
+            {!!ids.length && <button type="button" onClick={() => setPicked(chosen.length === ids.length ? [] : ids)}>{t(chosen.length === ids.length ? 'clear' : 'all')}</button>}</header>
           <div className="ov-fp-models">
             {route.targets.map(m => <label key={m.model} title={m.model}>
-              <input type="checkbox" checked={chosen.includes(m.model)} onChange={e => setPicked(e.target.checked ?
+              <input type="checkbox" disabled={!ids.includes(m.model)} checked={chosen.includes(m.model)} onChange={e => setPicked(e.target.checked ?
                 [...chosen, m.model] : chosen.filter(id => id !== m.model))} />
-              <span>{m.name}<small>{m.model}</small></span>
+              <span>{m.name}<small>{m.model}{!ids.includes(m.model) && <> · {t('noVision')}</>}</small></span>
             </label>)}
           </div>
-          <footer><small>{t('requests')} · {chosen.length} × {prefs.count} = {chosen.length * prefs.count}</small>
+          <footer><small><Requests t={t} prefs={prefs} models={chosen.length} /></small>
             <button type="button" className="ov-fp-primary" disabled={!chosen.length || !!waiting}
             onClick={() => setTest({ entry, account: route.account, models: chosen })}>{t(chosen.length > 1 ? 'batch' : 'test')}</button></footer>
         </>}

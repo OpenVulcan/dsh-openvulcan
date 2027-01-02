@@ -8,9 +8,9 @@ import type { ModelRemote } from '../packages/harness/providers.ts'
 import { detectionHandler, runDetection, type DetectionRecorder } from '../packages/detection/host.ts'
 import { detectionRecorder } from '../packages/usage/detection.ts'
 import { UsageLedger } from '../packages/usage/ledger.ts'
-import { defaults, type Answer, type Progress } from '../packages/detection/contracts.ts'
+import { defaults, requestsPerModel, samplesOf, validPreferences, type Answer, type Progress } from '../packages/detection/contracts.ts'
 import type { Engine } from '../packages/detection/engine.ts'
-import { sampleMetrics, usageSummary, reportedUsage } from '../packages/detection/metrics.ts'
+import { compareRankings, sampleMetrics, totalCost, usageSummary, reportedUsage } from '../packages/detection/metrics.ts'
 import type { Group } from '../packages/harness/directory.ts'
 
 const target = { provider: 'account-2', model: 'm', effort: 'high' }
@@ -34,7 +34,7 @@ function directoryFixture(partial = false) {
   const hooks = { status: async () => info }
   const store = detectionDirectory(remote, () => { reads.status++; return hooks.status() }, () => partial
     ? { ...catalog('local'), failures: [{ id: 'other', name: 'Other', message: 'offline' }] }
-    : catalog('local'))
+    : catalog('local'), async () => new Map([['p/local', ['text', 'image']]]))
   const first = () => store.snapshot().entries?.[0]?.routes[0]?.targets[0]?.model
   return { events, store, info, hooks, reads, first }
 }
@@ -55,6 +55,7 @@ test('detection opens with host models and shares a pending or ready directory a
   back()
   const warm = store.subscribe(() => {})
   assert.equal(first(), 'local')
+  assert.equal(store.snapshot().entries?.[0]?.routes[0]?.targets[0]?.vision, true)
   assert.deepEqual(reads, { catalog: 0, settings: 1, status: 1, profiles: 1 })
   warm()
   events.get('settings/document-updated')!('ui-settings-general')
@@ -151,14 +152,24 @@ test('detection resolves the selected service, common eligible accounts and the 
   assert.deepEqual(routesFor(entry, ['private']), [])
 })
 
-function fixture(noUsage = false) {
-  const log = { models: 0, loads: 0, prompts: [] as string[], scores: [] as Answer[][], disposed: false }
+function fixture(noUsage = false, vision = false) {
+  const log = { models: 0, loads: 0, prompts: [] as string[], scores: [] as Answer[][], disposed: false,
+    uploads: [] as string[], contents: [] as string[] }
   const hooks = { available: () => true, respond: async (_signal: AbortSignal) => 'private-numeric-answer' }
   const llm = {
+    attachments: {
+      async admitPromptContent(parts: { data: string; mediaType: string }[]) {
+        return parts.map(({ data, mediaType }, index) => {
+          assert.equal(mediaType, 'image/png')
+          log.uploads.push(data)
+          return { type: 'image', attachment: { id: 'attachment-' + index } }
+        })
+      },
+    },
     async listModels(provider: string) {
       log.models++
       assert.equal(provider, target.provider)
-      return hooks.available() ? [{ id: 'm', inputModalities: ['text'] }] : []
+      return hooks.available() ? [{ id: 'm', inputModalities: vision ? ['text', 'image'] : ['text'] }] : []
     },
     async prepareCall(config: object) {
       assert.deepEqual(config, { provider: target.provider, model: target.model, reasoningEffort: target.effort })
@@ -166,7 +177,9 @@ function fixture(noUsage = false) {
         assert.equal(input.messages.length, 1)
         assert.equal(input.messages[0]?.role, 'user')
         assert(!('tools' in input))
-        log.prompts.push(input.messages[0]!.content[0]!.text)
+        const { content } = input.messages[0]!
+        log.prompts.push(content.find(c => c.text)!.text)
+        log.contents.push(JSON.stringify(content))
         const response = await hooks.respond(input.signal)
         yield { type: 'text-delta', text: response }
         yield { type: 'usage', usage: noUsage ? { inputTokens: 0, outputTokens: 0 } :
@@ -180,7 +193,8 @@ function fixture(noUsage = false) {
     async load(settings) {
       log.loads++
       return { builtAt: '2026-01-01', questions: Array.from({ length: settings.count },
-        (_, n) => ({ prompt: 'q' + n, expected_count: 300 + n })) }
+        (_, n) => ({ prompt: 'q' + n, expected_count: 300 + n,
+          ...(vision && { image: { png: 'png-q' + n, text: 'see image' } }) })) }
     },
     async score(answers) {
       log.scores.push(answers)
@@ -192,6 +206,86 @@ function fixture(noUsage = false) {
   const run = (parallel = true) => runDetection(llm, engine, target, { ...defaults, parallel }, progress, new AbortController().signal)
   return { log, hooks, engine, llm, progress, run }
 }
+
+test('legacy preferences stay text-only, comparisons always budget two full groups', () => {
+  const { mode, ...legacy } = defaults
+  assert.equal(mode, 'text')
+  assert(validPreferences(legacy))
+  assert.equal(requestsPerModel(legacy), 3)
+  assert.equal(requestsPerModel({ ...defaults, mode: 'compare' }), 6)
+  assert.equal(requestsPerModel({ ...defaults, mode: 'image', count: 1 }), 1)
+})
+
+test('comparison reuses challenges, scores independently and meters six distinct requests', async t => {
+  const { log, progress, llm, engine } = fixture(false, true)
+  const ledger = new UsageLedger()
+  t.after(() => ledger.close())
+  const record = detectionRecorder(ledger, () => assert.fail('ledger'))
+  await runDetection(llm, engine, target, { ...defaults, mode: 'compare' }, progress, new AbortController().signal,
+    performance.now(), { id: 'probe', current: () => record, pricing: async () => row => row.total / 100 })
+  assert.equal(progress.error, undefined)
+  assert.equal(progress.completed, 6)
+  assert.equal(log.loads, 1)
+  assert.deepEqual(log.prompts, ['q0', 'q1', 'q2', 'see image', 'see image', 'see image'])
+  assert.deepEqual(log.uploads, log.prompts.slice(0, 3).map(q => 'png-' + q))
+  for (const [i, content] of log.contents.slice(3).entries()) {
+    assert(content.includes('attachment-' + i))
+    assert(!content.includes('q' + i))
+  }
+  assert.equal(log.scores.length, 2)
+  assert.deepEqual(log.scores[0], log.scores[1])
+  assert.equal(progress.comparison?.text.result?.used, 3)
+  assert.equal(progress.comparison?.image.result?.used, 3)
+  const samples = samplesOf(progress)
+  assert.equal(usageSummary(samples).total, 480)
+  assert.equal(totalCost(samples), 4.8)
+  assert.equal(totalCost([...samples, { state: 'failed', offsetMs: 1, expected: 300, received: 0 }]), undefined)
+  const rows = [...ledger.snapshot(new Map()).blocks.values()].flatMap(b => b.records)
+  assert.equal(rows.length, 6)
+  assert(!/q0|png-|attachment-|private-numeric-answer/.test(JSON.stringify({ rows, progress })))
+})
+
+test('a missing capability, failed renderer or incomplete attachment cannot trigger a text fallback', async () => {
+  for (const reason of ['unsupported', 'renderer', 'attachments', 'missing']) {
+    const { log, progress, llm, engine } = fixture(false, reason !== 'unsupported')
+    if (reason === 'renderer') engine.load = async (_p, _s, report) => { report?.('rendering'); throw new Error() }
+    if (reason === 'attachments') llm.attachments = { admitPromptContent: async () => [] }
+    if (reason === 'missing') delete llm.attachments
+    await runDetection(llm, engine, target, { ...defaults, mode: 'compare' }, progress, new AbortController().signal)
+    assert.equal(progress.error, reason === 'unsupported' ? 'noVision' : 'renderFailed')
+    assert.equal(log.prompts.length, 0)
+  }
+})
+
+test('a failed first group, cancellation or revoked availability prevents the second group', async () => {
+  for (const reason of ['failed', 'cancelled', 'unavailable']) {
+    const { log, hooks, progress, llm, engine } = fixture(false, true)
+    const controller = new AbortController()
+    if (reason === 'failed') hooks.respond = async () => { throw new Error() }
+    const score = engine.score
+    engine.score = async (answers, signal) => {
+      if (reason === 'cancelled') controller.abort()
+      if (reason === 'unavailable') hooks.available = () => false
+      return score(answers, signal)
+    }
+    await runDetection(llm, engine, target, { ...defaults, mode: 'compare' }, progress, controller.signal)
+    assert.equal(progress.error, reason)
+    assert.equal(log.prompts.length, 3)
+    assert(!progress.comparison?.image.samples)
+    if (reason === 'unavailable') assert(progress.comparison?.text.result)
+    else assert.equal(progress.comparison?.image.phase, 'skipped')
+  }
+})
+
+test('only calibrated, complete, non-replayed rankings can indicate different leaders', () => {
+  const ranked = (id: string) => ({ decision: 'scored' as const, confidence: 0.81, used: 3, replay: false,
+    candidates: [{ id, name: id, score: 4, probability: 0.81 }] })
+  assert.equal(compareRankings(ranked('a'), ranked('a')), 'sameTop')
+  assert.equal(compareRankings(ranked('a'), ranked('b')), 'differentTop')
+  for (const change of [{ used: 2 }, { replay: true }, { confidence: null }, { candidates: [] }]) {
+    assert.equal(compareRankings(ranked('a'), { ...ranked('b'), ...change }), 'inconclusive')
+  }
+})
 
 test('only generated prompts reach the exact adapter, only answers reach local scoring', async () => {
   const { log, progress, run } = fixture()
@@ -382,7 +476,8 @@ test('the detection route requires confirmation and supported options, isolates 
   }))
   assert.equal((await send(request, '0')).status, 403)
   assert.equal((await send({ ...request, confirmed: false })).status, 400)
-  for (const option of [{ source: 'http://localhost' }, { count: 20 }, { timeout: 0 }]) {
+  for (const option of [{ source: 'http://localhost' }, { count: 20 }, { timeout: 0 },
+    { mode: 'compare', count: 1 }, { mode: 'invalid' }]) {
     assert.equal((await send({ ...request, settings: { ...defaults, ...option } })).status, 400)
   }
   assert.equal(f.log.loads, 0)
@@ -425,6 +520,23 @@ test('client cancellation reaches the host while a status request is pending', a
   assert.deepEqual(calls, ['start', 'status', 'cancel'])
   unblock!(Response.json({ phase: 'done', completed: 0, error: 'cancelled' }))
   assert.equal((await job).error, 'cancelled')
+})
+
+test('a lost cancellation response retains completed text results and stops image progress', async t => {
+  const stop = new AbortController()
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    const { action } = JSON.parse(String(init.body))
+    if (action === 'start') return Response.json({ id: 'test' })
+    if (action === 'cancel') throw new Error('network unavailable')
+    return Response.json({ phase: 'sampling', completed: 3, comparison: {
+      text: { phase: 'done', completed: 3 },
+      image: { phase: 'sampling', completed: 0, samples: [{ state: 'waiting' }, { state: 'pending' }] },
+    } })
+  })
+  const progress = await testModel(target, { ...defaults, mode: 'compare' }, stop.signal, () => stop.abort())
+  assert.equal(progress.error, 'cancelled')
+  assert.deepEqual(progress.comparison?.text, { phase: 'done', completed: 3 })
+  assert.deepEqual(progress.comparison?.image.samples?.map(s => s.state), ['cancelled', 'skipped'])
 })
 
 test('a partial host directory is rechecked on the next detection visit', async t => {

@@ -1,6 +1,6 @@
 import { parentPort, workerData } from 'node:worker_threads'
 import { channel } from 'node:diagnostics_channel'
-import { stat } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 import { DEFAULT_DATA_URLS, generateChallenges, loadDetector } from './dubias.mjs'
 
 const { cache } = workerData
@@ -37,6 +37,7 @@ async function reference(id, source) {
 // One bank per round. Never pass account credentials or host messages to the SDK.
 // 同一轮使用同一份参考库，SDK 不接触账号凭据和会话历史。
 let detector
+let render
 parentPort.on('message', async ({ id, request }) => {
   try {
     if (request.answers) {
@@ -50,7 +51,18 @@ parentPort.on('message', async ({ id, request }) => {
     } else {
       const source = request.source === 'auto' ? DEFAULT_DATA_URLS : DEFAULT_DATA_URLS[request.source === 'official' ? 0 : 1]
       detector = await reference(id, source)
-      parentPort.postMessage({ id, value: { builtAt: detector.builtAt, questions: generateChallenges(request.count) } })
+      const questions = generateChallenges(request.count)
+      if (request.images) {
+        parentPort.postMessage({ id, stage: 'rendering' })
+        if (!render) {
+          const { promptRenderer, PROMPT_FONT_URL } = await import('./dubias-image.mjs')
+          render = promptRenderer(new Uint8Array(await readFile(PROMPT_FONT_URL)).buffer)
+        }
+        // Finish every image before any paid request, including the text half of a comparison.
+        // 对照组共用同一批题，所有图片就绪后才允许发出第一条付费请求。
+        for (const q of questions) q.image = await render(q.prompt)
+      }
+      parentPort.postMessage({ id, value: { builtAt: detector.builtAt, questions } })
     }
   } catch {
     parentPort.postMessage({ id, failed: true })

@@ -3,16 +3,8 @@ import { integrationBrief } from './cobot/cobot-worktrees.ts'
 import { createUserMessage, type UserMessage } from '@deepseek-ai/dsh-llm'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import { UsageFold } from '../usage/history.ts'
-import {
-  indexPrices,
-  estimate,
-  matchPrice,
-  offerFor,
-  defaultExchange,
-  priceKey,
-  type Pricing,
-  type Sample,
-} from '../usage/prices.ts'
+import { quoteModel, type Pricing, type Sample } from '../usage/prices.ts'
+export { quoteModel }
 import { check, clean } from './board.ts'
 export { permitted } from './tool-access.ts'
 import { type Route, type Job, type Workspace, type Meter, type Role } from './contracts.ts'
@@ -166,19 +158,6 @@ export function allowsStep(job: Job) {
   if (policy.tokens && (meter?.total ?? 0) >= policy.tokens) return false
   if (policy.cost && ((meter?.cost ?? 0) >= policy.cost || meter?.unknown)) return false
   return true
-}
-// Share account, tier and time-band pricing between the model picker and settled receipts.
-// 选模参考价和已执行回执共用账号映射、服务档位及分时规则。
-export function quoteModel(service: Services['service'], pricing?: Pricing) {
-  const table = pricing && !pricing.invalidMatches ? indexPrices(pricing.prices) : undefined
-  return (sample: Sample) => {
-    if (!pricing || !table) return
-    const provider = service(sample.provider)
-    const rule = matchPrice(provider, sample.model, table, pricing.choices[priceKey(sample.provider, sample.model)])
-    const offer = rule && 'offers' in rule ? offerFor(rule, provider, sample) : undefined
-    const { cost } = estimate(sample, rule && 'tiers' in rule ? rule : offer)
-    if (cost !== undefined) return cost / (offer?.currency === 'CNY' ? defaultExchange : 1)
-  }
 }
 export function routeQuotes(service: Services['service'], pricing?: Pricing, time = Date.now()) {
   const quote = quoteModel(service, pricing)
