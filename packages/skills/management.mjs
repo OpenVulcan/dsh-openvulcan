@@ -42,7 +42,7 @@ export async function runtimeDownloads(host, state) {
   return downloadPlan(settings, base)
 }
 
-export function manage(ctx, store, refresh, standalone, runtime) {
+export function manage(ctx, store, refresh, standalone, runtime, prompts) {
   const legacy = Boolean(standalone)
   const lifetime = new AbortController()
   const stores = new Map()
@@ -83,7 +83,7 @@ export function manage(ctx, store, refresh, standalone, runtime) {
           if (source && !stores.has(source)) stores.set(source, store.forRegistry(source))
           const selected = stores.get(source) ?? store
           const catalog = async () => ({
-            legacy, standalone, writable, skills: await refresh(), official: legacy ? [] : await selected.official(),
+            legacy, standalone, writable, skills: [...await refresh(), ...await prompts?.catalog(signal) ?? []], official: legacy ? [] : await selected.official(),
             settings, resolved,
           })
           if (input.action === 'measure') return Response.json({ ...await catalog(), speeds: await measureSources(signal) }, { headers })
@@ -120,9 +120,13 @@ export function manage(ctx, store, refresh, standalone, runtime) {
           }
           switch (input.action) {
             case 'list': case 'sources': break
+            case 'installPrompt':
+              await prompts.change(input, signal)
+              break
             case 'enabled':
               if (typeof input.enabled !== 'boolean') throw new Error('Expected a boolean.')
-              await store.setEnabled(input.id, input.enabled)
+              if (input.id?.startsWith('prompt:')) await prompts.change(input, signal)
+              else await store.setEnabled(input.id, input.enabled)
               break
             case 'packageMode':
               await setPackageMode(store, input.id, input.mode)
@@ -134,7 +138,8 @@ export function manage(ctx, store, refresh, standalone, runtime) {
               await store.setMode(input.id, input.tool, input.mode)
               break
             case 'uninstall':
-              await store.uninstall(input.id)
+              if (input.id?.startsWith('prompt:')) await prompts.change(input, signal)
+              else await store.uninstall(input.id)
               break
             default: throw new Error('Unknown skill operation.')
           }

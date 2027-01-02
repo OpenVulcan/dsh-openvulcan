@@ -1,4 +1,14 @@
 const en = {
+  types: "All types",
+  toolSkill: "Tool skill",
+  promptSkill: "Prompt skill",
+  plugin: "Plugin",
+  system: "System",
+  user: "User",
+  promptHint: "Select a SKILL.md or paste Markdown with name and description in the frontmatter. Only the instructions are imported.",
+  snapshot: "Save a copy for Bots only. The DSH original is unchanged. Turn off and on to refresh.",
+  manualOnly: "Manual invocation only",
+  detached: "Source unavailable · saved copy",
   recommended: "Recommended",
   officialSource: "Official sources",
   localMirror: "China mirrors",
@@ -80,6 +90,16 @@ const en = {
 }
 
 const zh: typeof en = {
+  types: "全部类型",
+  toolSkill: "工具技能",
+  promptSkill: "提示词技能",
+  plugin: "插件",
+  system: "系统",
+  user: "用户",
+  promptHint: "选择 SKILL.md 或粘贴带 name 和 description 文件头的 Markdown，仅导入提示词。",
+  snapshot: "开关仅管理 Bots 的指令副本，保留 DSH 原有注册。关闭后重新开启可更新副本。",
+  manualOnly: "仅限手动调用",
+  detached: "来源已不可用 · 已保存副本",
   recommended: "推荐",
   officialSource: "官方源",
   localMirror: "国内镜像",
@@ -161,6 +181,7 @@ const zh: typeof en = {
 }
 
 const ja: typeof en = {
+  ...en,
   recommended: "推奨",
   officialSource: "公式配布元",
   localMirror: "中国ミラー",
@@ -242,6 +263,7 @@ const ja: typeof en = {
 }
 
 const de: typeof en = {
+  ...en,
   recommended: "Empfohlen",
   officialSource: "Offizielle Quellen",
   localMirror: "China-Spiegel",
@@ -323,6 +345,7 @@ const de: typeof en = {
 }
 
 const es: typeof en = {
+  ...en,
   recommended: "Recomendado",
   officialSource: "Fuentes oficiales",
   localMirror: "Réplicas en China",
@@ -404,6 +427,7 @@ const es: typeof en = {
 }
 
 const fr: typeof en = {
+  ...en,
   recommended: "Recommandé",
   officialSource: "Sources officielles",
   localMirror: "Miroirs en Chine",
@@ -485,6 +509,7 @@ const fr: typeof en = {
 }
 
 const pt: typeof en = {
+  ...en,
   recommended: "Recomendado",
   officialSource: "Fontes oficiais",
   localMirror: "Espelhos na China",
@@ -566,6 +591,7 @@ const pt: typeof en = {
 }
 
 const ru: typeof en = {
+  ...en,
   recommended: "Рекомендуется",
   officialSource: "Официальные источники",
   localMirror: "Зеркала в Китае",

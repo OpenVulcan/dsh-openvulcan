@@ -7,6 +7,7 @@ export type Speeds = Record<Resource, Record<Origin, number | null>>
 export type Mode = 'default' | 'explicit' | 'implicit'
 export type GuideMode = 'default' | 'auto' | 'always' | 'manual'
 export interface Skill {
+  prompt?: { origin: 'plugin' | 'system' | 'user'; external?: boolean; manual?: boolean; removable?: boolean; detached?: boolean }
   id: string
   version: string
   name: string

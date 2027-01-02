@@ -1,5 +1,6 @@
 import { callAllowed } from '../../toolbox/access.ts'
 import { actionKey } from '../../collaboration/tool-access.ts'
+import { promptLibrary } from '../../skills/prompts.mjs'
 import { assistantGuides } from './assistant-guides.js'
 import { randomUUID } from 'node:crypto'
 import { watch } from 'node:fs'
@@ -107,6 +108,7 @@ export function apply(ctx, config = {}) {
   const active = new Map()
   let guides = new Map()
   let assignedGuides = []
+  const prompts = promptLibrary(ctx, store, providerName)
   // Project metadata only. DSH still resolves each guide and authorizes every tool.
   // 只提供可选指引的元数据，正文解析与工具授权仍由 DSH 负责。
   ctx.provide('openvulcanAssistantSkills', {
@@ -114,7 +116,12 @@ export function apply(ctx, config = {}) {
       guide.candidate.invocation.modelInvocable ? [...guide.hidden].map(([action, target]) => ({
         id: actionKey(skill, action), name: action, skill, target: target.name,
       })) : []),
-    list: () => closed ? [] : assignedGuides.map(item => ({ ...item })),
+    list: () => closed ? [] : [...assignedGuides.map(item => ({ ...item })), ...prompts.guides()],
+    body(id, version) {
+      if (closed) return
+      const row = assignedGuides.find(r => r.id === id && r.version === version && !r.direct)
+      return row ? guides.get(row.name)?.content : prompts.body(id, version)
+    },
   })
   let officialWork
   let refresh = Promise.resolve()
@@ -228,6 +235,7 @@ export function apply(ctx, config = {}) {
       disposeDispatcher()
       disposeDispatcher = undefined
     }
+    prompts.sync(await store.state())
     assignedGuides = assistantGuides(rows, nextGuides, nextTools)
     officialWork = rows.some(row => row.id === 'openvulcan.work' && row.official && row.enabled && row.guide === 'vulcan-work')
       ? nextGuides.get('vulcan-work') : undefined
@@ -249,7 +257,7 @@ export function apply(ctx, config = {}) {
     const { skills } = await sessionActions(exec, { operation: 'list' })
     return skills.some(item => item.skill === 'vulcan-work')
   })
-  manage(ctx, store, schedule, undefined, runtime)
+  manage(ctx, store, schedule, undefined, runtime, prompts)
 
   ctx.effect(() => {
     refresh = mkdir(store.home, { recursive: true }).then(() => {
@@ -272,6 +280,7 @@ export function apply(ctx, config = {}) {
       clearTimeout(timer)
       watcher?.close()
       disposeDispatcher?.()
+      prompts.dispose?.()
       disposeGuides()
       for (const entry of active.values()) entry.dispose()
       active.clear()

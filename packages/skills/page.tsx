@@ -9,7 +9,7 @@ import { canPrepare, hasStatus, library, states, type Origin, type Row, type Sta
 import { progressType, readSkillResponse, type InstallProgress } from './progress.ts'
 import styles from './page.css'
 
-type Request = { action: 'list' } | { action: 'install'; source: string }
+type Request = { action: 'installPrompt'; markdown: string } | { action: 'list' } | { action: 'install'; source: string }
   | { action: 'sources'; settings: DownloadSettings } | { action: 'measure' } | { action: 'prepare'; id: string }
   | { action: 'installOfficial'; id: string; version?: string } | { action: 'checkRelease'; id: string }
   | { action: 'enabled'; id: string; enabled: boolean } | { action: 'uninstall'; id: string }
@@ -92,7 +92,7 @@ function Entry({ row, t, submit, disabled, progress }: {
   const [expanded, expand] = useState(false)
   const { id, name, skill, item, origin } = row
   const tools = skill?.tools ?? []
-  const { guide, registration, enabled } = skill ?? {}
+  const { guide, registration, enabled, prompt } = skill ?? {}
   const common = tools[0]?.mode ?? 'default'
   const mode = tools.every(tool => tool.mode === common) ? common : 'mixed'
   const direct = tools.filter(tool => tool.effective === 'explicit').length
@@ -106,7 +106,9 @@ function Entry({ row, t, submit, disabled, progress }: {
       <div className="ov-sk-info">
         <div className="ov-sk-meta">
           <strong>{name}</strong>
-          <small>{origin === 'official' ? 'OpenVulcan' : origin === 'npm' ? 'npm' : t('local')}</small>
+          <small>{t(prompt ? 'promptSkill' : 'toolSkill')}</small>
+          <small>{origin === 'official' ? 'OpenVulcan' : origin === 'npm' ? 'npm' : t(origin)}</small>
+          {prompt?.external && <small title={t('snapshot')}>{prompt.detached ? t('detached') : prompt.manual ? t('manualOnly') : 'Bots'}</small>}
           {version && <small>v{version}</small>}
           {item && <small>{item.host ? item.host.toUpperCase() + ' · Python' : t('native')}</small>}
           <small className="ov-sk-status">{t(state)}</small>
@@ -124,7 +126,7 @@ function Entry({ row, t, submit, disabled, progress }: {
           </button>}
         {skill && <>
           <button type="button" role="switch" className="vk-switch" data-state={enabled ? 'checked' : 'unchecked'}
-            title={t(state)} aria-label={name} aria-checked={enabled} disabled={disabled || (!!skill.error && !enabled)}
+            title={prompt?.external ? t('snapshot') : t(state)} aria-label={name} aria-checked={enabled} disabled={disabled || (!!prompt?.manual && !enabled) || (!!skill.error && !enabled)}
             onClick={() => submit({ action: 'enabled', id, enabled: !enabled })} />
           {installable && !item.offline && <button type="button" className="ov-sk-action" title={t('checkRelease')}
             aria-label={t('checkRelease')} disabled={disabled} onClick={() => submit({ action: 'checkRelease', id })}>
@@ -148,13 +150,14 @@ function Entry({ row, t, submit, disabled, progress }: {
           <button type="button" disabled={disabled} onClick={() => submit({ action:'prepare', id })}>{t('prepare')}</button>}
         {tools.length > 1 && <label>{t('all')} <ModeSelect label={t('all')} {...{ mode, t, guide, disabled }}
           change={mode => submit({ action: 'packageMode', id, mode })} /></label>}
-        <button type="button" disabled={disabled} onClick={() => setConfirm(!confirm)}>{t(confirm ? 'cancel' : 'remove')}</button>
+        {prompt?.external && <p>{t('snapshot')}</p>}
+        {(!prompt || prompt.removable) && <button type="button" disabled={disabled} onClick={() => setConfirm(!confirm)}>{t(confirm ? 'cancel' : 'remove')}</button>}
       </div>
       {confirm && <div className="ov-sk-confirm">
         <span>{t('confirm')} <strong>{name}</strong></span>
         <button type="button" disabled={disabled} onClick={() => submit({ action: 'uninstall', id })}>{t('remove')}</button>
       </div>}
-      {!skill.error && <>
+      {!prompt && !skill.error && <>
         {!!tools.length && <p>{t('modes')}</p>}
         {guide && registration ? <div className="ov-sk-guide">
           <span>
@@ -191,6 +194,9 @@ export function SkillsPage({ t }: { t: SkillText }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(true)
   const [tab, setTab] = useState<'overview' | 'official' | 'add'>('overview')
+  const [type, setType] = useState('types')
+  const [markdown, setMarkdown] = useState('')
+  const [isPrompt, setPrompt] = useState(false)
   const [source, setSource] = useState('')
   const [query, search] = useState('')
   const [status, filter] = useState<Status>('allStates')
@@ -198,7 +204,7 @@ export function SkillsPage({ t }: { t: SkillText }) {
   const [expanded, expand] = useState(false)
   const [speeds, measured] = useState<Speeds>()
   const [pending, setPending] = useState<{ id?: string; progress: Transfer }>()
-  function resetFilters() { search(''); filter('allStates'); setOrigin('origins') }
+  function resetFilters() { setType('types'); search(''); filter('allStates'); setOrigin('origins') }
   const current = useRef<AbortController | null>(null)
   const submit: Submit = async body => {
     if (current.current) return
@@ -231,7 +237,9 @@ export function SkillsPage({ t }: { t: SkillText }) {
       setData(result)
       if (result.speeds) measured(result.speeds)
       if (body.action === 'sources') localStorage.removeItem(preference)
-      if (installing) {
+      if (installing || body.action === 'installPrompt') {
+        setMarkdown('')
+        setPrompt(false)
         setTab('overview')
         setSource('')
         resetFilters()
@@ -252,7 +260,8 @@ export function SkillsPage({ t }: { t: SkillText }) {
   }, [])
   const rows = data ? library(data) : []
   const filtered = rows.filter(({ name, id, item, skill, origin: kind }) =>
-    (tab === 'official' ? !!item : origin === 'origins' || origin === kind) &&
+    (type === 'types' || type === (skill?.prompt ? 'promptSkill' : 'toolSkill')) &&
+    (tab === 'official' ? !!item : origin === 'origins' || origin === kind || (origin === 'plugin' && !skill?.prompt)) &&
     [name, id, skill?.description, skill?.source, t(kind), item && 'OpenVulcan', item?.id === 'openvulcan.work' ? t('work') : item && t('codekit'),
       skill?.guide && '/' + skill.guide, ...skill?.tools.map(tool => tool.id) ?? []]
       .some(value => value?.toLowerCase().includes(query.trim().toLowerCase())))
@@ -284,14 +293,30 @@ export function SkillsPage({ t }: { t: SkillText }) {
     {error && <p role="alert">{t('failed')} {error}</p>}
     {data?.legacy ? <p role="alert">{t('legacy')} <code>{data.standalone}</code></p> : tab === 'add' ? <form onSubmit={e => {
       e.preventDefault()
-      if (!disabled && source.trim()) void submit({ action: 'install', source: source.trim() })
+      if (isPrompt) {
+        if (!disabled && markdown.trim()) void submit({ action: 'installPrompt', markdown })
+      } else if (!disabled && source.trim()) void submit({ action: 'install', source: source.trim() })
     }}>
-      <label htmlFor="ov-skill-source"><strong>{t('source')}</strong></label>
+      <select aria-label={t('types')} value={isPrompt ? 'prompt' : 'tool'} disabled={busy} onChange={e => setPrompt(e.target.value === 'prompt')}>
+        <option value="tool">{t('toolSkill')}</option><option value="prompt">{t('promptSkill')}</option>
+      </select>
+      {isPrompt ? <>
+        <p>{t('promptHint')}</p>
+        <input aria-label="SKILL.md" type="file" accept=".md" disabled={busy} onChange={async e => {
+          const file = e.target.files?.[0]
+          if (!file) return
+          setMarkdown('')
+          if (file.size > 65536) return setError('SKILL.md > 64 KiB')
+          try { setMarkdown(await file.text()); setError('') } catch { setError(t('failed')) }
+        }} />
+        <textarea aria-label={t('promptSkill')} placeholder={'---\nname: review\ndescription: Review changes\n---\n…'}
+          rows={9} disabled={busy} required value={markdown} onChange={e => setMarkdown(e.target.value)} />
+      </> : <><label htmlFor="ov-skill-source"><strong>{t('source')}</strong></label>
       <p>{t('help')}</p>
       <input id="ov-skill-source" type="text" value={source} autoFocus disabled={busy} required autoComplete="off"
-        placeholder="npm:@scope/package@1.0.0" onChange={e => setSource(e.target.value)} />
+        placeholder="npm:@scope/package@1.0.0" onChange={e => setSource(e.target.value)} /></> }
       <p>{t('trust')}</p>
-      <button className="ov-sk-primary" type="submit" disabled={disabled || !source.trim()}>{t(pending ? 'installing' : 'install')}</button>
+      <button className="ov-sk-primary" type="submit" disabled={disabled || !(isPrompt ? markdown : source).trim()}>{t(pending ? 'installing' : 'install')}</button>
       {pending && <InstallBar progress={pending.progress} t={t} />}
     </form> : <>
       <div className="ov-sk-search">
@@ -300,10 +325,14 @@ export function SkillsPage({ t }: { t: SkillText }) {
           {states.map(key => <button type="button" key={key} data-filter={key} disabled={!!pending} onClick={() => filter(key)}
             aria-pressed={key === status}>{t(key)} <small>{filtered.filter(row => hasStatus(row, key)).length}</small></button>)}
         </div>
+        {tab === 'overview' && <select aria-label={t('types')} value={type} onChange={e => setType(e.target.value)}>
+          {(['types', 'toolSkill', 'promptSkill'] as const).map(key => <option key={key} value={key}>{t(key)}</option>)}
+        </select>}
         {tab === 'overview' && <select aria-label={t('origins')} disabled={!!pending} value={origin} onChange={e => setOrigin(e.target.value as Origin)}>
           <option value="origins">{t('origins')}</option>
           <option value="official">{t('official')}</option>
           <option value="npm">npm</option>
+          {(['plugin', 'system', 'user'] as const).map(key => <option key={key} value={key}>{t(key)}</option>)}
           <option value="local">{t('local')}</option>
         </select>}
       </div>

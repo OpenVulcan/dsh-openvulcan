@@ -2,7 +2,7 @@ import type { Catalog, OfficialSkill, Skill } from './contracts.ts'
 
 export const states = ['allStates', 'uninstalled', 'installed', 'disabled', 'enabled'] as const
 export type Status = typeof states[number]
-export type Origin = 'origins' | 'local' | 'npm' | 'official'
+export type Origin = 'origins' | 'local' | 'npm' | 'official' | 'system' | 'user' | 'plugin'
 
 export interface Row {
   id: string
@@ -23,7 +23,7 @@ export function library(data: Catalog): Row[] {
   })
   for (const skill of installed.values()) {
     const origin = skill.official ? 'official' : skill.source.startsWith('npm:') ? 'npm' : 'local'
-    rows.push({ id: skill.id, name: skill.name, origin, skill })
+    rows.push({ id: skill.id, name: skill.name, origin: skill.prompt?.origin ?? origin, skill })
   }
   return rows
 }
