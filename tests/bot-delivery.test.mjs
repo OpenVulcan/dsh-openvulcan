@@ -1,8 +1,23 @@
 import { receiptLabel } from '../packages/collaboration/assistant/window-state.js'
+import { crewAgentRuntime } from '../packages/collaboration/assistant/core/cobot-agent-runtime.ts'
+import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { State } from '../packages/collaboration/assistant/core/state.ts'
+import { CrewStore } from '../packages/collaboration/assistant/core/cobot-crew-store.ts'
+import { callGroups } from '../packages/collaboration/tool-access.ts'
 import { chapter } from '../packages/collaboration/continuity.ts'
 import { receipt, projectStatus, idleWatch } from '../packages/collaboration/assistant/core/worker.ts'
+
+function fixture(t) {
+  const path = realpathSync(mkdtempSync(join(tmpdir(), 'ov-delivery-')))
+  let state = new State(path)
+  t.after(() => { state.close(); rmSync(path, { recursive:true, force:true }) })
+  return { state, store: new CrewStore(state), reopen() { state.close(); state = new State(path); return new CrewStore(state) } }
+}
 const result = (id, value) => ({ type:'tool/result', data:{ message:{ toolCallId:id, content:[{ type:'text', text:JSON.stringify(value) }] } } })
 const call = id => ({ type:'tool/call', data:{callId:id} })
 
@@ -73,4 +88,75 @@ test('chapter selection respects continuity and the explicit command', () => {
   assert(!chapter('请帮我看看','修复仓库',10,after))
   assert(!chapter('调试代码','修复仓库',10,after))
   assert(!chapter('新任务',undefined,10,after))
+})
+
+test('action groups only expand registered calls and do not silently grant configuration access', () => {
+  const keys=['media_list','media_run/image_gen','media_config','skill/codekit/inspect','skill/office/read','web_search','env']
+  const packs=callGroups(keys)
+  assert.deepEqual(packs.find(g=>g.id==='media').keys,['media_list','media_run/image_gen'])
+  assert.deepEqual(packs.find(g=>g.id==='skill/codekit').keys,['skill/codekit/inspect'])
+  assert(!packs.some(g=>g.keys.includes('env')))
+})
+
+test('local agents resume only the original untampered workspace turn across a database reopen', async t => {
+  const f = fixture(t)
+  const agents = new Map()
+  const workspace = { id: 'w', path: 'project', sessionIds: [] }
+  const bot = f.store.saveBot({ name: 'Runner' })
+  const sent = []
+  const services = {
+    profileContext: { installAnchor: fileURLToPath(import.meta.url) },
+    sessions: { flush: async () => true },
+    workspaceRegistry: { get: id => id === workspace.id ? workspace : undefined },
+    agentPresets: { presetForSession: () => 'standard' },
+    sessionController: {
+      resolveAgent: id => ({ agent: agents.get(id) }),
+      create({ sessionId: id }) {
+        const events = []
+        const append = (type, data) => events.push({ type, data, seq: events.length })
+        let selection
+        const agent = {
+          id, status: 'idle', model: { select(model) { selection = model }, current: () => selection },
+          ctx: { tools: { getAll: () => ['mcp__codex__run', 'mcp__opencode__run', 'bash'].map(name => ({ name })),
+            restrict({ deny }) { agent.denied = deny; return () => {} } } },
+          session: { id, header: { createdAt: 11 }, snapshotEvents: (start = 0) => events.slice(start), get seq() { return events.length } },
+          append, whenIdle: async () => {},
+          followup(input) {
+            sent.push(id)
+            append('turn/start', {})
+            append('user/message', input)
+            append('assistant/message', { message: { content: [{ type: 'text', text: 'ok' }] } })
+            append('turn/end', { reason: { kind: 'completed' } })
+          }
+        }
+        agents.set(id, agent)
+        workspace.sessionIds.push(id)
+        return { sessionId: id }
+      }
+    }
+  }
+  const memory = { state: f.state, ctx: { agents, get: key => services[key], workingDirectory: { get: () => workspace.path } },
+    permits: () => true, writable: () => true }
+  const send = (revision = 'rules', server = 'codex') => crewAgentRuntime(memory).run({
+    room: bot.id, bot, workspace, skillIds: [], revision, surface: { family: 'localAgent', server }
+  }, { check() {}, signal: new AbortController().signal, route: { provider: 'first', model: 'm' } },
+  'task', () => {}, () => {})
+  await send()
+  const first = sent.at(-1)
+  assert(agents.get(first).denied.includes('mcp__opencode__run'))
+  assert(agents.get(first).denied.includes('bash'))
+  assert(!agents.get(first).denied.includes('mcp__codex__run'))
+  memory.state = f.reopen().state
+  await send()
+  assert.equal(sent.at(-1), first)
+  agents.get(first).append('user/message', { source: { kind: 'user' } })
+  await send()
+  const second = sent.at(-1)
+  assert.notEqual(second, first)
+  await send('changed')
+  assert.notEqual(sent.at(-1), second)
+  const third = sent.at(-1)
+  await send('changed', 'opencode')
+  assert.notEqual(sent.at(-1), third)
+  assert(agents.get(sent.at(-1)).denied.includes('mcp__codex__run'))
 })

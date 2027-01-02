@@ -1,3 +1,4 @@
+import { surfaceRequest } from '../../tool-access.ts'
 import { sessionWatches } from './session-watch.ts'
 import { memberPortrait } from './portrait-ids.ts'
 import { crewPortraits } from './crew-portraits.ts'
@@ -459,6 +460,8 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
     check(open() && !running.has(room), 'conflict')
     parent?.throwIfAborted()
     const { group, members, targets, routes, identity, workspace } = speakers(room, text, options)
+    const surface = !group && !parent && !options.forwarded && !options.assignedWorkspace ? surfaceRequest(text) : undefined
+    if (surface) check(workspace && !files.length && !images?.length, 'workspace_unavailable')
     // Narrow this request's snapshot only. The Bot's profile stays intact.
     if (options.assignedWorkspace) {
       const target = options.assignedWorkspace
@@ -545,7 +548,7 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
       // Keep chat tools, reminders and delegation available even when only
       // one workspace is granted. Enter DSH only for an actual workspace turn.
       const target = direct && !coordinator ? workspace : undefined
-      const webAvailable = !!memory.ctx.get('web')
+      const webAvailable = !surface && !!memory.ctx.get('web')
       if (!target && !webAvailable) return available
       const respond = async (req: Parameters<Model>[0], send: Model) => {
         check(modelAllowed(bot), 'model_unavailable')
@@ -566,7 +569,8 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
             return { accepted: true }
           },
         }
-        const reply = await send({ ...req, tools, stopAfterTools: () => execute,
+        if (surface) execute = true
+        const reply = surface ? { text: '' } : await send({ ...req, tools, stopAfterTools: () => execute,
           system: req.system + (Object.keys(web).length ? webGuide : '') })
         if (!execute || !target || changed) return reply
         available.origins.add(target.path)
@@ -583,7 +587,7 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
           projects.workspaces(bot).some(w => w.id === target.id && w.path === target.path))
         validate()
         const revision = JSON.stringify([identity, version, members.map(m => m.workspaceIds), assigned.map(s => [s.id, s.version])])
-        return native.run({ room, bot, workspace: target, revision, skillIds }, req, text, () => refresh(run), () => {
+        return native.run({ room, bot, workspace: target, revision, skillIds, surface }, req, text, () => refresh(run), () => {
           // Session creation can yield to an owner-confirmed merge. Recheck at send time.
           check(!projects.updating(target.path), 'workspace_updating')
           issued = true

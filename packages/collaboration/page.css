@@ -309,3 +309,7 @@ html[data-ov-skin] .oc.ou-page .oc-entry .oc-step-index { border-radius:0; }
   .oc-choices label[data-unavailable=true] { opacity: .6; color: var(--ou-muted) }
   .oc-choices input[type=checkbox] { width: 14px; height: 14px; flex: none; margin: 0; accent-color: var(--ou-accent) }
 }
+
+.oc-surfaces { display: flex; flex-wrap: wrap; gap: 8px 16px; min-width: 0; border: 0; padding: 6px 0; }
+.oc-surfaces label { display: flex; gap: 6px; align-items: center; }
+.oc-surfaces small { flex-basis: 100%; }

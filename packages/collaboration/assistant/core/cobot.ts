@@ -1359,7 +1359,7 @@ export function registerCoBot(ctx: Host, memory: ProjectMemory, experiments: Exp
   )
   ctx.tools.guard(({ agent, name, arguments: args }) => {
     if (!agent) return
-    const denied = crew.native.guard(agent)
+    const denied = crew.native.guard(agent, name)
     if (denied) return denied
     if (isCoBot(agent.id) || presets()?.presetForSession?.(agent.session) === preset) {
       if (!available(agent) || state.get('cobotRetire', false) || !toolNames.has(name)) return 'Unavailable in OpenVulcan Bot.'

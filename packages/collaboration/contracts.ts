@@ -18,6 +18,8 @@ export const limits = {
   pollMs: 15 * 60_000,
 }
 export type Route = { provider: string; model: string; reasoningEffort?: string }
+export const surfaces = ['localAgent', 'browserControl', 'desktopControl'] as const
+export type Surface = typeof surfaces[number]
 export type Role = {
   id: string
   name: string
@@ -26,6 +28,7 @@ export type Role = {
   allowPool?: true
   review: boolean
   tools: string[]
+  blocked?: Surface[]
   calls?: string[]
   skills: string[]
   parallel: number
@@ -116,7 +119,7 @@ export interface Note {
 export type ExecutionProfile = Omit<Role, 'id' | 'name' | 'instruction' | 'route'>
 export type BotDirectory = {
   ceiling?: Pick<Route, 'provider' | 'model'>[]
-  bots: { id: string; name: string; instruction: string; route?: Route; targets: { id: string; root: string }[] }[]
+  bots: { id: string; privateBot?: boolean; name: string; instruction: string; route?: Route; targets: { id: string; root: string }[] }[]
   groups: { id: string; name: string; goal: string; members: string[] }[]
 }
 export const botRole = (id: string) => 'bot:' + id
@@ -144,13 +147,13 @@ export function withinCeiling(state: Board, route?: Route) {
 export function canAssign(state: Board, id: string | undefined, workspace: string, root: string) {
   if (!isBotRole(id)) return true
   const bot = state.directory?.bots.find(b => botRole(b.id) === id)
-  return !!bot?.route && withinCeiling(state, bot.route) && bot.targets.some(t => t.id === workspace && t.root === root)
+  return !!bot?.route && !bot.privateBot && withinCeiling(state, bot.route) && bot.targets.some(t => t.id === workspace && t.root === root)
 }
 
 export function roster(directory: BotDirectory | undefined, crewId: string) {
   const group = directory?.groups.find(g => g.id === crewId)
   if (group) return group.members.map(botRole)
-  if (directory?.bots.some(b => b.id === crewId)) return [botRole(crewId)]
+  if (directory?.bots.some(b => b.id === crewId && !b.privateBot)) return [botRole(crewId)]
   return []
 }
 

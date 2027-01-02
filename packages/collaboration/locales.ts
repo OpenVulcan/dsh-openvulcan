@@ -1,4 +1,12 @@
 const labels = {
+  actionPacks: ['Extension tool groups', '扩展工具分组'],
+  mediaPack: ['Media', '多模态'],
+  webPack: ['Web access', '联网检索'],
+  surfaces: ['Workspace capabilities', '工作区能力'],
+  localAgent: ['CLI agents', '本地 CLI 助手'],
+  browserControl: ['Browser', '浏览器操作'],
+  desktopControl: ['Computer use', '电脑操作'],
+  surfaceHelp: ['Only registered, allowed tools count. With a single authorized workspace use /cli codex, /browser or /computer followed by the task. Shell permissions are separate.', '仅统计宿主已注册且允许的工具。单一授权工作区中可用 /cli codex、/browser 或 /computer 加任务。命令行权限单独管理。'],
   preferences: ['Private preferences', '私聊偏好'],
   preferencesHelp: [
     'Shared across private chats with this assistant and model when memory is on. Excluded from groups and scheduled briefings. Clear and save to forget.',

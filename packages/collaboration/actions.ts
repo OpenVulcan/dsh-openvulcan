@@ -1,3 +1,4 @@
+import { botRole } from './contracts.ts'
 import { isDeepStrictEqual } from 'node:util'
 import { randomUUID } from 'node:crypto'
 import {
@@ -86,10 +87,10 @@ export async function action(engine: Engine, input: Input) {
         && r.active.roleSnapshots.some(b => b.id === id)), 'busy')
       // Accept execution constraints only, even if a client submits identity or permissions.
       // 只接受执行限制，不接受客户端提交的身份、授权和模型。
-      const { review, tools, calls, skills, parallel, steps, tokens, cost } =
+      const { review, tools, blocked, calls, skills, parallel, steps, tokens, cost } =
         role({ ...value, name: current.name, instruction: '', route: undefined })
       const profiles = s.profiles ??= {}
-      profiles[id] = { review, tools, ...(calls && {calls}), skills, parallel, steps, tokens, cost, ...(value.allowPool === true && {allowPool: true}) }
+      profiles[id] = { review, tools, ...(blocked && {blocked}), ...(calls && {calls}), skills, parallel, steps, tokens, cost, ...(value.allowPool === true && {allowPool: true}) }
       for (const j of s.jobs) if (j.roleId === id && j.status === 'draft') touch(j)
     })
     return
@@ -413,7 +414,8 @@ export function planner(engine: Engine, id: string, input: Input, requestId: str
   if (input.action === 'list')
     return {
       tasks: tasks.slice(0, 50).map((j) => ({ id: j.id, status: j.status, title: j.title, receipt: j.acknowledged })),
-      roles: board.roles.map((r) => ({ id: r.id, name: r.name, review: r.review })),
+      roles: board.roles.filter(r => !board.directory?.bots.some(b => b.privateBot && r.id === botRole(b.id)))
+        .map((r) => ({ id: r.id, name: r.name, review: r.review })),
       workspaces: board.spaces.map((w) => ({ id: w.id, title: w.title })),
     }
   if (input.action === 'result') {

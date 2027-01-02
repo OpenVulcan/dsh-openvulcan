@@ -238,6 +238,6 @@ export function crewSessions(memory: ProjectMemory) {
     try { return await recover(id, signal) ?? await remove(id, valid, signal, expected, undefined, recheck) }
     catch { return 'failed' }
   }
-  return { created, completed, native, recover, gone, forgetProject, removeNative, removeProject,
+  return { created, completed, native, owner, recover, gone, forgetProject, removeNative, removeProject,
     rooms: () => db.prepare('SELECT DISTINCT room FROM ovbot_crew_sessions').all().map(row => String(row.room)) }
 }

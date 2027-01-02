@@ -2,7 +2,7 @@ import { compact } from './cobot/cobot-compact.ts'
 import { randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import {
-  botRole, canAssign, canRunRoom, isBotRole, type BotDirectory,
+  surfaces, botRole, canAssign, canRunRoom, isBotRole, type BotDirectory,
   emptyRole,
   limits,
   reviewTools,
@@ -49,6 +49,8 @@ export function role(input: unknown): Role {
   const r = object(input)
   const route = r.route ? object(r.route) : undefined
   const effort = route && field(route.reasoningEffort, 80, true)
+  const blocked = list(r.blocked ?? [], surfaces.length)
+  check(blocked.every(id => surfaces.some(s => id === s)))
   const tools = list(r.tools, limits.tools)
   check(typeof r.review === 'boolean')
   if (r.review) check(tools.every((t) => reviewTools.includes(t)))
@@ -62,6 +64,7 @@ export function role(input: unknown): Role {
       ...(effort && { reasoningEffort: effort }),
     },
     review: r.review,
+    ...(blocked.length && { blocked: surfaces.filter(id => blocked.includes(id)) }),
     tools,
     ...(r.calls !== undefined && { calls: list(r.calls, limits.calls) }),
     skills: list(r.skills),

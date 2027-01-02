@@ -1,6 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { promptLibrary } from '../packages/skills/prompts.mjs'
+import { permitted, filterTools, inSurface, surfaceRequest, restricted } from '../packages/collaboration/tool-access.ts'
+import { emptyRole } from '../packages/collaboration/contracts.ts'
+import { role } from '../packages/collaboration/board.ts'
 
 function catalog() {
   let provider
@@ -59,4 +62,22 @@ test('DSH source and invocation policies stay separate from an explicit instruct
   assert((await lib.catalog()).find(r=>r.id===system.id).prompt.detached)
   await change({action:'enabled',id:system.id,enabled:false})
   assert(!lib.guides().some(r=>r.id===system.id))
+})
+
+test('surface grants narrow live tools independently, retaining explicit role restrictions', () => {
+  const r = role({...emptyRole, name:'agent', blocked:['desktopControl','localAgent']})
+  const all = ['mcp__codex__codex', 'mcp__playwright__browser_click', 'cua_run_code', 'web_search', 'pwsh']
+  assert(restricted(r))
+  assert.deepEqual(filterTools(r, all, []), [all[1], 'web_search','pwsh'])
+  assert(!permitted({...r, tools:all}, 'cua_run_code'))
+  assert(!permitted({...r, tools:['web_search']}, all[1]))
+  assert.throws(() => role({...emptyRole, name:'agent',blocked:['unsupported']}))
+  assert(inSurface(all[0], surfaceRequest('/cli codex inspect')))
+  assert(!inSurface('mcp__opencode__call', surfaceRequest('/cli codex inspect')))
+  assert(!inSurface('bash', surfaceRequest('/cli cli-custom inspect')))
+  assert(inSurface(all[1], surfaceRequest('/browser open')))
+  assert(inSurface('cua', surfaceRequest('/computer inspect')))
+  assert.throws(() => surfaceRequest('/cli ./untrusted inspect'))
+  assert.throws(() => surfaceRequest('/cli cli-foo__bar inspect'))
+  assert.equal(surfaceRequest('document /cli codex only'), undefined)
 })

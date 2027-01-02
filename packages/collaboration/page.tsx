@@ -1,11 +1,11 @@
-import { bridge, allowsCall, type Options } from './tool-access.ts'
+import { callGroups, toolSurface, bridge, allowsCall, type Options } from './tool-access.ts'
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { SettingsTabs } from '../settings/tabs.tsx'
 import { Dialog } from '../usage/components.tsx'
 import type { GroupForm } from '../project-groups/store.ts'
 import { initialLayout } from '../project-groups/layout.ts'
 import {
-  attention,
+  attention, surfaces,
   botRole, canAssign, isBotRole,
   endpoint,
   limits,
@@ -1077,6 +1077,7 @@ function RoleForm({ t, value, board, save, directory }: Form & Pick<Props, 'dire
   }, [retry, r.id])
   const tools = (options?.tools ?? board.tools).filter(name => !bridge(name) && (!r.review || reviewTools.includes(name)))
   const calls = options?.calls.map(row => row.id) ?? []
+  const packs = callGroups(calls)
   const active = r.calls ?? (resetCalls || original.review ? calls : calls.filter(id => allowsCall(original, id)))
   const skills = options?.skills ?? []
   const query = search.trim().toLowerCase()
@@ -1176,8 +1177,33 @@ function RoleForm({ t, value, board, save, directory }: Form & Pick<Props, 'dire
       {failed && <small role="alert">{t('unavailable')}</small>}
       {!options && !failed && <small role="status">{t('loading')}</small>}
       {options && <>
+        {!r.review && <fieldset className="oc-surfaces"><legend>{t('surfaces')}</legend>
+          {surfaces.map(id => {
+            const names = tools.filter(n => toolSurface(n) === id)
+            const locked = r.blocked?.includes(id)
+            return <label key={id} title={names.join('\n') || t('unavailable')}>
+              <input type="checkbox" checked={!locked} onChange={() => set({ ...r,
+                blocked: locked ? r.blocked?.filter(x => x !== id) : [...r.blocked ?? [], id] })}/>
+              {t(id)} · {names.filter(n => !locked && (!custom || r.tools.includes(n))).length}
+            </label>
+          })}
+          <small>{t('surfaceHelp')}</small>
+        </fieldset>}
         {choices('tools', tools, custom ? r.tools : tools, !custom)}
         {missingTools && <small role="alert">{t('needTool')}</small>}
+        {!r.review && !!packs.length && <fieldset className="oc-surfaces"><legend>{t('actionPacks')}</legend>
+          {packs.map(({ id, keys }) => {
+            const count = keys.filter(k => active.includes(k)).length
+            const enabled = count === keys.length
+            const title = id === 'media' ? t('mediaPack') : id === 'web' ? t('webPack') : id.slice('skill/'.length)
+            return <label key={id} title={keys.join('\n')}>
+              <input type="checkbox" checked={enabled} ref={node => { if (node) node.indeterminate = count > 0 && !enabled }}
+                disabled={!enabled && active.length + keys.length - count > limits.calls}
+                onChange={() => set({ ...r, calls: enabled ? active.filter(k => !keys.includes(k)) : [...new Set([...active, ...keys])] })}/>
+              {title} · {count}/{keys.length}
+            </label>
+          })}
+        </fieldset>}
         {!r.review && choices('calls', calls, active, r.calls === undefined)}
         {!r.review && choices('skills', skills, r.skills, false)}
       </>}

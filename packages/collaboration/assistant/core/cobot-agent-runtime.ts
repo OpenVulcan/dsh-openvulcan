@@ -1,3 +1,4 @@
+import { inSurface, type surfaceRequest } from '../../tool-access.ts'
 import { botReference } from '../../../usage/bot-reference.ts'
 import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
@@ -15,12 +16,13 @@ import type { Args } from './cobot-schedule.ts'
 import { digest } from './domain.ts'
 
 type Workspace = { id: string; path: string; title: string }
-type Binding = { room: string; bot: CrewBot; workspace: Workspace; revision: string; skillIds: string[] }
+type Binding = { surface?: ReturnType<typeof surfaceRequest>; room: string; bot: CrewBot; workspace: Workspace; revision: string; skillIds: string[] }
 type Turn = Binding & {
   agent: Live
   input: Message
   request: Request
   refresh: () => void
+  selectedTools?: Set<string>
   valid: () => boolean
 }
 
@@ -39,7 +41,9 @@ export function crewAgentRuntime(memory: ProjectMemory) {
   const { ctx } = memory
   const sessions = crewSessions(memory)
   const active = new Map<string, Turn>()
-  const cache = new Map<string, { sessionId: string; revision: string; seq: number }>()
+  type Checkpoint = { sessionId: string; revision: string; seq: number }
+  const cache = new Map<string, Checkpoint>()
+  const cliKey = (room: string) => 'crewCLI:' + room
   const lookup = (scope?: object) => {
     const agent = scope as Agent | undefined
     const turn = agent && active.get(agent.id)
@@ -69,13 +73,16 @@ export function crewAgentRuntime(memory: ProjectMemory) {
       if (!turn) return ''
       const { bot, request } = turn
       const { group, files } = request.input as { group?: unknown; files?: unknown }
-      return nativePrompt({ name: bot.name, role: bot.role, group, files })
+      const target = turn.surface
+      return nativePrompt({ name: bot.name, role: bot.role, group, files }) + (target
+        ? '\nUse only the selected ' + (target.server ?? target.family) + ' tools for this task. Report actual results, never claim success without evidence. Do not substitute another agent.' : '')
     },
   })
-  function guard(agent: Agent) {
+  function guard(agent: Agent, name?: string) {
     const turn = active.get(agent.id)
     if (!turn) return
-    if (agent !== turn.agent || !turn.valid())
+    if (agent !== turn.agent || !turn.valid() ||
+        (name && ctx.get('openvulcanBotAccess')?.tool?.(turn.bot.id, name) === false) || (turn.surface && (!name || !turn.selectedTools?.has(name))))
       return 'Unavailable for this OpenVulcan Bot conversation.'
   }
   function admit(agent: Agent, messages: Message[]) {
@@ -113,17 +120,40 @@ export function crewAgentRuntime(memory: ProjectMemory) {
     const controller = ctx.get('sessionController')
     const preset = ctx.get('agentPresets')
     check(controller?.create && controller.resolveAgent && preset?.presetForSession, 'model_unavailable')
-    const key = [room, bot.id, workspace.id].join('/')
-    const revision = digest(JSON.stringify([binding.revision, workspace.path, route]))
-    const entry = cache.get(key)
+    const server = binding.surface?.family === 'localAgent' && room === bot.id ? binding.surface.server : undefined
+    const key = JSON.stringify([room, bot.id, workspace.id, server])
+    const revision = digest(JSON.stringify([binding.revision, workspace.path, route, binding.surface]))
     request.check()
+    const entry = server ? memory.state.write(() => {
+      const saved = memory.state.get<Record<string, Checkpoint>>(cliKey(room), {})
+      const match = saved[key]
+      delete saved[key]
+      memory.state.set(cliKey(room), saved)
+      return match
+    }) : cache.get(key)
     cache.delete(key)
     const registry = workspaceRegistry(ctx)
     const live = () => registry?.get(workspace.id)
     const row = live()
     check(row?.path === workspace.path && (!row.status || await row.status() === 'ok'), 'workspace_unavailable')
     request.check()
-    const prior = entry && entry.revision === revision ? ctx.agents.get(entry.sessionId) as Live | undefined : undefined
+    let prior: Live | undefined
+    if (entry?.revision === revision) {
+      if (!server) prior = ctx.agents.get(entry.sessionId) as Live | undefined
+      else {
+        // A resumable CLI session must still belong to this exact Bot, provider and server.
+        // CLI 续接同时核对原助手、模型、服务器和原会话日志位置。
+        const owned = sessions.owner(room, entry.sessionId)
+        if (owned?.path === workspace.path && owned.workspace === workspace.id && owned.cursor === entry.seq - 1 &&
+            live()?.sessionIds?.includes(entry.sessionId) && memory.permits(entry.sessionId)) {
+          const candidate = (await controller.resolveAgent(entry.sessionId))?.agent as Live | undefined
+          request.check()
+          if (candidate?.id === entry.sessionId && candidate.session.header.createdAt === owned.created &&
+              candidate.session.snapshotEvents().findLast(e => e.type === 'user/message')?.data.source?.kind === sourceKind)
+            prior = candidate
+        }
+      }
+    }
     const idle = (agent: Live) => agent.status !== 'running' && !agent.inbox?.nextTurn.length && !agent.inbox?.nextStep.length
     const bound = (agent: Live) => ctx.agents.get(agent.id) === agent && memory.permits(agent.id) &&
       preset.presetForSession(agent.session) === 'standard' && ctx.workingDirectory.get(agent.session) === workspace.path &&
@@ -161,6 +191,14 @@ export function crewAgentRuntime(memory: ProjectMemory) {
     }
     const turn: Turn = { ...binding, agent: target, request, input, valid, refresh }
     const deny = ['ovmemory_note', 'ovmemory_skill', 'ovmemory_read', 'ovmemory_search', 'ovbot_conversation_search']
+    const names = target.ctx.tools.getAll?.(target).map(t => t.name) ?? []
+    const allowed = (name: string) => (!binding.surface || inSurface(name, binding.surface)) &&
+      ctx.get('openvulcanBotAccess')?.tool?.(bot.id, name) !== false
+    if (binding.surface) {
+      turn.selectedTools = new Set(names.filter(allowed))
+      check(turn.selectedTools.size, 'unavailable')
+    }
+    deny.push(...names.filter(name => !allowed(name)))
     const release = target.ctx.tools.restrict({ deny })
     const cancel = () => {
       if (input.id) target.inbox?.remove(input.id)
@@ -189,8 +227,14 @@ export function crewAgentRuntime(memory: ProjectMemory) {
       check(answer && !last?.data.message?.content?.some(b => b.type === 'tool-call'), 'incomplete_response')
       check(await ctx.get('sessions')?.flush?.(target.session) !== false && valid(), 'model_tool_failed')
       if (room === bot.id) sessions.completed(room, target.session)
-      if (target.session.seq !== undefined)
-        cache.set(key, { sessionId: target.id, seq: target.session.seq, revision })
+      if (target.session.seq !== undefined) {
+        const checkpoint = { sessionId: target.id, seq: target.session.seq, revision }
+        if (server) memory.state.write(() => {
+          const saved = memory.state.get<Record<string, Checkpoint>>(cliKey(room), {})
+          memory.state.set(cliKey(room), Object.fromEntries([...Object.entries(saved), [key, checkpoint]].slice(-16)))
+        })
+        else cache.set(key, checkpoint)
+      }
       return { text: answer }
     } finally {
       signal.removeEventListener('abort', cancel)
@@ -201,8 +245,13 @@ export function crewAgentRuntime(memory: ProjectMemory) {
   }
   return { run, admit, guard, event, approvalCurrent,
     clear(room?: string) {
-      if (!room) return cache.clear()
-      for (const key of cache.keys()) if (key.startsWith(room + '/')) cache.delete(key)
+      if (!room) {
+        cache.clear()
+        memory.state.db.prepare("DELETE FROM settings WHERE key GLOB 'crewCLI:*'").run()
+        return
+      }
+      memory.state.set(cliKey(room), undefined)
+      for (const key of cache.keys()) if (JSON.parse(key)[0] === room) cache.delete(key)
     },
     usage: (id: string) => active.get(id)?.request.usageOrigin,
     skillIds(agent: Agent) {
