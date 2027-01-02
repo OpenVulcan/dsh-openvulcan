@@ -25,8 +25,6 @@
 
 需要 **DSH 0.4.0-rc.1 或更新版本**。
 
-我們已檢視 DSH `0.4.0-rc.2` 和 `0.4.1-alpha.1` 的變更。OpenVulcan 0.1.48 已調整 DeepSeek 額外帳號的授權流程及多媒體檔案的儲存方式。每次升級都依上游變更選擇受影響的功能進行測試，詳見[相容性紀錄（簡體中文）](docs/compatibility.md)。
-
 在 DSH 的外掛頁面選擇新增外掛，貼上下方的套件名稱。核對發行者和版本後確認安裝。
 
 ~~~text
@@ -141,7 +139,7 @@ dsh web
 
 ## 文件與參與方式
 
-[使用指南（簡中）](docs/guide.zh-CN.md) · [VulcanSkills 與 CodeKit（簡體中文）](docs/codekit-and-skills.md) · [壓縮門檻（簡中）](docs/context-threshold.md) · [相容性測試（簡中）](docs/compatibility.md) · [數位簽章模型目錄](https://github.com/OpenVulcan/openvulcan-models)
+[使用指南（簡中）](docs/guide.zh-CN.md) · [VulcanSkills 與 CodeKit（簡體中文）](docs/codekit-and-skills.md) · [壓縮門檻（簡中）](docs/context-threshold.md) · [相容性與升級（簡中）](docs/compatibility.md) · [介面設計規範（簡中）](https://github.com/OpenVulcan/dsh-openvulcan/blob/main/DESIGN.md) · [數位簽章模型目錄](https://github.com/OpenVulcan/openvulcan-models)
 
 歡迎貢獻程式碼或翻譯。透過 [GitHub Issues](https://github.com/OpenVulcan/dsh-openvulcan/issues) 回報問題時，請附上 DSH 和外掛版本、使用的用戶端及重現步驟，並先移除金鑰與個人資料。
 

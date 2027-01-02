@@ -8,3 +8,4 @@ packages/openvulcan/lib/
 .temp/
 
 /promo/
+/.internal/

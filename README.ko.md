@@ -25,8 +25,6 @@
 
 **DSH 0.4.0-rc.1 이상**이 필요합니다.
 
-DSH `0.4.0-rc.2`와 `0.4.1-alpha.1`의 변경 사항을 검토했습니다. OpenVulcan 0.1.48에서는 추가 DeepSeek 계정 인증과 생성된 미디어 파일 저장에 새 API를 사용합니다. DSH 변경 사항에 따라 테스트할 기능을 선정하는 방법은 [호환성 검증 기록(중국어)](docs/compatibility.md)에서 확인할 수 있습니다.
-
 DSH 플러그인 화면에서 **Add plugin**을 선택하고 아래 패키지 이름을 붙여 넣으세요. 게시자와 버전을 확인한 후 설치하세요.
 
 ~~~text
@@ -141,7 +139,7 @@ dsh web
 
 ## 문서 및 참여 방법
 
-[사용 안내서(중국어)](docs/guide.zh-CN.md) · [VulcanSkills 및 CodeKit 안내서 (중국어)](docs/codekit-and-skills.md) · [압축 설정(중국어)](docs/context-threshold.md) · [호환성 테스트(중국어)](docs/compatibility.md) · [서명된 모델 카탈로그](https://github.com/OpenVulcan/openvulcan-models)
+[사용 안내서(중국어)](docs/guide.zh-CN.md) · [VulcanSkills 및 CodeKit 안내서 (중국어)](docs/codekit-and-skills.md) · [압축 설정(중국어)](docs/context-threshold.md) · [호환성 및 업데이트(중국어)](docs/compatibility.md) · [인터페이스 디자인 가이드(중국어)](https://github.com/OpenVulcan/dsh-openvulcan/blob/main/DESIGN.md) · [서명된 모델 카탈로그](https://github.com/OpenVulcan/openvulcan-models)
 
 코드와 번역 기여를 환영합니다. [GitHub Issues](https://github.com/OpenVulcan/dsh-openvulcan/issues)에 문제를 신고할 때는 DSH 및 플러그인 버전, 클라이언트, 재현 절차를 적고 인증 정보와 개인 정보는 삭제하세요.
 

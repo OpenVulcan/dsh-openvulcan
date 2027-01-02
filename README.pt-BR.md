@@ -25,8 +25,6 @@
 
 Requer **DSH 0.4.0-rc.1 ou posterior**.
 
-Revisamos as mudanças do DSH `0.4.0-rc.2` e `0.4.1-alpha.1`. OpenVulcan 0.1.48 usa as novas APIs para autorizar contas adicionais do DeepSeek e salvar os arquivos de mídia gerados. O [registro de compatibilidade](docs/compatibility.md) (em chinês) explica como escolhemos os testes com base nas mudanças do DSH.
-
 Na lista de plugins do DSH, clique em **Adicionar plug-in** e cole o nome do pacote abaixo. Confira o editor e a versão antes de confirmar a instalação.
 
 ~~~text
@@ -141,7 +139,7 @@ dsh web
 
 ## Documentação e contribuições
 
-[Guia de uso (chinês)](docs/guide.zh-CN.md) · [VulcanSkills e CodeKit (chinês)](docs/codekit-and-skills.md) · [Compactação (chinês)](docs/context-threshold.md) · [Testes de compatibilidade (chinês)](docs/compatibility.md) · [Catálogo de modelos assinado](https://github.com/OpenVulcan/openvulcan-models)
+[Guia de uso (chinês)](docs/guide.zh-CN.md) · [VulcanSkills e CodeKit (chinês)](docs/codekit-and-skills.md) · [Compactação (chinês)](docs/context-threshold.md) · [Compatibilidade e atualizações (em chinês)](docs/compatibility.md) · [Guia de design (em chinês)](https://github.com/OpenVulcan/dsh-openvulcan/blob/main/DESIGN.md) · [Catálogo de modelos assinado](https://github.com/OpenVulcan/openvulcan-models)
 
 Contribuições de código e traduções são bem-vindas. Ao relatar um problema em [GitHub Issues](https://github.com/OpenVulcan/dsh-openvulcan/issues), inclua as versões do DSH e do plugin, o cliente e as etapas para reproduzi-lo. Remova credenciais e dados pessoais antes de enviar.
 

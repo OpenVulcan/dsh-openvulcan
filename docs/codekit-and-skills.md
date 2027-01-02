@@ -4,7 +4,7 @@ DSH 只需安装 `dsh-openvulcan` 主包。VulcanSkills 是主包内可单独开
 
 ## 安装 Vulcan Work
 
-在 DSH 桌面端打开「设置 → VulcanSkills → 官方技能」，选择 [Vulcan Work](https://github.com/OpenVulcan/vulcanskills-work) 并点击「安装」。VulcanSkills 从所选下载源获取 `vulcanskills-work`。安装后才注册 `/vulcan-work` 和文档操作，默认通过 `vulcan_skills_call` 按需调用。基础读写使用 DSH 桌面端的工作区 Python。Office 只读预览可以保持关闭。重算、转换和扫描识别依赖会话内的原生 Office 工具。详见[安装条件和验证方法](skills-work.md)。
+在 DSH 桌面端打开「设置 → VulcanSkills → 官方技能」，选择 [Vulcan Work](https://github.com/OpenVulcan/vulcanskills-work) 并点击「安装」。VulcanSkills 从所选下载源获取 `vulcanskills-work`。安装后才注册 `/vulcan-work` 和文档操作，默认通过 `vulcan_skills_call` 按需调用。基础读写使用 DSH 桌面端的工作区 Python。Office 只读预览可以保持关闭。重算、转换和扫描识别依赖会话内的原生 Office 工具。详见[安装条件与文档处理方法](skills-work.md)。
 
 ## 安装 CodeKit
 
@@ -84,42 +84,17 @@ DSH 选择 npmmirror 时，推荐组合使用下表的国内镜像。也可以�
 
 实际执行仍逐次经过 DSH 权限链和参数校验。为兼容旧会话，省略 `operation` 时按 `call` 校验，旧版带摘要的名称也可用于统一入口。所有查询和调用都检查当前会话的有效指引及工具模式。被同名指引覆盖、切回显式或停用的动作不能通过旧名称执行。
 
-## 原生技能包约定
+## 原生技能兼容性
 
-- [官方清单](https://github.com/OpenVulcan/vulcan-skills/blob/main/src/official.json)固定技能 ID、名称、指引短名 `guideName`、npm 包名、工具前缀、驱动、支持平台和有冲突的旧插件。CodeKit 的默认包名为 `vulcanskills-codekit`。已安装的 `@openvulcan/vulcanskills-codekit` 可继续使用，确认升级后沿用技能 ID、启用状态和工具偏好。
-- [宿主校验器](https://github.com/OpenVulcan/vulcan-skills/blob/v0.1.0/src/native-manifest.js)读取 `openvulcan.native` 清单。`manifestVersion` 必须有对应的解析器。`engines.vulcanSkills` 声明宿主最低版本，`protocol` 声明技能实际使用的正整数协议号。两者分别校验。CodeKit 要求 VulcanSkills `>=0.1.0`，使用协议 `1` 和 `codekit-v1`，支持 Windows、macOS、Linux 的 x64 和 ARM64。宿主升级后只要仍支持协议 1 即可继续使用。若宿主只保留协议 2，则不可加载旧协议技能。协议 2 的技能可另行声明自己的最低版本。仅凭产品版本号无法判断兼容。普通 Node.js、Python 技能仍沿用各自运行器的协议。
-- `registration` 声明指引名称、工具前缀、指引路径、显示策略和调用默认值。每个工具声明 `id`、`description` 和对象参数的 JSON Schema `parameters`，可用 `invocation` 覆盖包默认值。用户设置独立保存在安装目录的状态文件中。
-- 获取官方版本时先核对 npm 或离线摘要文件的 `vulcanSkills` 字段，再校验完整归档和内部清单。对照 `native/index.json` 核对所有目标的 SHA-256，仅在临时安装目录释放当前平台的 `payload/`。FFI 版本取自该包索引，允许与技能版本不同。旧 `openvulcan.native/1` 分平台代次仅用于读取已安装包，用户更新时再切换。
-- 通用 `process-v1` 驱动运行 `native/<平台>/` 下的 `skill.exe` 或 `skill`，从标准输入读取一次 `{"action":"…","args":{}}`，标准输出返回一个包含 `value` 或 `error` 的 JSON 对象。CodeKit 采用专用 `codekit-v1` 驱动，封装原生库、检索和 DSH 受控写入。
-- 只允许清单内的原生包。核验官方版本、目标平台和 SHA-512 后解包，安装时检查清单与参数定义，调用时复核文件摘要、启用状态、模式和参数。手动导入的原生归档须与当前官方版本的摘要一致。普通技能不能占用官方 ID 或指定宿主执行命令。
+安装原生技能时，VulcanSkills 会分别核对运行时版本、技能协议和操作系统。CodeKit 要求 VulcanSkills 0.1.0 或更高版本和协议 1，支持 Windows、macOS、Linux 的 x64 和 ARM64。
+
+原生技能只接受官方清单内的包。离线导入也要与官方版本的摘要一致。如果提示校验失败，请重新下载对应版本的完整归档。普通 Node.js 和 Python 技能使用各自的运行环境。
 
 ## 大结果
 
 原生工具和隐式调用共享同一处理逻辑。运行器完成输出校验后，32 KiB 以内的值保留原类型。更大的结果由 DSH 按会话保存全文，调用方收到首尾预览、字节数、位置和读取提示。保存失败会明确报错。运行器原有的单帧 4 MiB 限制仍适用，包括 JSON 封装。
 
 使用本地存储时，调用 `vulcan_skills_read`，传入 `resultId`，从 `offset: 0` 开始按返回的 `nextOffset` 继续，直到其为 `null`。拼接各段 `text` 后再解析 JSON。每段最多 8 KiB，按 UTF-8 字符边界切分。读取编号仅限生成结果的会话使用，插件本次运行保留最近 512 个编号。重启或编号过期后，仍可按 DSH 提供的文件位置和提示读取，文件有效期由 DSH 管理。
-
-## 构建与验证
-
-在本仓库运行以下命令即可构建。pnpm 从 npm 获取 [VulcanSkills](https://www.npmjs.com/package/vulcanskills)，版本由根目录的 `package.json` 固定，`pnpm-lock.yaml` 记录完整性摘要。构建从 `vulcanskills/core` 引入运行时和官方技能清单，将它们编入主包，并附带 Node.js 和 Python 的 worker。开发者无需克隆核心仓库，用户无需另装运行器。
-
-VulcanSkills 0.1.3 已内置分项下载功能。主包构建时使用锁文件中的正式版本，CodeKit 和 Work 通过「官方技能」分别检查和安装更新。
-
-自 VulcanSkills 0.1.1 起，普通技能和官方技能的安装与更新都通过 `onProgress` 报告进度。OpenVulcan 将进度转发给当前请求，并在刷新工具和指引后返回最新目录。
-
-```powershell
-pnpm install --frozen-lockfile
-pnpm test
-pnpm pack:dsh
-node scripts/matrix.mjs --skills
-node scripts/check-codekit.mjs
-```
-
-要验证在线安装和更新进度，运行页面测试前将 `OV_CODEKIT_UPDATE_FROM` 设为 npm 上可用的旧版 CodeKit 版本号。测试会先安装指定版本，再更新到当前版，卸载后从首页重新安装。
-
-常规主包不含 CodeKit 原生归档。仅在离线测试时，按照 [CodeKit 构建指南](https://github.com/OpenVulcan/vulcanskills-codekit/blob/main/docs/build.md) 准备归档和 `openvulcan.codekit.json`，将 `OV_SKILLS_DIR` 指向它们所在目录，执行 `node scripts/pack.mjs --local`。设置 `OV_OFFLINE_SKILLS=1` 后执行页面测试即可使用 `dist/local/embedded/` 下的测试包。
-
-[页面测试](../scripts/skills-check.mjs)在隔离 profile 验证原生和 Vulcan 两种风格、首页安装、设置持久化与卸载。可将 `OV_LEGACY_SKILLS` 和 `OV_LEGACY_KIT` 分别指向独立运行器和旧 CodeKit 的 tgz，验证共存提示。[联合检查](../scripts/check-codekit.mjs)复用 `.matrix/<DSH 版本>`，在临时 profile 中检查标准与 PTC 模式、权限拦截、热切换、大结果读取和卸载。省略 `--codekit-only` 时还会测试 Node.js 与 Python，首次运行会联网准备解释器。验证不调用付费模型。
 
 ## 原生 CodeKit
 

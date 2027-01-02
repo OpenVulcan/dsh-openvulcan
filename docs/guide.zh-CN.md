@@ -1,8 +1,10 @@
 # OpenVulcan 使用指南
 
-[返回中文首页](../README.zh-CN.md) · [English](../README.md) · [版本验证](compatibility.md)
+[返回中文首页](../README.zh-CN.md) · [English](../README.md) · [兼容性与升级](compatibility.md) · [界面设计规范](../DESIGN.md)
 
-[安装或升级](#安装或升级) · [项目分组](#项目分组) · [供应商与账号](#多账号管理) · [用量统计](#用量统计) · [模型配置](#模型配置) · [VulcanSkills 与 CodeKit](codekit-and-skills.md) · [压缩阈值](context-threshold.md) · [多模态](#本地多模态清单与内置技能) · [环境变量](#环境变量) · [主题](#vulcan-主题) · [开发与验证](#结构与验证)
+[安装或升级](#安装或升级) · [主题](#vulcan-主题) · [项目分组](#项目分组) · [Git 与变更审查](vulcan-git.md) · [Bots 与记忆](collaboration.md) · [会话优化](session-optimization.md)
+
+[供应商与账号](#多账号管理) · [模型配置](#模型配置) · [用量统计](#用量统计) · [压缩阈值](context-threshold.md) · [多模态](#本地多模态清单与内置技能) · [VulcanSkills 与 CodeKit](codekit-and-skills.md) · [环境变量](#环境变量) · [本地安装包](#构建本地安装包)
 
 ## 插件包与组件
 
@@ -18,6 +20,10 @@
 | [归档管理](#归档管理) | 筛选、恢复或彻底删除已归档会话 | 隐藏管理页，归档与用量均保留 |
 | [通知](#通知) | 在此设备接收后台会话完成和失败提醒 | 停止监听并关闭已发出的通知，保留设备偏好 |
 | [项目分组](#项目分组) | 工作区分组、拖动排序和置顶 | 侧栏恢复 DSH 布局，已保存的分组和顺序保留 |
+| [Git 与变更审查](vulcan-git.md) | 查看差异、提交、同步和浏览历史 | 恢复接管前的 DSH 工作树组件设置 |
+| [Bots](collaboration.md) | 与助手对话、委派任务、跟进项目 | 停用 Bots 入口，普通会话仍可使用独立的记忆组件 |
+| [记忆](collaboration.md#记忆) | 管理用户画像、全局和项目记忆 | 停止注入和整理，保留已保存的记忆 |
+| [会话优化](session-optimization.md) | 分析日志占用、压缩历史和清理空会话 | 隐藏管理入口，保留日志与备份 |
 | [VulcanSkills](codekit-and-skills.md) | 安装和管理 CodeKit、Vulcan Work 及第三方技能，设置工具调用方式和指引 | 停止提供技能工具和指引，保留已安装的技能 |
 | Vulcan 主题 | 全局配色、直角和原版 Vulcan Code 样式 | 恢复 Harness 外观，模型管理可以继续使用 |
 
@@ -76,7 +82,7 @@
 
 启用 Vulcan 主题后，右上角的下拉菜单可以切换主题、会话正文字号、阅读宽度和界面语言。字号与语言沿用 DSH 的设置。阅读宽度提供紧凑、标准、宽、特宽和全宽五档。标准档沿用 DSH 的自适应宽度或之前手动拖动的宽度，其余档位让消息和输入框同步调整，不会覆盖原有拖动记录。Windows 和 Linux 桌面端的「应用」项打开原生菜单。macOS 保留系统菜单栏和左上角窗口按钮，快捷菜单位于会话标题栏右侧。
 
-首次安装保留原生外观。点击「恢复原生外观」回到原有明暗偏好，也可以直接点上方的原生外观选项。选择任一 Vulcan 主题后，直角界面开关固定为开启。原生外观保留单独的直角选项。要同步 Vulcan Code 的布局尺寸、页签、导航、供应商和模型组件样式，在仓库根目录运行 `node scripts/sync-vulcan.mjs ../vulcan-code`。普通构建直接使用仓库里的同步结果。
+首次安装保留原生外观。点击「恢复原生外观」回到原有明暗偏好，也可以直接点上方的原生外观选项。选择任一 Vulcan 主题后，直角界面开关固定为开启。原生外观保留单独的直角选项。
 
 ## 设置与模型管理
 
@@ -313,22 +319,12 @@ MiniMax 国内版、国际版的密钥和账号分别管理。API 调用可能�
 
 若要请其他模型分析工作区内的 MP4，在「多模态扩展设置 → 视频理解」单独勾选模型和账号。外部工具默认关闭。当前模型已开启直接视频输入时，不向它推荐外部视频理解技能。
 
-### 输入能力验证记录
+### 找不到附件开关时
 
-从清单接口 14 起，输入验证、思考模式、首帧规则、套餐和活动上限随签名清单一起更新。下面的表格是测试当日的记录。实际可用能力还取决于当前账号的授权和你的选择，更新清单不会替你打开多模态开关。
+先核对当前账号、模型和接入协议。可用的输入方式随[模型目录](#模型目录与更新)更新，更新不会自动开启多模态。可查阅 OpenDesign 的[逐模型支持记录](https://github.com/OpenVulcan/openvulcan-models/blob/main/providers/open-design.json)。
 
-2026-12-31，每项使用独立的两组随机数字，提示词和文件名不含答案。PDF 要按上下顺序读出数字，4 秒无声 MP4 要按前后顺序读出数字。只接受有序匹配的完整回复。[逐模型记录](https://github.com/OpenVulcan/openvulcan-models/blob/main/providers/open-design.json)按模型 ID、协议和格式分别生效。
-
-| 输入 | 协议 | 通过 | 未通过 |
-| --- | --- | --- | --- |
-| PDF | Anthropic Messages · `document` | 11 / 11 | 无 |
-| PDF | OpenAI Responses · `input_file` | 11 / 11 | 无 |
-| PDF | Chat Completions · `file` | 11 / 14 | Grok 4.5、4.6、4.7 均返回 HTTP 400 |
-| MP4 | Chat Completions · `video_url` | 20 / 24 | Kimi K3 返回 HTTP 400。Gemini 4 Carbon、Hydrogen、Neon 返回 HTTP 200，回答均为 `NONE` |
-
-OpenDesign 的账号目录只给 MiniMax M4 标了文本输入。通过 Chat Completions 分别发送 PNG 和 JPEG 后，M4 两次都读对了图中的 8 位随机数字、颜色、形状和左右顺序。因此这条线路保留模型清单中的图片输入能力。账号仍需有权使用 M4。
-
-以上失败只影响表中对应的输入方式。恢复前需使用新样本在同一协议重新验证内容，再更新记录。刷新模型目录不会解除限制。
+- 在 Chat Completions 入口，Grok 4.5、4.6、4.7 暂不支持 PDF 直传。Kimi K3 和 Gemini 4 Carbon、Hydrogen、Neon 暂不支持 MP4 直传。限制只针对对应入口和文件格式。
+- OpenDesign 的 MiniMax M4 可以通过 Chat Completions 接收图片，前提是当前账号有权使用 M4。
 
 ## 如何处理录音
 
@@ -344,20 +340,16 @@ OpenDesign 的账号目录只给 MiniMax M4 标了文本输入。通过 Chat Com
 
 外部听音通过 `openvulcan-audio-read` 技能调用。OpenDesign 接收工作区内的 WAV 或 MP3 文件，单文件不超过 16 MiB。技能用 `media_run` 提交相对路径 `file` 和问题 `prompt`。OpenDesign API 和 OpenDesign Account 分开授权。「未验证」表示该线路虽声明支持音频，但尚未通过听辨测试。调用失败不会切换账号、模型或协议。
 
-### OpenDesign 暂停听音的模型
+### OpenDesign 听音限制
 
-2026-12-31 使用合成 WAV 口令实测。以下四个模型的账号目录声明支持音频，但请求均返回 `upstream_error`，没有得到可核对的听辨结果。具体原因尚未确定。
+OpenDesign API 和 OpenDesign Account 暂停以下模型的音频直传和外部听音，即使以前勾选过也无法使用。
 
-| 模型 | Chat Completions | Responses |
-| --- | --- | --- |
-| `gpt-6.3-astra` | HTTP 400 | HTTP 400 |
-| `seed-2.1-lite` | HTTP 400 | 未测 |
-| `seed-2.2-turbo` | HTTP 400 | 未测 |
-| `muse-spark-1.3` | HTTP 404 | 未测 |
+- `gpt-6.3-astra`
+- `seed-2.1-lite`
+- `seed-2.2-turbo`
+- `muse-spark-1.3`
 
-OpenDesign API 和 OpenDesign Account 都暂停这四个模型的音频直传和外部听音，已有选择不会绕过限制。普通对话、图片输入以及其他供应商的同名模型不受影响。
-
-复测时先确认账号仍有音频权限，再通过该模型实际使用的协议发送一段新的 WAV 口令。请求中不写答案，核对返回内容是否准确。通过后更新[听辨记录](https://github.com/OpenVulcan/openvulcan-models/blob/main/providers/open-design.json)和对应协议的适配测试。仅刷新模型目录或收到 HTTP 200 不会自动恢复。
+普通对话、图片输入和其他供应商的同名模型不受影响。
 
 ## OpenDesign 生图、编辑与视频
 
@@ -411,11 +403,7 @@ HappyWan 和 MAGI-2 同时提交时可能触发并发限制。遇到 429 且未�
 - 独立检测页打开时就可以调整设置。模型区分别显示目录、账号和配置的读取进度。再次进入会复用当前客户端的列表，配置、凭据或模型变化时重新读取。右上角「刷新」只刷新可检测模型，不下载参考库。
 - 模式、采样方式、参考源和单次请求超时保存在当前设备。页面只查询本地缓存大小。首次检测缺少有效缓存时才下载[官方参考库](https://lm.ikale.io/data/)，默认按 SDK 顺序使用官方源和项目指定的 npm 镜像。缓存满 24 小时后，检测时在后台比对版本，版本未变就不下载数据分块。更新在后续加载时生效。切换来源不会清除共享缓存。
 
-开发者在 [同步脚本](../scripts/sync-dubias.mjs) 中维护 SDK 来源。`pnpm build` 使用已校验的随包副本。`pnpm pack:dsh` 检查上游 main，发现新提交时从原始源码构建并用官方参考库验证。打包和发布前会核对固定提交，编译后的 SDK、许可证和摘要随包提供。无需单独发布 SDK。
-
 ## 模型目录与更新
-
-维护时可运行 `node --import tsx scripts/check-provider-list.mjs open-design`，用当前进程的 `OPENDESIGN_API_KEY` 比对已授权的对话模型和独立媒体目录。`inputCoverage` 按音频、视频和文件区分账号声明、可开启的直传、外部工具及未适配项。每类的 `disabled` 列出测试失败的模型、原因和当前账号是否仍声明这项能力。`media.additional` 列出独立媒体目录中尚未收录的模型。Step 使用 `STEP_API_KEY`，参数为对应的 `stepfun-cn`、`stepfun-global`、`stepfun-plan-cn` 或 `stepfun-plan-global`。脚本只查询目录，不发起推理或修改设置。
 
 「设置 → 模型服务 → 模型目录」列出供应商、接口版本、用量支持、对话模型的推荐窗口与上限。展开「多模态与工具」可查看各服务入口的模型和用途。登录、选择或补充对话模型请到「供应商与模型」。多模态模型与搜索服务在「多模态扩展设置」选择。
 
@@ -445,7 +433,7 @@ HappyWan 和 MAGI-2 同时提交时可能触发并发限制。遇到 429 且未�
 
 ## 用量统计
 
-从侧栏的柱状图或「设置 → 应用 → 用量统计」进入。「用量概览」默认合计会话和模型指纹检测的用量，可在「全部来源」中单选「会话」或「模型指纹检测」。账号卡片上的套餐剩余额度仍由供应商返回。
+从侧栏的柱状图或「设置 → 应用 → 用量统计」进入。「用量概览」默认汇总全部来源。打开「全部来源」可单独查看会话、多模态或模型指纹检测。启用对应组件后，还可筛选 [Bots](collaboration.md#会话模型与用量) 和记忆服务。停用组件会隐藏对应筛选，保留历史用量。账号卡片上的套餐剩余额度仍由供应商返回。
 
 模型指纹检测按每路采样分别记录。三路都返回用量时计为三次请求。中断前已上报的用量也会保留，进度估算、参考库下载和本地评分不计入统计。仅记录采样期间持续启用「用量统计」的请求，关闭期间的检测不会补录。统计库不保存检测题目、回答或评分结果。
 
@@ -542,29 +530,15 @@ ChatGPT 套餐的每个 `/v1/responses` 请求都启用 [context_management](htt
 dsh plugin --profile web remove dsh-openvulcan
 ~~~
 
-## 结构与验证
+<a id="结构与验证"></a>
 
-- packages/core 和 packages/harness 负责模型标识、可见性和配置版本冲突。
-- packages/provider-chatgpt 实现授权、凭据轮换和目录发现，复用 Harness 的 PiAiAdapter。
-- packages/theme 通过 Harness 主题服务注册配色，并在通用设置中提供主题预览和直角开关。
-- packages/project-groups 管理工作区分组和侧栏布局。packages/skills 负责技能管理界面及 DSH 集成，构建、协议与验证方式见 [VulcanSkills 与 CodeKit](codekit-and-skills.md)。
-- packages/model-manager 提供模型库和多语言界面。packages/openvulcan 将宿主和 Web 模块装配为一个 Cordis bundle。
+## 构建本地安装包
 
-开发环境使用 Harness 支持的 Node.js（本次 24.22.3）、pnpm 12.16.1 和 npm。在仓库根目录执行以下命令。
+想试用尚未发布的改动时，可以从源码构建。准备 DSH 支持的 Node.js、npm 和仓库 `package.json` 指定的 pnpm 版本，在仓库根目录执行以下命令。打包时会联网检查 Dubias SDK 的上游版本。
 
 ~~~sh
 pnpm install --frozen-lockfile
-pnpm test
 pnpm pack:dsh
-pnpm exec playwright-core install chromium
-pnpm test:matrix
-pnpm test:matrix --packages
 ~~~
 
-仓库根目录直接声明 DSH bundle。GitHub 安装复用 `packages/openvulcan/cordis.patch.yml`，从 npm 加载固定版本的兼容包，无需执行安装脚本。工作区通过 pnpm 的本地链接使用源码构建产物。发布稳定版前，将根目录与 `packages/openvulcan` 的版本号和根目录的 `dependencies["@openvulcan/dsh-openvulcan"]` 一起更新。请勿直接发布工作区根目录。
-
-运行 `pnpm pack:dsh` 一次生成两份归档和 `dist/dsh-pair.json`。短包内置相同的运行模块，两个包用相同的加载名和条目 ID，以便 DSH 继续识别用户设置。验证原地升级时，将旧的组织包归档放在 dist 并设置 `OV_UPGRADE_FROM` 为旧版本号，再运行 `pnpm test:matrix --packages`。设置 `OV_GIT_SOURCE=github:OpenVulcan/dsh-openvulcan` 可同时验证 GitHub 独立安装、加载和卸载。
-
-`pnpm release:dsh` 只检查归档和线上版本。确认发布时运行 `pnpm release:dsh --publish`，按同一份清单依次上传两个包并核验公开下载。等待 npm 处理时可用 `pnpm release:dsh --verify` 单独复查。如果只有一个包发布成功，保留原归档再执行发布，已发布且摘要相同的包会跳过，版本相同但内容不同会停止。公开安装回归可设置 `OV_PUBLIC_PACKAGES=1` 后运行 `pnpm test:matrix --packages`。
-
-产物在 dist。矩阵脚本会将待验证的 Harness 版本安装到 .matrix，在系统临时目录新建隔离配置，通过 Chromium 测试实际安装包和原生界面。测试进程为 OAuth 和推理提供本地模拟响应，签名、回调、凭据持久化、网络请求组装和流式解析都由真实代码执行。测试服务不进入安装包，不需要真实账号。测试结果、请求结构摘要和截图保存在脚本输出的临时路径。可用 MATRIX_NODE 指向兼容的 Node 可执行文件，或用 node scripts/matrix.mjs 0.4.0-rc.1 测试指定版本。
+在 `dist/dsh-pair.json` 查看生成的两个安装包。新装请选择 `dist/` 下的 `dsh-openvulcan-<版本>.tgz`。按[安装或升级](#安装或升级)中的说明，将包名替换为带 `file:` 前缀的归档绝对路径，无需同时安装两个包。

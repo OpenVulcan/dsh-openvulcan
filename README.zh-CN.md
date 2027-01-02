@@ -25,8 +25,6 @@
 
 需要 **DSH 0.4.0-rc.1 或更高版本**。
 
-我们已审查 DSH `0.4.0-rc.2` 和 `0.4.1-alpha.1` 的改动。OpenVulcan 0.1.48 已适配 DeepSeek 附加账号授权和多模态文件保存。每次升级都根据上游改动选择受影响的功能进行验证，详见[兼容性记录](docs/compatibility.md)。
-
 在 DSH 中打开「插件 → 添加插件」，将下面的包名粘贴到「包名或地址」。核对发布者和版本后确认安装。
 
 ~~~text
@@ -60,7 +58,7 @@ OpenVulcan 是开源插件。你可以直接使用已有的供应商账号，无
 
 在「Git 操作 → 刷新设置」调整当前 DSH 配置下所有仓库的刷新频率。本地变化默认每 5 秒最多自动刷新一次。打开 Git 操作或本地审查时，自动 Fetch 默认每 5 分钟检查当前分支的上游，可改间隔或关闭。Fetch 不会合并代码或改动工作区文件。
 
-组件默认接管 DSH 内置的「变更请求与工作树」。在「插件 → OpenVulcan」关闭「Git 与变更审查」会恢复接管前的选择。手动开启官方组件也会交还控制权。在本地界面手动操作 Git 使用本人系统权限，即使会话设为只读也可以提交。AI 工具继续遵守会话权限。[查看设计与验证说明](docs/vulcan-git.md)
+组件默认接管 DSH 内置的「变更请求与工作树」。在「插件 → OpenVulcan」关闭「Git 与变更审查」会恢复接管前的选择。手动开启官方组件也会交还控制权。在本地界面手动操作 Git 使用本人系统权限，即使会话设为只读也可以提交。AI 工具继续遵守会话权限。[查看 Git 操作指南](docs/vulcan-git.md)
 
 ## 供应商与账号
 
@@ -173,11 +171,11 @@ dsh web
 dsh plugin --profile web add github:OpenVulcan/dsh-openvulcan
 ~~~
 
-仓库根目录是 DSH 插件包，安装时从 npm 获取同版本的 `@openvulcan/dsh-openvulcan` 运行模块，与 npm 安装共用插件 ID。要体验尚未发布的源码改动，请先[构建本地安装包](docs/guide.zh-CN.md#结构与验证)。
+仓库根目录是 DSH 插件包，安装时从 npm 获取同版本的 `@openvulcan/dsh-openvulcan` 运行模块，与 npm 安装共用插件 ID。要体验尚未发布的源码改动，请先[构建本地安装包](docs/guide.zh-CN.md#构建本地安装包)。
 
 ## 文档与参与
 
-[使用指南](docs/guide.zh-CN.md) · [VulcanSkills 与 CodeKit](docs/codekit-and-skills.md) · [压缩阈值](docs/context-threshold.md) · [版本验证记录](docs/compatibility.md) · [签名模型清单](https://github.com/OpenVulcan/openvulcan-models)
+[使用指南](docs/guide.zh-CN.md) · [VulcanSkills 与 CodeKit](docs/codekit-and-skills.md) · [压缩阈值](docs/context-threshold.md) · [兼容性与升级](docs/compatibility.md) · [界面设计规范](https://github.com/OpenVulcan/dsh-openvulcan/blob/main/DESIGN.md) · [签名模型清单](https://github.com/OpenVulcan/openvulcan-models)
 
 欢迎提交代码和翻译。通过 [GitHub Issues](https://github.com/OpenVulcan/dsh-openvulcan/issues) 反馈问题时，请附上 DSH 和插件版本、使用的客户端及复现步骤，并移除密钥和个人信息。
 

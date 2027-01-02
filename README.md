@@ -25,8 +25,6 @@
 
 Requires **DSH 0.4.0-rc.1 or later**.
 
-We reviewed the changes in DSH `0.4.0-rc.2` and `0.4.1-alpha.1`. OpenVulcan 0.1.48 uses the updated APIs to authorize additional DeepSeek accounts and save generated media. See [how we select tests based on DSH changes](docs/compatibility.md) (in Chinese).
-
 In DSH, open **Plugins → Add plugin**. Paste the package name below, check the publisher and version, then confirm the installation.
 
 ~~~text
@@ -173,11 +171,11 @@ To install from GitHub instead, use the following command before starting the se
 dsh plugin --profile web add github:OpenVulcan/dsh-openvulcan
 ~~~
 
-The repository root is a DSH bundle. It loads the matching release of `@openvulcan/dsh-openvulcan` from npm and uses the same plugin IDs as the npm package. To try unpublished source changes, [build the local packages](docs/guide.zh-CN.md#结构与验证).
+The repository root is a DSH bundle. It loads the matching release of `@openvulcan/dsh-openvulcan` from npm and uses the same plugin IDs as the npm package. To try unpublished source changes, [build the local packages](docs/guide.zh-CN.md#构建本地安装包).
 
 ## Documentation and contributions
 
-[User guide (中文)](docs/guide.zh-CN.md) · [VulcanSkills and CodeKit (中文)](docs/codekit-and-skills.md) · [Compaction (中文)](docs/context-threshold.md) · [Compatibility checks (中文)](docs/compatibility.md) · [Signed model catalog](https://github.com/OpenVulcan/openvulcan-models)
+[User guide (中文)](docs/guide.zh-CN.md) · [VulcanSkills and CodeKit (中文)](docs/codekit-and-skills.md) · [Compaction (中文)](docs/context-threshold.md) · [Compatibility and upgrades (中文)](docs/compatibility.md) · [Interface design (中文)](https://github.com/OpenVulcan/dsh-openvulcan/blob/main/DESIGN.md) · [Signed model catalog](https://github.com/OpenVulcan/openvulcan-models)
 
 Code and translation contributions are welcome. When reporting a problem on [GitHub Issues](https://github.com/OpenVulcan/dsh-openvulcan/issues), include your DSH and plugin versions, client and steps to reproduce. Remove credentials and personal information first.
 

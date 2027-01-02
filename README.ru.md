@@ -25,8 +25,6 @@
 
 Требуется **DSH 0.4.0-rc.1 или новее**.
 
-Мы проверили изменения в DSH `0.4.0-rc.2` и `0.4.1-alpha.1`. В OpenVulcan 0.1.48 обновили авторизацию дополнительных аккаунтов DeepSeek и сохранение созданных медиафайлов. В [журнале совместимости](docs/compatibility.md) (на китайском языке) описано, как мы выбираем тесты с учётом изменений в DSH.
-
 В списке плагинов DSH выберите **Добавить плагин** и вставьте имя пакета. Проверьте издателя и версию, затем подтвердите установку.
 
 ~~~text
@@ -141,7 +139,7 @@ dsh web
 
 ## Документация и участие
 
-[Руководство (на китайском)](docs/guide.zh-CN.md) · [VulcanSkills и CodeKit (на китайском)](docs/codekit-and-skills.md) · [Сжатие контекста (на китайском)](docs/context-threshold.md) · [Проверки совместимости (на китайском)](docs/compatibility.md) · [Подписанный каталог моделей](https://github.com/OpenVulcan/openvulcan-models)
+[Руководство (на китайском)](docs/guide.zh-CN.md) · [VulcanSkills и CodeKit (на китайском)](docs/codekit-and-skills.md) · [Сжатие контекста (на китайском)](docs/context-threshold.md) · [Совместимость и обновление (на китайском)](docs/compatibility.md) · [Дизайн интерфейса (на китайском)](https://github.com/OpenVulcan/dsh-openvulcan/blob/main/DESIGN.md) · [Подписанный каталог моделей](https://github.com/OpenVulcan/openvulcan-models)
 
 Мы приветствуем вклад в код и переводы. При обращении через [GitHub Issues](https://github.com/OpenVulcan/dsh-openvulcan/issues) укажите версии DSH и плагина, тип клиента и шаги для воспроизведения проблемы. Сначала удалите учётные и личные данные.
 
