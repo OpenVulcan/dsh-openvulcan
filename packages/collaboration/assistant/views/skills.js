@@ -192,6 +192,7 @@ export function createSkills({ ctx, visitSkills, React, h, t, date, Problem, use
       proposal ? h('small', null, l(draft.external ? 'external' : draft.automatic ? 'automatic' : 'requested')) :
         h('small', null, l('uses', { count: item.uses }),
           item.lastUsed != null && ' · ' + l('lastUsed', { date: date(item.lastUsed) })),
+      !proposal && item.reviewDue && h('small', null, t('work.reviewSkill')),
       proposal && active && h('details', { className: 'ov-bot-skill-before' },
         h('summary', null, l('current')), h(Revision, { revision: active, render, origin: item.origin })),
       !proposal && draft && h('small', null, l('reviewUpdate')),

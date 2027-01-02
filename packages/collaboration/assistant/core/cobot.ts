@@ -1384,7 +1384,9 @@ export function registerCoBot(ctx: Host, memory: ProjectMemory, experiments: Exp
       if (!available(agent)) return ''
       const extensions = ownerTurn(agent) && ctx.get('openvulcanToolbox') &&
         ctx.get('openvulcanBotAccess')?.tool?.('cobot', 'vulcan_tools_call') !== false ? extensionGuide : ''
-      return extensions + mainPrompt({ owner: ownerTurn(agent), sessions: mayReadSessions(agent), connected: connected() && !connectorPaused(),
+      const learn = ownerTurn(agent) && memory.active('global') && memory.settings().skillsEnabled
+        ? 'After verifying a reusable multi-step workflow, offer to save a generalized guide using ovmemory_skill propose. Check for existing skills first. Never include private content or assume approval.\n' : ''
+      return learn + extensions + mainPrompt({ owner: ownerTurn(agent), sessions: mayReadSessions(agent), connected: connected() && !connectorPaused(),
         memory: memory.active('global'), skills: ownerTurn(agent) && !!crew.mainSkills().length })
     },
   })

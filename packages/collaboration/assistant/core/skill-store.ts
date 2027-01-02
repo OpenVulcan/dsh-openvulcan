@@ -16,6 +16,7 @@ export type SkillRevision = SkillText & { time: number; sources: Source[]; autom
 type Mode = 'auto' | 'manual' | 'off'
 type Origin = 'installed' | 'created' | 'learned'
 export type SkillItem = {
+  reviewDue?: boolean
   id: string
   name: string
   origin: Origin
@@ -246,7 +247,9 @@ export class SkillStore {
     const version = digest(JSON.stringify([data.version, current?.hash, pending?.hash, versions]))
     const canPromote = !!pending && !data.active && scope !== 'global'
     const id = data.id ?? data.active?.id ?? data.draft!.id
-    return { id, name, origin, version, mode, active, draft, canPromote, history, uses, lastUsed }
+    const reviewAfter = Math.max(lastUsed ?? 0, data.active?.time ?? 0)
+    const reviewDue = !!reviewAfter && !!active && !draft && origin === 'learned' && Date.now() - reviewAfter > 90 * 86400_000
+    return { id, name, origin, version, mode, active, draft, canPromote, history, uses, lastUsed, reviewDue }
   }
 
   list(scope: string, activeOnly = false, detail?: { name: string; cwd?: string }): SkillItem[] {
