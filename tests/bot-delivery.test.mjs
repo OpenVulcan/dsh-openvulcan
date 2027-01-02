@@ -13,6 +13,8 @@ import { chapter } from '../packages/collaboration/continuity.ts'
 import { receipt, projectStatus, idleWatch } from '../packages/collaboration/assistant/core/worker.ts'
 import { turnPins } from '../packages/collaboration/assistant/core/bundled-skills.ts'
 import { planOf, reviewStage, vault, profilePreview, stageBrief } from '../packages/collaboration/assistant/core/bot-work.ts'
+import { gateways } from '../packages/collaboration/assistant/core/bot-gateway.ts'
+import { relayMessage } from '../packages/collaboration/assistant/core/bot-relay.ts'
 
 function fixture(t) {
   const path = realpathSync(mkdtempSync(join(tmpdir(), 'ov-delivery-')))
@@ -148,6 +150,78 @@ test('model profile proposals have no authority over grants, privacy, identity o
     assert.throws(()=>profilePreview(JSON.stringify({[key]:'x',role:'Analyst'})))
   }
   assert.throws(()=>profilePreview('{"instructions":false}'))
+})
+
+function post(route,path,body,headers={}) {
+  return fetch(route.url+path,{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+route.token,...headers},body:JSON.stringify(body)})
+}
+test('gateway is isolated, denies origins and missing keys, and only supports standalone HTTP and MCP', async t=>{
+  const service=gateways()
+  t.after(()=>service.stop())
+  const calls=[]
+  let valid=true
+  const route=await service.start('bot','api','',async text=>{calls.push(text);return 'ok'},()=>valid)
+  assert.equal(new URL(route.url).hostname,'127.0.0.1')
+  assert(!service.status('bot').token)
+  await assert.rejects(service.start('bot','api','',async()=>'',()=>true))
+  for (const headers of [{authorization:'Bearer wrong'},{origin:'null'}])
+    assert.equal((await post(route,'/v1/ask',{text:'a'},headers)).status,403)
+  assert.equal((await post(route,'/relay',{})).status,404)
+  assert.equal((await post(route,'/v1/ask',{text:'a',room:'other'})).status,400)
+  assert.equal((await post(route,'/v1/ask',{text:'a'.repeat(33000)})).status,413)
+  const rpc=(method,params)=>post(route,'/mcp',{jsonrpc:'2.0',id:1,method,params}).then(r=>r.json())
+  assert((await rpc('initialize')).result.capabilities.tools)
+  const [{name}]=(await rpc('tools/list')).result.tools
+  assert((await rpc('tools/call',{name:'shell'})).error)
+  assert.equal(calls.length,0)
+  assert.equal((await rpc('tools/call',{name,arguments:{text:'mcp'}})).result.content[0].text,'ok')
+  assert.equal((await (await post(route,'/v1/ask',{text:'http'})).json()).text,'ok')
+  valid=false
+  assert.equal((await post(route,'/v1/ask',{text:'late'})).status,403)
+  assert.deepEqual(calls,['mcp','http'])
+  service.stop('bot')
+  assert.equal(service.status('bot'),undefined)
+})
+
+test('one gateway cannot run overlapping requests or deliver a revoked reply', async t => {
+  const service = gateways()
+  t.after(() => service.stop())
+  const started = Promise.withResolvers()
+  const finish = Promise.withResolvers()
+  let valid = true
+  const route = await service.start('bot','api','', async () => {
+    started.resolve()
+    await finish.promise
+    return 'private reply'
+  }, () => valid)
+  const first = post(route, '/v1/ask', {text:'a'})
+  await started.promise
+  const second = await post(route, '/v1/ask', {text:'b'})
+  valid = false
+  finish.resolve()
+  assert.equal(second.status, 429)
+  const reply = await first
+  assert.equal(reply.status, 403)
+  assert.equal(await reply.text(), '')
+})
+
+test('relay validates sender, event format and deduplicates external messages', async t=>{
+  const service=gateways()
+  t.after(()=>service.stop())
+  const calls=[]
+  const route=await service.start('bot','wechat','owner',async text=>{calls.push(text);return 'done'},()=>true)
+  const body={MsgType:'text',FromUserName:'owner',MsgId:'1',Content:'hello'}
+  assert.equal((await post(route,'/v1/ask',{text:'x'})).status,404)
+  assert.equal((await post(route,'/relay',{...body,FromUserName:'someone'})).status,400)
+  assert.equal((await post(route,'/relay',body)).status,200)
+  assert.equal((await post(route,'/relay',body)).status,409)
+  assert.deepEqual(calls,['hello'])
+  const qq={post_type:'message',message_type:'private',message_id:5,user_id:15,message:'ok'}
+  assert.equal(relayMessage('qq','15',qq).text,'ok')
+  assert.throws(()=>relayMessage('qq','15',{...qq,message_type:'group'}))
+  const event={sender:{sender_type:'user',sender_id:{open_id:'a'}},message:{chat_type:'p2p',message_type:'text',message_id:'x',content:'{"text":"ok"}'}}
+  assert.equal(relayMessage('feishu','a',{event}).text,'ok')
+  assert.throws(()=>relayMessage('feishu','other',{event}))
 })
 
 test('action groups only expand registered calls and do not silently grant configuration access', () => {

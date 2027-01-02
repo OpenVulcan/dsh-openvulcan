@@ -1,5 +1,11 @@
 {
   "work.queued": "Instruction queued for the next step",
+  "work.gateway": "Local API and IM",
+  "work.network": "Grants standalone questions using this role and model. No history or tools. Up to 30 paid requests in one hour.",
+  "work.once": "Bearer token shown once",
+  "work.authorize": "Allow for one hour",
+  "work.revoke": "Revoke access",
+  "work.relay": "Trusted local bridge required. Sender ID",
   "work.suggest": "Edit with AI",
   "work.cost": "Sends the saved profile and request to this Bot’s model. Charges may apply. Review changes, then save.",
   "work.preview": "Preview changes",

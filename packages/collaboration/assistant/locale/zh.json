@@ -1,5 +1,11 @@
 {
   "work.queued": "已排队，等待本回合下一步",
+  "work.gateway": "本机接口与消息桥接",
+  "work.network": "仅使用当前角色和模型独立答疑，不提供历史和工具。1 小时最多 30 次，可能产生费用。",
+  "work.once": "访问令牌，仅显示一次",
+  "work.authorize": "授权 1 小时",
+  "work.revoke": "撤销授权",
+  "work.relay": "需本机可信桥接器，填写允许私聊的用户 ID",
   "work.suggest": "用自然语言修改",
   "work.cost": "会将已保存的资料和要求发给此 Bot 的模型，可能产生费用。逐项选用后需保存。",
   "work.preview": "预览修改",

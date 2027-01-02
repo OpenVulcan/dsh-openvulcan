@@ -366,3 +366,21 @@ test('profile changes only preview text and stale model responses are rejected',
   beforeResponse=()=>f.store.saveBot({id:f.bot.id,role:'Other'})
   await assert.rejects(suggest(),/revoked/)
 })
+
+test('the owner gateway only sends standalone questions and rejects private profiles',async t=>{
+  const received=[]
+  const f=fixture(t,async req=>{received.push(req);return {text:'reply'}})
+  const toggle=(mode)=>f.crew.call({action:'gateway',mode,channel:'api',room:f.bot.id},new AbortController().signal)
+  const route=await toggle('start')
+  try {
+    const res=await fetch(route.url+'/v1/ask',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+route.token},
+      body:JSON.stringify({text:'question'})})
+    assert.equal(res.status,200)
+    assert.equal(received.length,1)
+    assert.deepEqual(Object.keys(received[0].input).sort(),['question','role'])
+    assert.equal(received[0].tools,undefined)
+    assert.equal(received[0].usageOrigin.bot,f.bot.id)
+  } finally { await toggle('stop') }
+  f.store.saveBot({id:f.bot.id,privateBot:true})
+  await assert.rejects(toggle('start'))
+})

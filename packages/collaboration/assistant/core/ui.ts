@@ -390,6 +390,7 @@ export function uiDispatcher(host: Host, memory: ProjectMemory, testBot?: CoBot)
     let result: unknown
     if (method === 'cobot') {
       check(cobot && memory.botsInstalled, 'unavailable')
+      if (input.op === 'crew' && input.action === 'gateway') check(desktop, 'unavailable')
       if (!(input.op === 'skillSuggestion' && input.action === 'review') &&
         !(input.op === 'automations' && (input.action === 'list' || input.action === 'history')) &&
         !(input.op === 'crew' && typeof input.action === 'string' &&
@@ -404,6 +405,7 @@ export function uiDispatcher(host: Host, memory: ProjectMemory, testBot?: CoBot)
       const route = chat && cobotEnabled ? memory.route('cobot') : undefined
       result = {
         ...(view && typeof view === 'object' ? view : {}),
+        ...(desktop && { canManageGateway: true }),
         ...(route && { cobotModel: { ...route, isDefault: !selected } }),
         enabled: cobotEnabled,
         readOnly: readOnly(),

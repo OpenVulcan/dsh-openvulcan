@@ -391,6 +391,38 @@ export function createCrewForms({ React, h, t, label, Face, Problem, useView, us
         (error || action.error) && h(Problem, { error: action.error || error, dismiss: action.error && action.clearError })))
   }
 
+  function Gateway({ room }) {
+    const [channel, select] = useState('api')
+    const [sender, bind] = useState('')
+    const [view, display] = useState()
+    const { run, error, busy } = useAction('cobot')
+    function manage(mode) {
+      return run(async () => {
+        const result = await request('gateway', { room: room.id, mode, channel, sender })
+        display(mode === 'start' ? result : result.endpoint || null)
+      })
+    }
+    return h('details', { className: 'ov-bot-work', onToggle: e => {
+      if (e.currentTarget.open) manage('status')
+      else display(undefined)
+    } }, h('summary', null, t('work.gateway')), h('small', null, t('work.network')),
+    view ? h(React.Fragment, null,
+      h('code', null, view.url + (view.channel === 'api' ? '/v1/ask' : '/relay')),
+      view.channel === 'api' && h('div', null, h('code', null, view.url + '/mcp')),
+      h('small', null, view.channel, ' · ', new Date(view.expires).toLocaleTimeString()),
+      view.token && h('label', null, t('work.once'), h('input', { readOnly: true, autoComplete: 'off', value: view.token,
+        onFocus: e => e.currentTarget.select() })),
+      h('button', { type: 'button', disabled: busy, onClick: () => manage('stop') }, t('work.revoke'))) :
+      view === null && h(React.Fragment, null,
+        h('select', { value: channel, disabled: busy, onChange: e => { select(e.target.value); bind('') },
+          'aria-label': t('work.gateway') }, option('api', 'HTTP / MCP'), option('feishu', 'Feishu'), option('wechat', 'WeChat'), option('qq', 'QQ')),
+        channel !== 'api' && h('label', null, t('work.relay'), h('input', { value: sender, disabled: busy,
+          maxLength: 128, onChange: e => bind(e.target.value) })),
+        h('button', { type: 'button', disabled: busy || (channel !== 'api' && !sender.trim()),
+          onClick: () => manage('start') }, t('work.authorize'))),
+    busy && h('small', null, t('loading')), h(Problem, { error }))
+  }
+
   function Access({ data, room, Section, manageApps, manageSkills, settings }) {
     const props = { data, room, Section, readOnly: !!data.readOnly || data.enabled === false }
     const main = room.id === 'cobot'
@@ -398,7 +430,8 @@ export function createCrewForms({ React, h, t, label, Face, Problem, useView, us
       main && h(Nickname, props),
       h(Portrait, { ...props, key: room.id }),
       h(main ? MainWorkspaces : Workspaces, { ...props, settings }), h(Apps, { ...props, manageApps }),
-      h(Skills, { ...props, manageSkills }))
+      h(Skills, { ...props, manageSkills }),
+      data.canManageGateway && !props.readOnly && !room.privateBot && h(Gateway, { key: room.id, room }))
   }
 
   function SuggestProfile({ room, change, current }) {

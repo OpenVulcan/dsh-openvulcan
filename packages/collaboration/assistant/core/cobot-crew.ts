@@ -1,3 +1,4 @@
+import { gateways } from './bot-gateway.ts'
 import { planOf, reviewStage, profilePreview } from './bot-work.ts'
 import { surfaceRequest } from '../../tool-access.ts'
 import { randomUUID } from 'node:crypto'
@@ -88,6 +89,7 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
   open: () => boolean, report: () => Promise<void>,
   apps = connectors(memory.ctx, memory.state, open), spendWakeup = () => false) {
   const store = new CrewStore(memory.state)
+  const gateway = gateways()
   const inherited = () => memberDefault(memory.state, memory.route('default'), memory.route('cobot'))
   const modelAllowed = (bot: CrewBot) => bot.id === 'cobot' || !!bot.model && allowedModel(dispatchPolicy(memory.state, 'cobot'), bot.model)
   function routeOf(bot: CrewBot) {
@@ -144,6 +146,7 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
     run: (input, signal) => respond(input.owner, input.text, { parent: signal, scheduledAt: input.scheduledAt }),
   })
   const removal = crewRemoval(memory, store, projects, automations, notes, apps, open, idle, room => {
+    gateway.stop(room)
     watches.prune(room)
     native.clear(room)
     errors.delete(room)
@@ -917,6 +920,32 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
 
   const sideQueries = new Set<string>()
   async function call(args: Args, signal: AbortSignal): Promise<Record<string, unknown>> {
+    if (args.action === 'gateway') {
+      const room = field(args.room)
+      if (args.mode === 'stop') { gateway.stop(room); return {} }
+      if (args.mode === 'status') return { endpoint: gateway.status(room) }
+      check(args.mode === 'start' && memory.writable() && open(), 'invalid_input')
+      const speaker = () => store.bots(memory.settings().workspaces).find(b => b.id === room && !b.privateBot)
+      const bot = speaker()
+      const route = bot && routeOf(bot)
+      check(bot && route, 'model_unavailable')
+      const same = () => {
+        const current = speaker()
+        return !!current && open() && memory.writable() &&
+          current.role === bot.role && current.name === bot.name && JSON.stringify(routeOf(current)) === JSON.stringify(route)
+      }
+      signal.throwIfAborted()
+      return gateway.start(room, field(args.channel), args.channel === 'api' ? '' : field(args.sender), async (question, stop) => {
+        const verify = () => { stop.throwIfAborted(); check(same(), 'revoked') }
+        verify()
+        const answer = await memory.model({ kind:'chat', signal:stop, route, check:verify,
+          usageOrigin:{ bot:room, room, run:randomUUID() }, context:{ maxTokens:2048 },
+          system:'Answer a standalone external question in its language. No access to history, tools, files or private data.',
+          input:{ role:bot.role, question:redact(question) } })
+        verify()
+        return redact(field(answer.text, 24000))
+      }, same)
+    }
     if (args.action === 'side' || args.action === 'suggestProfile') {
       const preview = args.action === 'suggestProfile'
       const room = field(args.room)
@@ -1178,7 +1207,10 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
       if (model) check(allowedModel(dispatchPolicy(memory.state, 'cobot'), model), 'model_unavailable')
       idle(data?.id)
       const saved = action === 'saveBot' ? store.saveBot(data, workspaceIds()) : store.saveGroup(data)
-      if (action === 'saveBot') watches.prune()
+      if (action === 'saveBot') {
+        gateway.stop(saved.id)
+        watches.prune()
+      }
       nextKey++
       return { id: saved.id }
     }
@@ -1354,6 +1386,7 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
   }
 
   function stop() {
+    gateway.stop()
     watches.stop()
     stopping++
     for (const run of running.values()) run.controller.abort()
