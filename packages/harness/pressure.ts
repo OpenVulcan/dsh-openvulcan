@@ -4,6 +4,7 @@ import type {} from '@deepseek-ai/dsh-subagent'
 import type { TokenMeter } from '@deepseek-ai/dsh-token-meter'
 import { toolPairingBalancedAfter, toolPairingBalancedBefore } from '@deepseek-ai/dsh-compaction'
 import { afterCompression, currentThreshold, hostPressure, type CompressionSample } from '../core/thresholds.ts'
+import { chapter } from '../collaboration/continuity.ts'
 import { planId } from '../provider-chatgpt/contracts.ts'
 
 declare module '@deepseek-ai/cordis' {
@@ -24,28 +25,42 @@ export function sessionLimit(ctx: Context, session: string, route: string, windo
 export function installPressure(ctx: Context, service: (provider: string) => string) {
   ctx.inject(['tokenMeter', 'agentPresets'], child => {
     const last = new WeakMap<Session, number>()
-    child.on('agent/pre-step', async ({ agent, modelSelection, signal }, next) => {
+    child.on('agent/pre-step', async ({ agent, modelSelection, signal, messages: incoming, step }, next) => {
       const session = agent.session
       const { provider, model } = modelSelection
       const base = service(provider)
-      // ChatGPT already requests inline compaction. Never send a second summary for that route.
-      // ChatGPT 已在请求内压缩，不再为同一路由发送额外摘要请求。
       const route = base + '/' + model
       const control = child.openvulcanControl
       const saved = control.thresholdSessions.get()[session.id]
-      if (signal.aborted || base === planId || !session.requestHeader()) return next()
+      const owner = session.header?.agentPreset === 'openvulcan-assistant' && step === 1 &&
+        incoming.length === 1 && incoming[0]?.source.kind === 'user' && !('principal' in incoming[0].source && incoming[0].source.principal !== undefined)
+      let boundary: ReturnType<typeof chapter>
+      if (owner) {
+        const text = incoming[0]!.content.map(block => block.type === 'text' ? block.text : '').join(' ')
+        boundary = chapter(text)
+        if (!boundary && base !== planId) {
+          const log = session.snapshotEvents()
+          const end = log.findLast(e => e.type === 'turn/end')
+          const prior = log.findLast(e => e.type === 'user/message' && e.data.source?.kind === 'user')
+          if (prior?.type === 'user/message' && end && prior.seq < end.seq)
+            boundary = chapter(text, prior.data.content.map(b => b.type === 'text' ? b.text : '').join(' '), end.time)
+        }
+      }
+      // ChatGPT normally compacts inline. Keep separate checkpoints explicit for this route.
+      // ChatGPT 默认在请求内压缩，仅手动分段时额外创建检查点。
+      if (signal.aborted || (!boundary && base === planId) || !session.requestHeader()) return next()
       try {
         const sample = session.header?.agentPreset === 'openvulcan-assistant'
           ? child.get('openvulcanBotCompression')?.(session.id, provider, model) : undefined
-        if (!sample && !control.thresholdDefaults.get()[route] && !(saved?.route === route && saved.tokens)) return next()
+        if (!boundary && !sample && !control.thresholdDefaults.get()[route] && !(saved?.route === route && saved.tokens)) return next()
         const info = await child.llm.resolveModelInfo(provider, model, signal)
         const window = info.context?.contextWindow
         const preset = sessionLimit(child, session.id, route, window)
         const automatic = window ? Math.floor(hostPressure(window)) : 0
         const adaptive = window && sample ? afterCompression(automatic, window, sample) : 0
         const limit = preset || (adaptive < automatic ? adaptive : 0)
-        const meter = limit && child.tokenMeter.measure(session)
-        if (meter && meter.totalTokens >= limit) {
+        const meter = (boundary || limit) && child.tokenMeter.measure(session)
+        if (meter && (boundary || meter.totalTokens >= limit)) {
           const messages = session.deriveMessages()
           const first = messages.findIndex(m => m.role === 'user')
           const start = meter.nodes[first]?.seq
@@ -70,7 +85,8 @@ export function installPressure(ctx: Context, service: (provider: string) => str
             }
           }
         }
-      } catch {
+      } catch (error) {
+        if (boundary === 'manual') throw error
         signal.throwIfAborted()
         child.logger.warn('Optional context compaction failed. Continuing with the original budget.')
       }

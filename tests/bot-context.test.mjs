@@ -1,3 +1,4 @@
+import { contextParts } from '../packages/usage/estimates.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -30,7 +31,7 @@ function setup(t) {
   const group = store.saveGroup({ name: 'Study', members: [bot.id, peer.id] })
   const calls = [], events = [], allowed = []
   const speaker = async (room = bot.id, options = {}) => {
-    const message = store.append(room, 'user', 'current request')
+    const message = store.append(room, 'user', options.text ?? 'current request')
     return crewReply(store, {
       ctx, room, members: room === group.id ? [bot, peer] : [bot], targets: [bot.id],
       group: room === group.id ? group : undefined,
@@ -297,6 +298,9 @@ test('Overflow retries one step without executing a completed tool twice or losi
   assert.deepEqual(requests[1].messages.slice(1), requests[2].messages.slice(1))
   const meter = speakerMeter(f.store, f.bot.id, f.bot.id, f.bot.model)
   assert.equal(meter.used, 44)
+  const parts = contextParts(meter.used, meter.breakdown)
+  assert(parts.messageTokens > 0)
+  assert.equal(parts.systemTokens + parts.toolsTokens + parts.messageTokens, meter.used)
   assert(meter.recovered)
 })
 
@@ -309,5 +313,37 @@ test('Only retry reducible context overflows, never rate limits or quota failure
     f.host.llm.stream = async function* () { count++; throw { status } }
     await assert.rejects(f.speaker(f.bot.id, { model }), error)
     assert.equal(count, attempts)
+  }
+})
+
+test('explicit handoff folds previous dialogue once per speaker and preserves the original messages after restart', async t => {
+  const f = setup(t)
+  const originals = f.fill(4, f.group.id, 60)
+  await f.speaker(f.group.id, {text:'/part continue'})
+  assert.deepEqual(f.calls[0].input.dialogue.map(r => r[1]), originals.map(r => r.text))
+  assert.equal(f.calls[1].input.historySummary, 'summary-1')
+  assert.equal(f.calls[1].input.history, undefined)
+  f.reopen()
+  await f.speaker(f.group.id)
+  assert.equal(f.calls.at(-1).input.historySummary, 'summary-1')
+  assert(f.store.messages(f.group.id, 20).some(m => m.text === originals[0].text))
+})
+
+test('private members cannot be put in a group or converted in place behind a group', t => {
+  const f = setup(t)
+  const hidden = f.store.saveBot({name:'Personal', privateBot:true, model:f.bot.model}, [])
+  assert.throws(() => f.store.saveGroup({name:'Public', members:[hidden.id,f.bot.id]}))
+  assert.throws(() => f.store.saveBot({...f.bot, privateBot:true}, []))
+  f.reopen()
+  assert(f.store.bots().find(b => b.id === hidden.id)?.privateBot)
+})
+
+test('displayed composition fits the measured total even for old or independently estimated components', () => {
+  assert.equal(contextParts(19, undefined), undefined)
+  const raw = Object.freeze({systemTokens: 504, toolsTokens: 309, messageTokens: 77})
+  for (const used of [0, 1, 35, 890, 165000]) {
+    const counts = Object.values(contextParts(used, raw))
+    assert(counts.every(value => Number.isSafeInteger(value) && value >= 0))
+    assert.equal(counts.reduce((a,b) => a+b), used)
   }
 })

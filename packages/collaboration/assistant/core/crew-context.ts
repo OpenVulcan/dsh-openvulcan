@@ -1,3 +1,4 @@
+import { chapter } from '../../continuity.ts'
 import { currentThreshold, type CompressionSample } from '../../../core/thresholds.ts'
 import { tokens, toolTokens } from '../../../usage/estimates.ts'
 import { contextSummaryPrompt } from './bot-prompts.ts'
@@ -9,7 +10,7 @@ import { toolDeclarations, type Request, type Model, type ModelRoute } from './m
 import { bounded, redact } from './redact.ts'
 
 type Summary = { through: number; text: string; sources: string[]; incomplete?: boolean; feedback?: CompressionSample }
-type Meter = { used: number; window: number; retained: number; estimated: boolean; recovered?: boolean; partial?: boolean }
+type Meter = { breakdown?: { systemTokens: number; toolsTokens: number; messageTokens: number }; used: number; window: number; retained: number; estimated: boolean; recovered?: boolean; partial?: boolean }
 type Saved = { summary?: Summary; meter?: Meter; provider?: string; model?: string }
 const key = (room: string, bot: string) => 'crewContext:' + room + ':' + bot
 function feedback(summary: Summary | undefined, route: ModelRoute) {
@@ -66,7 +67,9 @@ export async function withHistory(req: Request, source: History, send: Model) {
   const cached = state.get<Saved>(storage, {}).summary
   let summary = cached && cached.through < (source.before ?? Infinity) && allowed(cached.sources) ? cached : undefined
   const { threshold, output, safe } = chatWindow(window, selected, known ? feedback(summary, req.route) : undefined)
-  const overhead = tokens(req.system) + toolTokens(toolDeclarations(req.tools ?? {})) + 64
+  const systemTokens = tokens(req.system), toolsTokens = toolTokens(toolDeclarations(req.tools ?? {}))
+  const envelope = 64
+  const overhead = systemTokens + toolsTokens + envelope
   const fixedCost = overhead + tokens(fixed)
   if (known && fixedCost >= safe) throw Error('model_input_limit')
   const budget = Math.max(0, threshold - fixedCost)
@@ -94,11 +97,13 @@ export async function withHistory(req: Request, source: History, send: Model) {
   const summarySize = (text = summary?.text) => text ? tokens(JSON.stringify(text)) + 16 : 0
   let size = sizes.reduce((a, b) => a + b, 0)
   let cut = 0
-  if (size + summarySize() > budget || partial) {
-    const tail = Math.floor(budget * .55)
+  const handoff = !base.question && !base.scheduledAt && typeof base.owner === 'string' &&
+    chapter(base.owner, rows.findLast(r => r.message.sender === 'user')?.message.text, rows.at(-1)?.message.at)
+  if (handoff || size + summarySize() > budget || partial) {
+    const tail = handoff ? 0 : Math.floor(budget * .55)
     while (cut < rows.length && size > tail) size -= sizes[cut++]
     // Keep the newest message intact if there is room for it alongside the summary.
-    if (cut === rows.length && cut && sizes[cut - 1] + summaryCap + 32 <= budget) size += sizes[--cut]
+    if (!handoff && cut === rows.length && cut && sizes[cut - 1] + summaryCap + 32 <= budget) size += sizes[--cut]
     if (cut && summaryCap >= 128) {
       let first = cut, available = window - summaryCap - summarySize() - tokens(contextSummaryPrompt) - 128
       while (first && sizes[first - 1] <= available) available -= sizes[--first]
@@ -132,6 +137,7 @@ export async function withHistory(req: Request, source: History, send: Model) {
         } catch (error) {
           verify()
           if (!(error instanceof Error && ['model_input_limit', 'model_output_limit', 'incomplete_response'].includes(error.message))) throw error
+          if (handoff) throw error
           partial = true
         } finally { source.compressing(false) }
       } else partial = true
@@ -172,10 +178,13 @@ export async function withHistory(req: Request, source: History, send: Model) {
     },
   } })
   verify()
-  const used = measured ?? overhead + tokens(JSON.stringify(input)) + tokens(String(result.text ?? ''))
+  const messageTokens = measured && measured > systemTokens + toolsTokens
+    ? measured - systemTokens - toolsTokens
+    : envelope + tokens(JSON.stringify(input)) + tokens(String(result.text ?? ''))
+  const used = measured ?? systemTokens + toolsTokens + messageTokens
   state.write(() => {
     verify()
-    const meter = { used, window: known, retained: history.length, estimated: !measured, recovered,
+    const meter = { used, breakdown: { systemTokens, toolsTokens, messageTokens }, window: known, retained: history.length, estimated: !measured, recovered,
       partial: partial || summary?.incomplete }
     state.set(storage, { ...state.get<Saved>(storage, {}), meter, provider, model })
   })

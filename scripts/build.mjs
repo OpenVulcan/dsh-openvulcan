@@ -51,15 +51,32 @@ for (const file of ['node-worker.mjs', 'python-worker.py']) {
 const stats = new URL(import.meta.resolve('@deepseek-ai/dsh-client-ui-chat/src/client/chat/StatsPills.tsx'))
 const chatLicense = await readFile(new URL('../../../LICENSE', stats), 'utf8')
 const hostModules = ['react', 'react/jsx-runtime', 'react-dom', '@deepseek-ai/dsh-client-ui-primitives/client']
+// Reuse the host rendering without subscribing to the foreground DSH session.
+const meterFile = new URL(import.meta.resolve('@deepseek-ai/dsh-client-ui-conversation/src/client/skeleton/ContextMeter.tsx'))
+async function contextDetails() {
+  const source = (await readFile(meterFile, 'utf8')).replaceAll('\r\n', '\n')
+  const cut = (a, b) => {
+    const start = source.indexOf(a), end = source.indexOf(b, start)
+    if (start < 0 || end < start) throw Error('Review DSH ContextMeter template before upgrading')
+    return source.slice(start, end)
+  }
+  return "import css from './ContextMeter.module.css'\n" +
+    cut('const READING_SLOT', 'export interface ContextMeterProps') +
+    'export function ContextDetails({context, reading, percent, breakdown, t, marker}) {\n' +
+    cut('  const [headBefore', '  return (\n    <span ref={rootRef}') +
+    'return <>' + cut('<div className={css.header}>', '\n        </div>\n      </Portal>')
+      .replace('<div className={css.bar}>', '<div className={css.bar + " ov-bot-window-track"}>{marker}') + '</>}'
+}
 const statPill = {
   name: 'dsh-stat-pill',
   setup(builder) {
-    builder.onResolve({ filter: /^openvulcan:stat-pill$/ }, ({ path }) => ({ path, namespace: 'dsh' }))
-    builder.onLoad({ filter: /.*/, namespace: 'dsh' }, async () => {
+    builder.onResolve({ filter: /^openvulcan:(stat-pill|context-meter)$/ }, ({ path }) => ({ path, namespace: 'dsh' }))
+    builder.onLoad({ filter: /.*/, namespace: 'dsh' }, async ({ path }) => {
+      const meter = path === 'openvulcan:context-meter'
       const { outputFiles } = await build({
         stdin: {
-          contents: await readFile(stats, 'utf8') + '\nexport { DialogPill, dialogCss }',
-          sourcefile: 'StatsPills.tsx', resolveDir: dirname(fileURLToPath(stats)), loader: 'tsx',
+          contents: meter ? await contextDetails() : await readFile(stats, 'utf8') + '\nexport { DialogPill, dialogCss }',
+          sourcefile: 'StatsPills.tsx', resolveDir: dirname(fileURLToPath(meter ? meterFile : stats)), loader: 'tsx',
         },
         bundle: true, write: false, outdir: 'out', format: 'esm', target: 'es2022',
         jsx: 'automatic', external: hostModules, minifyWhitespace: true, loader: { '.module.css': 'local-css' },

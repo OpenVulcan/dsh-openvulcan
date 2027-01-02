@@ -1,5 +1,9 @@
 {
   "language": "en",
+  "context.used": "Context used",
+  "context.system": "System prompt",
+  "context.tools": "Tool definitions",
+  "context.messages": "Conversation",
   "context.title": "Context window",
   "context.member": "View member context",
   "context.unused": "No usage yet",

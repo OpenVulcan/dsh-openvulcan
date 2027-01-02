@@ -8,3 +8,19 @@ export function tokens(text: string) {
 export function toolTokens(tools?: readonly unknown[]) {
   return tools?.reduce<number>((n, tool) => n + tokens(JSON.stringify(tool)),0) ?? 0
 }
+
+type Components = { systemTokens: number; toolsTokens: number; messageTokens: number }
+
+// The host's composition is heuristic. Allocate the displayed total using
+// cumulative boundaries so rounding never adds tokens or changes billing.
+// 分项只用于显示。按累计占比分界，避免独立舍入后超过实测总量。
+export function contextParts(used: number, parts?: Components) {
+  if (!parts) return
+  const { systemTokens, toolsTokens, messageTokens } = parts
+  const total = systemTokens + toolsTokens + messageTokens
+  if (total === used) return parts
+  if (!total) return
+  const first = Math.round(used * systemTokens / total)
+  const second = Math.round(used * (systemTokens + toolsTokens) / total)
+  return { systemTokens: first, toolsTokens: second - first, messageTokens: used - second }
+}

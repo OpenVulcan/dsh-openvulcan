@@ -95,7 +95,7 @@ export function afterStepStart(ctx: Host, session: Session, event: HostEvent, ed
 export interface Session {
   readonly seq?: number
   surface?: { nodes: readonly number[] }
-  requestHeader?(): { config: { provider: string; model: string } } | undefined
+  requestHeader?(): { tools?: readonly unknown[]; config: { provider: string; model: string } } | undefined
   requestContext?(): { provider: string; model: string; contextWindow?: number } | undefined
   eventAt?(seq: number): HostEvent | undefined
   append?(type: 'user/message', message: unknown, intent: Replacement): unknown

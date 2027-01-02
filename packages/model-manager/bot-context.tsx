@@ -1,4 +1,6 @@
+import { contextParts } from '../usage/estimates.ts'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { ContextDetails, statStyles } from 'openvulcan:context-meter'
 import { createPortal } from 'react-dom'
 import { afterCompression, currentThreshold, formatNode, hostPressure, inlinePressure, serviceFor, type CompressionSample, type Thresholds } from '../core/thresholds.ts'
 import { planId } from '../provider-chatgpt/contracts.ts'
@@ -10,6 +12,7 @@ import { QuickNodes } from './threshold-dock.tsx'
 export type ContextRow = {
   session: string; name: string; model: { provider: string; model: string }
   native?: boolean; used?: number; window?: number; estimated?: boolean
+  breakdown?: { systemTokens: number; toolsTokens: number; messageTokens: number }
   feedback?: CompressionSample
   retained?: number; summarized?: boolean; compacting?: boolean; recovered?: boolean; partial?: boolean
 }
@@ -119,17 +122,21 @@ function Indicator({ speaker, props, rows, t, setChosen, open }: Pick<Params, 'r
     </button>
     {open && createPortal(<div ref={panel} tabIndex={-1} className="ov-bot-window-popover" role="dialog"
       aria-label={title}>
-      <header><strong>{title}</strong><span>{percent}</span></header>
+      <style>{statStyles}</style>
       {rows.length > 1 && <select aria-label={t('context.member')} value={speaker.session}
         onChange={e => setChosen(e.currentTarget.value)}>
         {rows.map(row => <option key={row.session} value={row.session}>{row.name} · {row.model.model}</option>)}
       </select>}
-      {rows.length === 1 && <div>{model}</div>}
-      <div className="ov-bot-window-track" role="meter" aria-label={title} aria-valuetext={numbers}
-        aria-valuemin={0} aria-valuemax={1} aria-valuenow={Math.min(1, ratio)}>
-        <span style={{ width: Math.min(100, ratio * 100) + '%' }} />
-        {!!limit && !!active && <i aria-hidden="true" style={{ left: Math.min(100, active / limit * 100) + '%' }} />}
-      </div>
+      {limit && speaker.used != null ? <ContextDetails
+        context={{ usedTokens: speaker.used, contextWindow: limit }} breakdown={contextParts(speaker.used, speaker.breakdown)}
+        percent={Math.min(100, ratio * 100)} reading={percent}
+        t={(key, args) => key === 'context.aria' ? t('context.used') + ' ' + args?.percent :
+          key === 'number.thousand' ? args?.value + 'K' : key === 'number.million' ? args?.value + 'M' : t(key)}
+        marker={!!active && <i aria-hidden="true" style={{ left: Math.min(100, active / limit * 100) + '%' }} />} />
+        : <><header><span>{t('context.unused')}</span><span>{numbers}</span></header>
+          {!!limit && !!active && <div className="ov-bot-window-track" style={{ height: 4, background: 'var(--dsw-alias-interactive-bg-hover)' }}>
+            <i aria-hidden="true" style={{ left: Math.min(100, active / limit * 100) + '%' }} /></div>}</>}
+      <details open={!!feedback}><summary>{model} · {t(feedback && !node ? 'context.adaptive' : 'context.threshold')} {formatNode(active, props.translate('autoAux'))}</summary>
       <header><span>{numbers} tokens</span>{!speaker.native && <span>{t(speaker.used == null ? 'context.unused' : 'context.last')}</span>}</header>
       {feedback && <small data-memory="compression-feedback">{t('context.previous')} · ≈{feedback.before.toLocaleString()} → {feedback.after.toLocaleString()} tokens</small>}
       <small>{t(feedback && !node ? 'context.adaptive' : 'context.threshold')} · {speaker.native && !!active && '≈'}{formatNode(active, props.translate('autoAux'))}
@@ -137,6 +144,7 @@ function Indicator({ speaker, props, rows, t, setChosen, open }: Pick<Params, 'r
       {(speaker.summarized || !!speaker.retained) && <small>{t('context.retained')} {speaker.retained ?? 0}
         {speaker.summarized && ' · ' + t('context.summary')}</small>}
       {speaker.partial && <small>{t(speaker.recovered ? 'context.retry' : 'context.partial')}</small>}
+      </details>
       {limit && <QuickNodes props={props} model={speaker.model} windowSize={limit} onSaved={setSaved} />}
     </div>, document.body)}
   </>

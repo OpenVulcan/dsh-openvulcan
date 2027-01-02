@@ -73,11 +73,8 @@ dialog.ov-threshold-dialog {
   width: 100%; margin-block: 6px; font: inherit; color: inherit; background: var(--dsw-alias-bg-layer-2);
   border: 1px solid var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-sm); padding: 4px 6px;
 }
-.ov-bot-window-track {
-  position: relative; height: 6px; margin-block: 9px; border-radius: var(--dsw-radius-sm);
-  background: color-mix(in srgb, currentColor 13%, transparent);
-}
-.ov-bot-window-track span { display: block; height: 100%; background: var(--dsw-alias-state-business-primary); border-radius: inherit }
+.ov-bot-window-track { position: relative; overflow: visible }
+.ov-bot-window-popover summary { cursor: pointer; color: var(--dsw-alias-label-secondary); font-size: var(--ov-ui-caption,12px); overflow-wrap:anywhere }
 .ov-bot-window-track i { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--dsw-alias-label-secondary) }
 html[data-ov-skin] .ov-bot-window-popover :is(select, .ov-bot-window-track) { border-radius: 0 }
 .ov-bot-window-popover small { display: block; color: var(--dsw-alias-label-secondary); font-size: var(--ov-ui-caption, 12px) }

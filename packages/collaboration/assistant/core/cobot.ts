@@ -41,7 +41,7 @@ import type { ActivityRead } from './activity.ts'
 import type { Range } from './files.ts'
 import { digest } from './domain.ts'
 import { bounded, redact } from './redact.ts'
-import { tokens } from '../../../usage/estimates.ts'
+import { tokens, toolTokens } from '../../../usage/estimates.ts'
 import { historyPageTokens } from './context-window.ts'
 import { directory } from './state.ts'
 import { check, connectorOrigin, field, isLive, Ledger, type Dispatch, type Handoff } from './cobot-ledger.ts'
@@ -580,14 +580,22 @@ export function registerCoBot(ctx: Host, memory: ProjectMemory, experiments: Exp
   }
   let starting: Promise<Live> | undefined
   let nextSession = randomUUID()
-  const readings = new WeakMap<Session, { seq: number; used: number }>()
+  const readings = new WeakMap<Session, { seq: number; used: number; breakdown: { systemTokens: number; toolsTokens: number; messageTokens: number } }>()
   function measuredContext(session?: Session) {
     if (!session) return 0
     const last = readings.get(session)
     if (last && last.seq === session.seq) return last.used
     try {
-      const used = ctx.get('tokenMeter')?.measure(session)?.totalTokens
-      if (Number.isFinite(used) && session.seq !== undefined) readings.set(session, { seq: session.seq, used })
+      const measured = ctx.get('tokenMeter')?.measure(session)
+      const used = measured?.totalTokens
+      if (Number.isFinite(used) && session.seq !== undefined) {
+        let systemTokens = 0
+        for (const node of measured.nodes ?? [])
+          if (session.eventAt?.(node.seq)?.type === 'system/message') systemTokens += node.tokens
+        const toolsTokens = toolTokens(session.requestHeader?.()?.tools)
+        readings.set(session, { seq: session.seq, used, breakdown: { systemTokens, toolsTokens,
+          messageTokens: Math.max(0, (measured.surfaceTokens ?? used - toolsTokens) - systemTokens) } })
+      }
       return used
     } catch { return undefined }
   }
@@ -2935,8 +2943,9 @@ export function registerCoBot(ctx: Host, memory: ProjectMemory, experiments: Exp
       const route = memory.route('cobot')
       const feedback = route && sessionId ? compression.read(sessionId, route.provider, route.model) : undefined
       return {
-        sessionId, nickname: crew.nickname(), ...visible, hasWorkspaceAccess: workspaces.length > 0,
-        context: { session: sessionId ?? nextSession, native: true, used: measuredContext(agent?.session), estimated: true, feedback },
+        sessionId, nickname: crew.nickname(), ...visible,
+        hasWorkspaceAccess: workspaces.length > 0,
+        context: { session: sessionId ?? nextSession, native: true, used: measuredContext(agent?.session), breakdown: agent && readings.get(agent.session)?.breakdown, estimated: true, feedback },
         ...(queued?.length && { queued }),
         ...(scope && agent && { connectorChanges: apps.changes(scope), taskPrompt: taskPrompt(tasks, scope) }),
         ...(agent && state.db.prepare('SELECT 1 FROM ovbot_retention WHERE archived IS NOT NULL LIMIT 1').get() &&
