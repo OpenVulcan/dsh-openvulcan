@@ -912,15 +912,14 @@ export function projects(memory: ProjectMemory, ledger: Ledger, enabled: () => b
   }
   // Only resolve checkouts from the visible projects of this particular reply.
   // A path in model output cannot grant access to another assignment.
-  function replyWorktrees(speaker: string, projects: { sessionId: string }[]) {
+  function replyLocations(speaker: string, projects: { sessionId: string }[]) {
     return projects.flatMap(({ sessionId }) => {
-      const tree = ledger.worktree(sessionId)
-      if (!tree || tree.cleaned || tree.decision === 'discarded') return []
       const row = ledger.find(sessionId)
-      if (!row || ledger.taskBot(row.taskId) !== speaker || !visibleSession(row) ||
-        !location(sessionId, row.path, tree.path)) return []
-      if (tree.managed && tree.managed.identity !== worktreeIdentity(row.path, tree)) return []
-      return [tree.path]
+      if (!row || ledger.taskBot(row.taskId) !== speaker || !visibleSession(row)) return []
+      const tree = ledger.worktree(sessionId)
+      if (tree && (tree.cleaned || tree.decision === 'discarded' || !location(sessionId, row.path, tree.path) ||
+          (tree.managed && tree.managed.identity !== worktreeIdentity(row.path, tree)))) return []
+      return [{ sessionId, root: tree?.path ?? row.path, worktree: !!tree }]
     })
   }
 
@@ -1693,7 +1692,7 @@ export function projects(memory: ProjectMemory, ledger: Ledger, enabled: () => b
     eligibleWorkspaces,
     granted,
     project,
-    replyWorktrees,
+    replyLocations,
     workspaceAssignments,
     workspaceAssignment,
     assignments: (sessionIds: string[], room = 'cobot') => workspaceAssignments(sessionIds, room),

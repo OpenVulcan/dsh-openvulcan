@@ -1150,8 +1150,8 @@ export function cobotCrew(memory: ProjectMemory, projects: ReturnType<typeof cre
         if (!sender) continue
         const roots = workspaces.filter(w => botAllows(sender, w.id)).map(w => w.path)
         const task = tasks.find(t => t.replyId === message.id || (message.replyTo && t.requestId === message.replyTo))
-        const trees = task ? projects.replyWorktrees(sender.id, task.projects) : []
-        attachReplyFiles(message, roots, memory.state.directory, trees)
+        const locations = task ? projects.replyLocations(sender.id, task.projects) : []
+        attachReplyFiles(message, roots, memory.state.directory, locations)
       }
       const host = inherited()
       return { ...directory, messages, more, tasks, unreadId: store.unread(room), ...(memory.memoryInstalled && {note: store.note(room), autoMemory: notes.status(room)}), running: !!run,

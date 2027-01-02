@@ -211,6 +211,15 @@ export function installAssistant(ctx, logo, picker, deliver = () => {}, workflow
       async function openFile(path) {
         const full = paths.get(path)
         if (!full) return setFailed('fileUnavailable')
+        const address = new Map(files.previews).get(path)
+        const sidebar = address && ctx.get('sidebarRight')
+        if (sidebar?.openResource) {
+          try {
+            await sidebar.openResource(address)
+            setFailed('')
+            return
+          } catch { /* An older host may have no document viewer. */ }
+        }
         if (!desktopFiles?.open) return setFailed('viewerUnavailable')
         try {
           // The CoBot panel has no session sidebar. Use the host desktop's

@@ -158,6 +158,15 @@ test('Bot Markdown keeps original delegate keys for drive paths and refuses link
   }
   attachReplyFiles(message,[root,join(root,'other')],join(root,'private'))
   assert.deepEqual(message.replyFiles,{paths:[[key,path]],unavailable:false})
+  const doc=join(root,'test deck.pptx')
+  writeFileSync(doc,'fixture')
+  const report={text:'[deck](test%20deck.pptx)'}
+  attachReplyFiles(report,[root],join(root,'private'),[{sessionId:'s/1',root,worktree:false}])
+  assert.equal(new Map(report.replyFiles.previews).get('test deck.pptx'),
+    'dsh-resource://file/session/s%2F1/'+doc.replaceAll('\\','/').replaceAll(' ','%20'))
+  const standalone={text:report.text}
+  attachReplyFiles(standalone,[root],join(root,'private'))
+  assert(!standalone.replyFiles.previews)
   const denied={...message,replyFiles:undefined}
   attachReplyFiles(denied,[join(root,'other')],join(root,'private'))
   assert.deepEqual(denied.replyFiles,{paths:[],unavailable:true})

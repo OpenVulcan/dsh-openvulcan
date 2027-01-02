@@ -1178,5 +1178,5 @@ export function crewProjects(memory: ProjectMemory, ledger: Ledger, api: ReturnT
 
   return { checkRemoval, cleanup: crewProjectCleanup(memory, ledger, api), roomProgress, petTasks, rememberReview, workspaces, sourceBusy: api.sourceBusy, updating: api.updating,
     dispatch, tasks, finishTask, read, activeAssignments, supplement, followUp, latestResults, reviewProject, linkReview, projectDetail,
-    canArchiveSessions, continuation, continueDelivery, taskPage, reference, readResult, receiptVersion, replyWorktrees: api.replyWorktrees }
+    canArchiveSessions, continuation, continueDelivery, taskPage, reference, readResult, receiptVersion, replyLocations: api.replyLocations }
 }

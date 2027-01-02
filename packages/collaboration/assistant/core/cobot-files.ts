@@ -52,11 +52,14 @@ function candidate(w: Workspace, stateDir: string, path: unknown): File | undefi
 
 // DSH resolves Markdown images synchronously. Supply only verified paths from
 // this speaker's grants, and keep them out of stored messages and model input.
-export function attachReplyFiles(message: { text: string; summary?: string }, roots: string[], stateDir: string, trees: string[] = []) {
+export function attachReplyFiles(message: { text: string; summary?: string }, roots: string[], stateDir: string,
+  locations: { sessionId: string; root: string; worktree: boolean }[] = []) {
   const text = message.summary ?? message.text
   if (!text.includes('](')) return
   // A checkout can live under a hidden directory of its parent workspace.
   // Check paths relative to the most specific authorized root.
+  const previews = new Map<string, string>()
+  const trees = locations.filter(row => row.worktree).map(row => row.root)
   const allowed = [...roots, ...trees].sort((a, b) => b.length - a.length)
   const files = new Map<string, string>()
   let unavailable = false
@@ -84,12 +87,20 @@ export function attachReplyFiles(message: { text: string; summary?: string }, ro
       const info = lstatSync(full)
       check(info.isFile() && info.nlink === 1, 'file_unavailable')
       files.set(key, full)
+      // DSH sessionFileAddress groups the absolute path by its source session.
+      // 文件预览沿用宿主会话地址，模型回复中的路径不能指定会话。
+      const owner = locations.find(row => row.root === root)
+      if (owner && /\.(docx?|xlsx?|pptx?|odt|ods|odp|pdf)$/i.test(full)) {
+        const encode = (s: string) => encodeURIComponent(s).replace(/%3A/gi, ':')
+        const path = full.replace(/\\/g, '/').split('/').map(encode).join('/')
+        previews.set(key, 'dsh-resource://file/session/' + encode(owner.sessionId) + '/' + path)
+      }
     } catch {
       // Keep the rest of the reply usable even when a file is no longer accessible.
       unavailable = true
     }
   }
-  if (files.size || unavailable) Object.assign(message, { replyFiles: { paths: [...files], unavailable } })
+  if (files.size || unavailable) Object.assign(message, { replyFiles: { paths: [...files], unavailable, ...(previews.size && { previews: [...previews] }) } })
 }
 
 // Only called for an explicit drop in the local pet. Never open a dropped

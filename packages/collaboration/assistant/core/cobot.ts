@@ -2999,7 +2999,7 @@ export function registerCoBot(ctx: Host, memory: ProjectMemory, experiments: Exp
         if (ids && message.role === 'notification') message.taskIds = ids
         if (message.role === 'user' || !(message.summary ?? message.text).includes('](')) continue
         const sources = message.project ? [message.project] : (message.taskIds ?? []).flatMap(id => ledger.projects(id))
-        attachReplyFiles(message, workspaces, state.directory, projectsApi.replyWorktrees('cobot', sources))
+        attachReplyFiles(message, workspaces, state.directory, projectsApi.replyLocations('cobot', sources))
       }
       const scope = agent && open() && proposalScope(agent.session, roots, denied, chat?.erased)
       const queued = agent && queuedMessages(agent, references)
