@@ -1,8 +1,8 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readFile } from 'node:fs/promises'
 import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { join } from 'node:path'
-import { priceId, validChoice, type Choice, type Choices, type Snapshot } from './prices.ts'
+import { priceId, validChoice, type Choice, type Choices, type Snapshot, type Pricing } from './prices.ts'
 import { compare, npmVersion } from '../model-catalog/runtime.ts'
 import { pricePackage, priceLimit, verifyPrices, verifyMedia, type SignedMedia, type SignedPrices } from '../model-catalog/pricing.ts'
 import { readFileSync } from 'node:fs'
@@ -24,8 +24,9 @@ export function snapshotOf(signed: SignedPrices, secondary: SignedMedia): Snapsh
   if (media.version !== version || media.updated !== updated) throw new Error('Mismatched price catalogs.')
   return { version, updated, prices, media: media.media }
 }
-async function download(url: string) {
-  const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(15000), credentials: 'omit' })
+async function download(url: string, lifetime: AbortSignal) {
+  const signal = AbortSignal.any([lifetime, AbortSignal.timeout(15000)])
+  const response = await fetch(url, { redirect: 'error', signal, credentials: 'omit' })
   if (!response.ok || !response.body) throw new Error('Pricing source unavailable.')
   const blocks = []
   let size = 0
@@ -55,6 +56,8 @@ function validKey(key: string) {
 export class PriceConflict extends Error {}
 export class InvalidSelection extends Error {}
 export class PriceStore {
+  private lifetime = new AbortController()
+  private last?: { prices: Pricing['prices']; media: Pricing['media']; key: string; hash: string }
   private file: string
   private rules: string
   private checkedAt = 0
@@ -64,6 +67,21 @@ export class PriceStore {
   constructor(private dir: string, private getPage = download) {
     this.file = join(dir, 'official-prices.json')
     this.rules = join(dir, 'matches.json')
+  }
+  // Signed lists are replaced together. Local matches can be edited outside DSH.
+  // 签名目录整批替换。本地匹配可在 DSH 外修改，不能只比较修订号。
+  priceVersion(pricing: Pricing) {
+    const { prices, media, ...fields } = pricing
+    const key = JSON.stringify(fields)
+    const last = this.last
+    if (last && last.prices === prices && last.media === media && last.key === key) return last.hash
+    const hash = createHash('sha256').update(JSON.stringify(pricing)).digest('base64url')
+    this.last = { prices, media, key, hash }
+    return hash
+  }
+  dispose() {
+    this.lifetime.abort()
+    this.last = undefined
   }
   async init(now = Date.now()) {
     await mkdir(this.dir, { recursive: true })
@@ -80,6 +98,7 @@ export class PriceStore {
     } catch { this.stale = true }
   }
   refresh(force = false, now = Date.now()) {
+    if (this.lifetime.signal.aborted) return Promise.resolve()
     if (this.pending) return this.pending
     if (!force && now >= this.checkedAt && now - this.checkedAt < day) return Promise.resolve()
     this.checkedAt = now
@@ -87,8 +106,11 @@ export class PriceStore {
     return this.pending
   }
   private async sync(now: number) {
+    const { signal } = this.lifetime
     try {
-      const metadata = JSON.parse(await this.getPage(registry))
+      const page = await this.getPage(registry, signal)
+      if (signal.aborted) return
+      const metadata = JSON.parse(page)
       if (metadata.name !== pricePackage || typeof metadata.openvulcanPrices !== 'string' ||
           typeof metadata.openvulcanMediaPrices !== 'string') throw new Error('Invalid price package.')
       const signed = JSON.parse(metadata.openvulcanPrices)
@@ -99,6 +121,7 @@ export class PriceStore {
       await withFileLock(this.file, async () => {
         let existing
         try { const cached = await load(this.file); existing = snapshotOf(cached?.signed,cached?.secondary) } catch { /* Replace an invalid local cache. */ }
+        if (signal.aborted) return
         if (existing && compare(existing.version,next.version) > 0) {
           this.snapshot = existing
           return
@@ -106,8 +129,8 @@ export class PriceStore {
         await atomic(this.file, { checkedAt:now, signed, secondary })
         this.snapshot = next
       })
-      this.stale = false
-    } catch { this.stale = true }
+      if (!signal.aborted) this.stale = false
+    } catch { if (!signal.aborted) this.stale = true }
   }
   async view() {
     const empty = { revision: '', choices: {} as Choices }
@@ -124,6 +147,7 @@ export class PriceStore {
       ('ref' in choice && !this.snapshot.prices.some(p => priceId(p) === choice.ref || p.legacy?.includes(choice.ref)))))) throw new InvalidSelection()
     return withFileLock(this.rules, async () => {
       const current = await this.view()
+      this.lifetime.signal.throwIfAborted()
       if (current.invalidMatches) throw new Error('Invalid usage price settings.')
       if (current.revision !== revision) throw new PriceConflict('Price settings changed.')
       if (choice === null) delete current.choices[key]

@@ -150,14 +150,16 @@ type Storage = Pick<SessionPersistence, 'list' | 'open' | 'persistenceId'> & Par
 const instances = new WeakMap<Storage, string>()
 // Revisions are comparable across processes only for a named persistence store.
 // 只有带稳定标识的存储，其日志版本才可以跨进程复用。
-export function usageSync(storage: Storage, ledger: UsageLedger, live?: LiveUsage, actor?: BotActor) {
+export function usageSync(storage: Storage, ledger: UsageLedger, live?: LiveUsage, actor?: BotActor, signal?: AbortSignal) {
   const instance = storage.persistenceId ?? instances.get(storage) ?? randomUUID()
   instances.set(storage, instance)
   return async (list: readonly SessionPersistenceSnapshot[], progress?: (n: number) => void, fresh?: Map<string, Block>) => {
+    signal?.throwIfAborted()
     const lookup = ledger.lookup()
     const updates: Update[] = []
     let failed = 0
     for (const [completed, item] of list.entries()) {
+      signal?.throwIfAborted()
       const { header, revision } = item
       progress?.(completed)
       const key = digest(header.id)
@@ -167,13 +169,16 @@ export function usageSync(storage: Storage, ledger: UsageLedger, live?: LiveUsag
       const old = lookup(key)
       if (old?.revision === stamp) continue
       try {
-        if (live && await live.persist(item, key, stamp, old)) continue
+        if (live && await live.persist(item, key, stamp, old, signal)) continue
+        signal?.throwIfAborted()
         const handle = await storage.open(header.id, 'read')
         const fold = new UsageFold(header.id, header.agentPreset, actor)
         try {
           let offset: number = handle.inheritedEventCount
           for (;;) {
+            signal?.throwIfAborted()
             const { events } = await handle.read(offset, eventPageSize)
+            signal?.throwIfAborted()
             for (const event of events) fold.consume(event)
             if (!events.length) break
             offset += events.length
@@ -183,6 +188,7 @@ export function usageSync(storage: Storage, ledger: UsageLedger, live?: LiveUsag
         updates.push({ key, revision: stamp, previous: old?.token, records: fold.records })
       } catch { failed++ }
     }
+    signal?.throwIfAborted()
     ledger.replace(updates, fresh)
     return failed
   }

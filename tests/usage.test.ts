@@ -1,4 +1,5 @@
 import { botReference } from '../packages/usage/bot-reference.ts'
+import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -528,6 +529,45 @@ test('local selections persist separately, reject stale writers and keep last go
   assert.deepEqual(saved.choices[key],{ref:priceId(price)})
   await restart.set(key,null,saved.revision)
   assert.equal((await restart.view()).choices[key],undefined)
+})
+
+test('pricing version reuses unchanged lists and still includes local edits and status fields', () => {
+  const store = new PriceStore('')
+  const view = { ...store.snapshot, stale: false, revision: '', choices: {}, invalidMatches: false }
+  const hash = (data: unknown) => createHash('sha256').update(JSON.stringify(data)).digest('base64url')
+  let reads = 0
+  const counted = { ...view, prices: new Proxy(view.prices, { get(target, prop) {
+    if (prop === 'toJSON') reads++
+    return Reflect.get(target, prop)
+  } }) }
+  assert.equal(store.priceVersion(counted), hash(view))
+  assert.equal(store.priceVersion({ ...counted }), hash(view))
+  assert.equal(reads, 1)
+  for (const change of [{ stale: true }, { invalidMatches: true }, { revision: 'changed' },
+    { choices: { [priceKey('p', 'id')]: { ref: priceId(view.prices[0]!) } } }, { media: [] }, { prices: [] }]) {
+    const next = { ...view, ...change }
+    assert.equal(store.priceVersion(view), hash(view))
+    assert.equal(store.priceVersion(next), hash(next))
+  }
+})
+
+test('disposing usage cancels pricing refresh and discards late successful responses', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'ov-pricing-stop-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  let resolve!: (page: string) => void
+  const response = new Promise<string>(done => { resolve = done })
+  const signals: AbortSignal[] = []
+  const store = new PriceStore(dir, async (_, signal) => { signals.push(signal); return response })
+  await store.init()
+  const pending = store.refresh(true, signed.updated + day)
+  store.dispose()
+  resolve(JSON.stringify({ name: pricePackage, version: npmVersion(signed.version),
+    openvulcanPrices: JSON.stringify(signed), openvulcanMediaPrices: JSON.stringify(mediaPrices) }))
+  await pending
+  await store.refresh(true)
+  assert.equal(signals.length, 1)
+  assert(signals[0]!.aborted)
+  await assert.rejects(readFile(join(dir, 'official-prices.json')), { code: 'ENOENT' })
 })
 
 test('signed official prices are cached offline, with metadata and signature checks before promotion', async t=>{

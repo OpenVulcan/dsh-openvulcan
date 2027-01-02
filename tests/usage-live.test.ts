@@ -59,6 +59,31 @@ function fixture(t: TestContext, inherited = 0) {
   return { events, live, ledger, read, reads, request, publish, expected, session, sessions, flags, save, source }
 }
 
+test('an interrupted usage scan closes the log without advancing the ledger', async t => {
+  const { source, ledger } = fixture(t)
+  const controller = new AbortController()
+  let closes = 0
+  let reads = 0
+  Object.assign(source, { async open() {
+    return {
+      inheritedEventCount: 0,
+      async read() {
+        reads++
+        controller.abort()
+        return { events: [] }
+      },
+      async close() { closes++ },
+    }
+  } })
+  const sync = usageSync(source, ledger, undefined, undefined, controller.signal)
+  const batch = await source.list()
+  await assert.rejects(sync(batch), { name: 'AbortError' })
+  await assert.rejects(sync(batch), { name: 'AbortError' })
+  assert.equal(reads, 1)
+  assert.equal(closes, 1)
+  assert.equal(ledger.lookup()(digest('test')), undefined)
+})
+
 test('the plugin collects with the dashboard closed and coalesces flushes while indexing', async t => {
   const home = await mkdtemp(join(tmpdir(),'ov-usage-live-'))
   const previous = process.env.DSH_HOME

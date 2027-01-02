@@ -16,8 +16,9 @@ class LiveFold extends UsageFold {
     this.next++
   }
 
-  async catchUp(session: Session, end: number) {
+  async catchUp(session: Session, end: number, signal?: AbortSignal) {
     while (this.next < end) {
+      signal?.throwIfAborted()
       const from = this.next
       const events = await session.readEvents(SessionLogOffset(from), SessionLogOffset(Math.min(end, from + eventPageSize)))
       for (const event of events) this.accept(event)
@@ -47,7 +48,7 @@ export class LiveUsage {
     this.fold(session).accept(event)
   }
 
-  async persist(item: SessionPersistenceSnapshot, key: string, stamp: string, previous?: Checkpoint) {
+  async persist(item: SessionPersistenceSnapshot, key: string, stamp: string, previous?: Checkpoint, signal?: AbortSignal) {
     const sessions = this.sessions()
     const id = item.header.id
     const session = sessions?.get(id)
@@ -64,7 +65,8 @@ export class LiveUsage {
       fold = this.fold(session)
     }
     const end = session.seq
-    await fold.catchUp(session, end)
+    await fold.catchUp(session, end, signal)
+    signal?.throwIfAborted()
     // A persistence notification is coalesced, not a sequence watermark.
     // JSONL has no cheap event count. Use the host's per-session barrier and
     // verify the log hasn't moved while waiting, never tag an unflushed tail.
@@ -73,6 +75,7 @@ export class LiveUsage {
     if (!durable || (await this.storage.stat(id))?.revision !== item.revision ||
         sessions.get(id) !== session || session.seq !== end || fold.next !== end || this.folds.get(session) !== fold)
       throw new HistoryChanged()
+    signal?.throwIfAborted()
     if (fold.token && previous) {
       fold.token = this.ledger.advance(key, previous, stamp, fold.records, fold.replaceAt)
     } else {

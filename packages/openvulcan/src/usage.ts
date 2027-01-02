@@ -5,7 +5,7 @@ import type {} from '@deepseek-ai/dsh-session-persistence'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-workspace'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { historyReader, usageSync, type HistoryReply } from '../../usage/history.ts'
 import { LiveUsage } from '../../usage/live.ts'
@@ -19,12 +19,6 @@ import { exposeFeature } from './feature.ts'
 export { Config } from './feature.ts'
 
 export const inject = ['openvulcanControl', 'sessionPersistence', 'connection']
-
-function respond(pricing: Pricing, known?: string, history?: HistoryReply | UsagePage) {
-  const priceVersion = createHash('sha256').update(JSON.stringify(pricing)).digest('base64url')
-  return Response.json({ ...history, priceVersion, ...(known === priceVersion ? {} : pricing) },
-    { headers: { 'Cache-Control': 'no-store' } })
-}
 
 export function apply(ctx: Context) {
   exposeFeature(ctx)
@@ -40,7 +34,8 @@ export function apply(ctx: Context) {
   ctx.provide('openvulcanDetectionUsage', detectionRecorder(ledger, () => ctx.logger.warn('Could not save model detection usage.')))
   const actor: import('../../usage/history.ts').BotActor = (id, input) => ctx.get('openvulcanBotActor')?.(id, input)
   const live = new LiveUsage(() => ctx.get('sessions'), storage, ledger, actor)
-  const sync = usageSync(storage, ledger, live, actor)
+  const lifetime = new AbortController()
+  const sync = usageSync(storage, ledger, live, actor, lifetime.signal)
   const read = historyReader(storage, ledger, sync)
   const pending = new Set<SessionId>()
   let closed = false
@@ -48,6 +43,7 @@ export function apply(ctx: Context) {
   const capture = async (ids: readonly SessionId[]) => {
     const list = []
     for (const id of ids) {
+      if (closed) return
       const item = await storage.stat(id)
       if (item) list.push(item)
     }
@@ -91,29 +87,39 @@ export function apply(ctx: Context) {
   })
   ctx.effect(() => async () => {
     closed = true
+    lifetime.abort()
     pending.clear()
     if (indexing) await indexing
     ledger.close()
   }, 'OpenVulcan usage ledger')
   let preview: { ticket: string; cursor: string; before: number; expires: number } | undefined
   const store = new PriceStore(directory)
+  function respond(pricing: Pricing, known?: string, history?: HistoryReply | UsagePage) {
+    const priceVersion = store.priceVersion(pricing)
+    return Response.json({ ...history, priceVersion, ...(known === priceVersion ? {} : pricing) },
+      { headers: { 'Cache-Control': 'no-store' } })
+  }
   ctx.provide('openvulcanMediaPrices', () => store.snapshot)
   const ready = store.init().then(() => true, () => false)
   ctx.provide('openvulcanTaskPrices', async () => {
-    if (!await ready) throw new Error('Pricing unavailable.')
+    if (!await ready || closed) throw new Error('Pricing unavailable.')
     return store.view()
   })
-  const update = async () => { if (await ready) await store.refresh() }
+  const update = async () => { if (await ready && !closed) await store.refresh() }
   void update()
   const timer = setInterval(update, 60_000).unref()
-  ctx.effect(() => () => clearInterval(timer), 'OpenVulcan daily pricing')
+  ctx.effect(() => () => {
+    clearInterval(timer)
+    store.dispose()
+  }, 'OpenVulcan daily pricing')
   ctx.effect(() => ctx.connection.fetch.register({
     path: usagePath, methods: ['POST'], requestBody: 'buffered',
     async fetch(request) {
       if (request.headers.get('x-openvulcan') !== '1') return new Response(null, { status: 403 })
-      if (!await ready) return new Response(null, { status: 503 })
+      if (!await ready || closed) return new Response(null, { status: 503 })
       try {
         const text = await request.text()
+        if (closed) return new Response(null, { status: 503 })
         if (text.length > 65536) return new Response(null, { status: 413 })
         let body
         try { body = JSON.parse(text) } catch { return new Response(null, { status: 400 }) }
